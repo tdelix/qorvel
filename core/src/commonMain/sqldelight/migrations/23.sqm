@@ -1,0 +1,5 @@
+-- Version 23 to 24: the colours each viewer chose, null for the original ones.
+-- The CREATE TABLE of Profile.sq repeats the text these statements leave in sqlite_master.
+
+ALTER TABLE profile ADD COLUMN accent TEXT;
+ALTER TABLE profile ADD COLUMN background TEXT;
