@@ -1,0 +1,6 @@
+node_modules/
+.vitest/
+test-results/
+playwright-report/
+src/texts/
+src/shared/
