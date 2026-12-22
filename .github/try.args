@@ -1,0 +1,15 @@
+:core:jvmTest
+--tests
+*Series*
+--tests
+*EpisodeTitles*
+--tests
+*Json*
+--tests
+*Xtream*
+--tests
+*HostPacer*
+--tests
+*NetClient*
+:app-tv:compileGithubDebugUnitTestKotlin
+:app-tv:compileGithubDebugAndroidTestKotlin
