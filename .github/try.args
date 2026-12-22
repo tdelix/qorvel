@@ -1,0 +1,9 @@
+:core:jvmTest
+--tests
+*core.sync.*
+--tests
+*AnnouncedGuidesTest*
+--tests
+*core.db.*
+:sync-client:test
+--continue
