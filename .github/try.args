@@ -1,0 +1,9 @@
+:player:testAndroidHostTest
+--tests
+*.LibVlcPlaybackEngineTest
+--tests
+*.LibVlcPlaybackEngineContractTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*.EngineSwitchConnectionsTest
+--continue
