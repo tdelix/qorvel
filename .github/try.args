@@ -1,0 +1,7 @@
+:core:jvmTest
+--tests
+*core.backup*
+--tests
+*core.sync*
+--tests
+*core.vault*
