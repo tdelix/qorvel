@@ -1,0 +1,17 @@
+:app-tv:compileGithubDebugKotlin
+:app-tv:testGithubDebugUnitTest
+--tests
+*SameDataAsAppDataTest
+--tests
+*LoadFailureTextTest
+--tests
+*ResourcesParityTest
+--tests
+*HardcodedTextTest
+--tests
+*Source*
+:core:jvmTest
+--tests
+*DesktopDriverTest
+--tests
+*DriverFactoryTest

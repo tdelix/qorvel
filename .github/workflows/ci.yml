@@ -1,0 +1,265 @@
+name: Tests
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    if: ${{ !startsWith(github.ref_name, 'try-') && !startsWith(github.ref_name, 'emu-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: core, tasks: ':core:allTests $([ -d shared ] && echo :shared:jvmTest :shared:jsTestClasses) $([ -d ui-app ] && echo :ui-app:jvmTest) $([ -d server ] && echo :server:test) $([ -d spec/store ] && echo :spec-store:test) $([ -d sync-client ] && echo :sync-client:test) $([ -d player ] && echo :player:allTests)', shards: 1, shard: 0 }
+          - { name: app-1, tasks: ":app-tv:testGithubDebugUnitTest", shards: 4, shard: 0 }
+          - { name: app-2, tasks: ":app-tv:testGithubDebugUnitTest", shards: 4, shard: 1 }
+          - { name: app-3, tasks: ":app-tv:testGithubDebugUnitTest", shards: 4, shard: 2 }
+          - { name: app-4, tasks: ":app-tv:testGithubDebugUnitTest", shards: 4, shard: 3 }
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      # The reference images are not here: they are written, not compared.
+      - name: Resolve the plugins
+        run: ./gradlew help -q --no-configuration-cache || for i in 1 2 3 4; do sleep $((i * 30)); ./gradlew help -q --no-configuration-cache --refresh-dependencies && break; done
+      - run: ./gradlew ${{ matrix.tasks }} -I .github/shard.init.gradle -Pqorvel.recordScreenshots --no-configuration-cache -Dorg.gradle.workers.max=4 "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" "-Pkotlin.daemon.jvmargs=-Xmx4g" --continue --console=plain
+        env:
+          SHARDS: ${{ matrix.shards }}
+          SHARD: ${{ matrix.shard }}
+      - name: Count the tests
+        if: always()
+        run: grep -rhoE '<testsuite [^>]*' --include='TEST-*.xml' . | sed -E 's/.* tests="([0-9]+)".*/\1/' | awk '{n+=$1} END {print "tests:", n+0}' | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-${{ matrix.name }}
+          path: "*/build/test-results/**/*.xml"
+          retention-days: 2
+  # A few tests asked by hand: the arguments of Gradle, one a line, are in .github/try.args.
+  try:
+    if: startsWith(github.ref_name, 'try-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+      # What a draft gives goes to who asked for it, in the log: a red one is no failure of the copy.
+      - name: Run what was asked
+        id: asked
+        run: |
+          mapfile -t args < .github/try.args
+          ./gradlew help -q --no-configuration-cache || for i in 1 2 3 4; do sleep $((i * 30)); ./gradlew help -q --no-configuration-cache --refresh-dependencies && break; done || true
+          if ./gradlew "${args[@]}" -I .github/shard.init.gradle --no-configuration-cache -Dorg.gradle.workers.max=4 "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" "-Pkotlin.daemon.jvmargs=-Xmx4g" --continue --console=plain; then
+            verdict=green; else verdict=red; fi
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+          grep -rhoE '<testsuite [^>]*' --include='TEST-*.xml' . | sed -E 's/.* tests="([0-9]+)".*/\1/' | awk '{n+=$1} END {print "tests:", n+0}'
+          echo "try-verdict: $verdict"
+          [ "$verdict" = green ] || [ -f .github/try.quiet ]
+      - if: always() && steps.asked.outputs.verdict == 'red'
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-try
+          path: "*/build/test-results/**/*.xml"
+          retention-days: 2
+  variants:
+    if: startsWith(github.ref_name, 'full-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: release-1, tasks: ":app-tv:testGithubReleaseUnitTest", shards: 4, shard: 0 }
+          - { name: release-2, tasks: ":app-tv:testGithubReleaseUnitTest", shards: 4, shard: 1 }
+          - { name: release-3, tasks: ":app-tv:testGithubReleaseUnitTest", shards: 4, shard: 2 }
+          - { name: release-4, tasks: ":app-tv:testGithubReleaseUnitTest", shards: 4, shard: 3 }
+          - { name: amazon-debug, tasks: ":app-tv:testAmazonDebugUnitTest", shards: 1, shard: 0 }
+          - { name: amazon-release, tasks: ":app-tv:testAmazonReleaseUnitTest", shards: 1, shard: 0 }
+          - { name: fdroid-debug, tasks: ":app-tv:testFdroidDebugUnitTest", shards: 1, shard: 0 }
+          - { name: fdroid-release, tasks: ":app-tv:testFdroidReleaseUnitTest", shards: 1, shard: 0 }
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      # The reference images are not here: they are written, not compared.
+      - name: Resolve the plugins
+        run: ./gradlew help -q --no-configuration-cache || for i in 1 2 3 4; do sleep $((i * 30)); ./gradlew help -q --no-configuration-cache --refresh-dependencies && break; done
+      - run: ./gradlew ${{ matrix.tasks }} -I .github/shard.init.gradle -Pqorvel.recordScreenshots --no-configuration-cache -Dorg.gradle.workers.max=4 "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" "-Pkotlin.daemon.jvmargs=-Xmx4g" --continue --console=plain
+        env:
+          SHARDS: ${{ matrix.shards }}
+          SHARD: ${{ matrix.shard }}
+      - name: Count the tests
+        if: always()
+        run: grep -rhoE '<testsuite [^>]*' --include='TEST-*.xml' . | sed -E 's/.* tests="([0-9]+)".*/\1/' | awk '{n+=$1} END {print "tests:", n+0}' | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-${{ matrix.name }}
+          path: "*/build/test-results/**/*.xml"
+          retention-days: 2
+  instrumented:
+    if: ${{ !startsWith(github.ref_name, 'full-') && !startsWith(github.ref_name, 'try-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Probe the runner and enable KVM
+        id: kvm
+        env:
+          ATTEMPT: 1
+        run: |
+          kvm_node() { if [ -e /dev/kvm ]; then ls -l /dev/kvm; else echo absent; fi; }
+          before=$(kvm_node)
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          # trigger only queues the event: wait for udev to apply the rule before testing access
+          sudo udevadm settle --timeout=10 || true
+          flags=$(grep -m1 -owE 'vmx|svm' /proc/cpuinfo || echo none)
+          modules=$(lsmod | awk '/^kvm/ {print $1}' | paste -sd, -)
+          {
+            echo "### Runner, attempt $ATTEMPT"
+            echo
+            echo "| Probe | Value |"
+            echo "|---|---|"
+            echo "| Runner | ${RUNNER_NAME:-?}, ${ImageOS:-?} ${ImageVersion:-?} |"
+            echo "| CPU | $(nproc) vCPU, $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | xargs) |"
+            echo "| Memory | $(free -h | awk '/^Mem:/ {print $2}') |"
+            echo "| Virtualisation flag | $flags |"
+            echo "| KVM modules | ${modules:-none} |"
+            echo "| /dev/kvm before udev | $before |"
+            echo "| /dev/kvm after udev | $(kvm_node) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            echo "KVM: available ($(kvm_node))"
+            echo "kvm=true" >> "$GITHUB_OUTPUT"
+            echo "| Verdict | KVM usable, tests run on this runner |" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::KVM is not usable on this runner (attempt $ATTEMPT): emulator skipped"
+            echo "kvm=false" >> "$GITHUB_OUTPUT"
+            echo "| Verdict | **KVM not usable**, emulator skipped |" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Free disk space
+        if: steps.kvm.outputs.kvm == 'true'
+        # The runner image ships toolchains this job never uses; the emulator needs room for its data partition.
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost \
+            /usr/local/lib/android/sdk/ndk "$AGENT_TOOLSDIRECTORY/CodeQL"
+          df -h /
+      - uses: actions/checkout@v7
+        if: steps.kvm.outputs.kvm == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        if: steps.kvm.outputs.kvm == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        if: steps.kvm.outputs.kvm == 'true'
+        with:
+          # Off main as by default, and after a failure: the entry of a commit cannot be replaced, so one saved
+          # without every dependency would be handed on to the next runs. GitHub reads this again for the step that saves.
+          cache-read-only: ${{ github.ref != 'refs/heads/main' || job.status == 'failure' }}
+      - name: Build the app and test APKs
+        if: steps.kvm.outputs.kvm == 'true'
+        run: ./gradlew :app-tv:assembleGithubDebug :app-tv:assembleGithubDebugAndroidTest --no-configuration-cache -Dorg.gradle.workers.max=4 "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" "-Pkotlin.daemon.jvmargs=-Xmx4g" --console=plain
+      - name: Run instrumented tests on API 24
+        if: steps.kvm.outputs.kvm == 'true'
+        # The next step judges: an emulator that hangs may also never stop, which says nothing of the tests.
+        continue-on-error: true
+        timeout-minutes: 30
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 24
+          target: default
+          arch: x86
+          # The screen of a TV, 961 x 540 dp. Without a profile it is that of a small phone, 320 x 640.
+          profile: tv_720p
+          cores: 2
+          ram-size: 2048M
+          disable-animations: true
+          disable-linux-hw-accel: false
+          # avdmanager writes a data partition of 6 GB into config.ini, and the emulator wants 1.2 times that free
+          # before it starts. The action's disk-size only appends a second disk.dataPartition.size line, which the
+          # emulator does not read: the size is set on the command line instead, in MB. The app and its tests need a
+          # fraction of 2 GB.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -partition-size 2048
+          # Each line runs on its own, and a failed one skips the rest. sys.boot_completed can come before the
+          # package manager answers: wait for it.
+          script: |
+            timeout 300 adb wait-for-device shell 'until pm path android > /dev/null 2>&1; do sleep 2; done'
+            .github/scripts/run-instrumented-tests.sh
+      - name: Judge the run
+        id: outcome
+        if: steps.kvm.outputs.kvm == 'true'
+        run: |
+          outcome=$(cat app-tv/build/instrumented-outcome 2> /dev/null || echo "the emulator step ended before the tests did")
+          echo "Instrumented tests: $outcome" | tee -a "$GITHUB_STEP_SUMMARY"
+          case "$outcome" in
+            passed|failed) echo "ran=true" >> "$GITHUB_OUTPUT" ;;
+            not-run) echo "ran=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          [ "$outcome" = passed ] || { echo "::error::Instrumented tests: $outcome"; exit 1; }
+      - name: Report the time of a guide window
+        # Also when a test failed, which this time may be the cause of.
+        if: ${{ !cancelled() && steps.outcome.outputs.ran == 'true' }}
+        run: |
+          line=$(grep -o 'guide window: .*' app-tv/build/measures.log | tail -1 | tr -d '\r')
+          if [ -z "$line" ]; then
+            echo "::warning::GuideWindowsInstrumentedTest logged no time"
+          else
+            echo "On API 24, $line" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Report the SQLite version
+        if: steps.outcome.outputs.ran == 'true'
+        run: |
+          line=$(grep -o 'sqlite_version=[0-9.]*' app-tv/build/measures.log | tail -1)
+          if [ -z "$line" ]; then
+            echo "::error::SqliteVersionInstrumentedTest logged no sqlite_version line"
+            exit 1
+          fi
+          echo "SQLite on API 24: ${line#sqlite_version=}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Keep test reports
+        if: (failure() && steps.kvm.outputs.kvm == 'true') || steps.outcome.outputs.ran == 'false'
+        # Refused when the artifact storage of the account is full: the next attempt must still start.
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: instrumented-test-reports-attempt-1
+          path: |
+            app-tv/build/reports/androidTests/
+            app-tv/build/outputs/androidTest-results/
+            app-tv/build/logcat.txt
+          retention-days: 3

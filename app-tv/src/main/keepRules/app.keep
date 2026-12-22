@@ -1,0 +1,8 @@
+# What R8 must leave alone in the release build, on top of the rules each library brings.
+
+# The code is public, so hiding its names protects nothing. Kept, they leave a crash readable, the names of the errors
+# shown and logged (::class.simpleName) meaningful, and the workers WorkManager stored by name valid after an update.
+-dontobfuscate
+
+# media3-ui without recyclerview, which only the controls of its player use: they are never shown.
+-dontwarn androidx.recyclerview.**
