@@ -1,0 +1,6 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*StartScreenStress*
+--tests
+*StartScreenAppTest
+--continue
