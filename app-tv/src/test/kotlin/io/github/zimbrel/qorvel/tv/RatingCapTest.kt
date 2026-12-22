@@ -1,0 +1,159 @@
+package io.github.zimbrel.qorvel.tv
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import io.github.zimbrel.qorvel.core.profile.Pin
+import io.github.zimbrel.qorvel.core.profile.PinAttempt
+import io.github.zimbrel.qorvel.tv.channels.LIST_CURSOR_TAG
+import io.github.zimbrel.qorvel.tv.live.BLOCKED_TAG
+import io.github.zimbrel.qorvel.tv.profiles.PIN_FIELD_TAG
+import io.github.zimbrel.qorvel.tv.sources.SourceTestApp.Companion.TIMEOUT_MS
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+/** The rating cap over the whole app, from the guide to the stream that is asked for. Fictive values only. */
+@OptIn(ExperimentalTestApi::class)
+class RatingCapTest : ProfilesAppTest() {
+
+    private val now = OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MINUTES)
+
+    @Volatile
+    private var later = Duration.ZERO
+
+    private fun programme(from: Long, to: Long, title: String, rating: String) =
+        """<programme start="${now.plusMinutes(from).format(XMLTV)}" stop="${now.plusMinutes(to).format(XMLTV)}" channel="one.fr"><title>$title</title>""" +
+            """<rating system="CSA"><value>$rating</value></rating></programme>"""
+
+    /** Alpha, its programme of now for all, the one before and the one after for 16 years and over. */
+    private fun showAlpha() {
+        app.clock = object : Clock { override fun now() = Clock.System.now() + later }
+        graph = app.start()
+        val replays = """catchup="default" catchup-days="3" catchup-source="${app.address("/replay")}/{utc}.ts""""
+        app.answer("/list.m3u", "#EXTM3U url-tvg=\"${app.address("/guide.xml")}\"\n#EXTINF:-1 tvg-id=\"one.fr\" $replays,Alpha\n${app.address("/alpha.ts")}\n")
+        app.answer("/guide.xml", "<tv><channel id=\"one.fr\"/>${programme(-90, -30, "Film noir", "-16")}${programme(-30, 60, "Journal", "Tout public")}${programme(60, 180, "Polar", "-16")}</tv>")
+        show(app.address("/list.m3u"))
+        awaitCursor("Alpha")
+        await("Film noir")
+    }
+
+    /** The streams asked for since the last call. */
+    private fun streams(): List<String> {
+        return app.routes().filter { it == "/alpha.ts" || it.startsWith("/replay/") }.distinct()
+    }
+
+    private fun awaitStream(start: String) = compose.waitUntil(TIMEOUT_MS) { streams().any { it.startsWith(start) } }
+
+    private fun awaitBlocked() = compose.waitUntilExactlyOneExists(hasTestTag(BLOCKED_TAG), TIMEOUT_MS)
+
+    private fun isCapped(cap: Int?) = runBlocking {
+        val pass = graph.pin(inUse()).attempt(Pin.of(CODE)!!) as? PinAttempt.Right ?: PinAttempt.Right(graph.createPin(inUse(), Pin.of(CODE)!!).await()!!)
+        graph.capRating(inUse(), cap, pass.pass).await()
+    }
+
+    @Test
+    fun aProgrammeAboveTheCapThatStartsIsBlockedUntilThePinIsGiven() {
+        showAlpha()
+        assertFalse("without a PIN", runBlocking { graph.capRating(inUse(), 12).await() })
+        assertTrue(isCapped(12))
+        awaitCursor("Alpha")
+        watchFullScreen { press(Remote.OK) }
+        awaitStream("/alpha.ts")
+        compose.onNode(hasTestTag(BLOCKED_TAG)).assertDoesNotExist()
+
+        later = 61.minutes
+        // Read at once, rather than when the clock is next looked at.
+        runBlocking { graph.guides.await().run { all().single().let { update(it.id, offsetMinutes = 0, refreshIntervalMs = 86_400_000) } } }
+        awaitBlocked()
+        await("Déconseillé aux moins de 16 ans")
+
+        streams()
+        press(Remote.OK)
+        awaitPin()
+        pin(CODE)
+        compose.waitUntilDoesNotExist(hasTestTag(BLOCKED_TAG), TIMEOUT_MS)
+        awaitStream("/alpha.ts")
+
+        leaveAndComeBack()
+        awaitBlocked()
+        compose.onNode(hasTestTag(PIN_FIELD_TAG)).assertDoesNotExist()
+    }
+
+    @Test
+    fun aReplayAboveTheCapIsBlockedToo() {
+        showAlpha()
+        assertTrue(isCapped(12))
+        awaitCursor("Alpha")
+        await("Film noir")
+        press(Remote.RIGHT, Remote.UP, Remote.OK)
+        awaitBlocked()
+        assertEquals(emptyList<String>(), streams())
+        // The whole screen, then the PIN.
+        watchFullScreen { press(Remote.OK) }
+        awaitPin()
+        pin(CODE)
+        awaitStream("/replay/")
+    }
+
+    /** What was blocked under the former cap is asked for again under the new one. */
+    @Test
+    fun withoutItsCapAProfileWatchesEverything() {
+        showAlpha()
+        later = 61.minutes
+        assertTrue(isCapped(12))
+        awaitCursor("Alpha")
+        press(Remote.OK)
+        awaitBlocked()
+        assertFalse("without the PIN", runBlocking { graph.capRating(inUse(), null).await() })
+        assertTrue(isCapped(null))
+        awaitCursor("Alpha")
+        press(Remote.OK)
+        awaitStream("/alpha.ts")
+        compose.onNode(hasTestTag(BLOCKED_TAG)).assertDoesNotExist()
+    }
+
+    /** Launched from the channels watched last as from any group: the programme above the cap waits for the PIN. */
+    @Test
+    fun aProgrammeAboveTheCapAsksForThePinFromTheChannelsWatchedLastToo() {
+        app.clock = object : Clock { override fun now() = Clock.System.now() + 61.minutes }
+        graph = app.start()
+        app.answer("/list.m3u", "#EXTM3U url-tvg=\"${app.address("/guide.xml")}\"\n#EXTINF:-1 tvg-id=\"one.fr\",Alpha\n${app.address("/alpha.ts")}\n")
+        app.answer("/guide.xml", "<tv><channel id=\"one.fr\"/>${programme(-30, 60, "Journal", "Tout public")}${programme(60, 180, "Polar", "-16")}</tv>")
+        show(app.address("/list.m3u"))
+        awaitCursor("Alpha")
+        val alpha = runBlocking { graph.channelLists().filterNotNull().first().channels.entries.first { it.value.name == "Alpha" }.key }
+        runBlocking { graph.watched(inUse(), alpha, 10.seconds).join() }
+        // A new cap opens the screens again, which read what was watched.
+        assertTrue(isCapped(12))
+        awaitCursor("Alpha")
+        await(RECENT)
+
+        press(Remote.LEFT)
+        repeat(4) { if (compose.onAllNodes(hasTestTag(LIST_CURSOR_TAG) and hasText(RECENT, substring = true)).fetchSemanticsNodes().isEmpty()) press(Remote.UP) }
+        compose.onNode(hasTestTag(LIST_CURSOR_TAG) and hasText(RECENT, substring = true)).assertExists()
+        press(Remote.RIGHT)
+        awaitCursor("Alpha")
+        streams()
+        press(Remote.OK)
+        awaitBlocked()
+        assertEquals(emptyList<String>(), streams())
+    }
+
+    private companion object {
+        const val RECENT = "Récent"
+        val XMLTV: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss Z")
+    }
+}
