@@ -1,0 +1,5 @@
+-- Row values need SQLite 3.15.
+CREATE TABLE sample (a INTEGER NOT NULL, b INTEGER NOT NULL);
+
+selectPair:
+SELECT * FROM sample WHERE (a, b) = (?, ?);
