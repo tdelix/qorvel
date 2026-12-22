@@ -1,0 +1,3 @@
+:core:jvmTest
+--tests
+io.github.zimbrel.qorvel.core.crypto.*
