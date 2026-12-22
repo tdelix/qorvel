@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_label">Navigatie</string>
+    <string name="nav_home">Start</string>
+    <string name="nav_list">Lijst</string>
+    <string name="nav_search">Zoeken</string>
+    <string name="nav_manage">Beheren</string>
+    <string name="nav_back">Terug</string>
+    <string name="search_field">Zoek een zender, een instelling…</string>
+    <string name="search_close">Zoeken sluiten</string>
+    <string name="site_not_paired">Deze site is nog niet aan uw tv gekoppeld.</string>
+    <string name="site_theme">Thema van de site</string>
+    <string name="site_theme_dark">Donker</string>
+    <string name="site_theme_light">Licht</string>
+    <string name="refused_insecure">QorveL werkt alleen via HTTPS en dit adres begint met http://. Open de site via het https://-adres.</string>
+    <string name="refused_browser">Deze browser is te oud voor QorveL. Werk hem bij of gebruik Chrome of Edge 137, Firefox 130, Safari 17 of een latere versie.</string>
+    <string name="site_update">Bijwerken</string>
+</resources>
