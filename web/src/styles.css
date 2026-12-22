@@ -1,0 +1,375 @@
+/* The app's own font files, compressed as WOFF2; licence in public/licences. */
+@font-face {
+  font-family: Archivo;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/archivo_regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: Archivo;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./fonts/archivo_bold.woff2') format('woff2');
+}
+@font-face {
+  font-family: Archivo;
+  font-weight: 800;
+  font-display: swap;
+  src: url('./fonts/archivo_extrabold.woff2') format('woff2');
+}
+
+:root {
+  color-scheme: dark;
+  --bg: #0b1524;
+  --sf: #0f1d31;
+  --sf2: #16263d;
+  --ln: #24344b;
+  --ln2: #2c3d55;
+  --ac: #d9a441;
+  --on-ac: #0b1524;
+  --tx: #f3ead7;
+  --tx2: #a3b1c4;
+  --danger: #ff8a7a;
+  /* The sign keeps its brass whatever the accent. */
+  --sign: #d9a441;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f6f1e6;
+  --sf: #ffffff;
+  --sf2: #efe7d6;
+  --ln: #ddd2bd;
+  --ln2: #cbbd9f;
+  --ac: #8a5f12;
+  --on-ac: #ffffff;
+  --tx: #182132;
+  --tx2: #4e5a72;
+  --danger: #b3261e;
+  --sign: #a87a26;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--tx);
+  font: 400 16px/1.5 Archivo, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+h1,
+h2 {
+  font-weight: 800;
+  line-height: 1.15;
+}
+:focus-visible {
+  outline: 3px solid var(--tx);
+  outline-offset: 2px;
+}
+
+button,
+input {
+  color: inherit;
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+[hidden] {
+  display: none !important;
+}
+
+/* The page is as high as what the keyboard leaves; only the middle scrolls. */
+.app {
+  --side: max(14px, (100% - 640px) / 2);
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
+.top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 61px;
+  padding: 6px var(--side);
+  border-bottom: 1px solid var(--ln);
+}
+.top h1 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.top h1:focus {
+  outline: none;
+}
+main {
+  flex: 1;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  padding: 12px var(--side) 20px;
+}
+main h2 {
+  margin: 20px 2px 6px;
+  color: var(--tx2);
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.hint {
+  margin: 12px 2px;
+  color: var(--tx2);
+  font-size: 14px;
+}
+
+.icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.round {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  background: transparent;
+  color: var(--tx);
+}
+.top .round {
+  margin-left: -10px;
+}
+.brand {
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+.brand circle {
+  fill: none;
+  stroke: var(--ln2);
+  stroke-width: 7;
+}
+.brand .arc {
+  stroke: var(--sign);
+  stroke-linecap: round;
+}
+.brand .sign {
+  fill: var(--sign);
+}
+
+nav {
+  display: flex;
+  flex: none;
+  padding: 0 calc(var(--side) - 14px) max(4px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--ln);
+  background: var(--sf);
+}
+nav a {
+  display: grid;
+  flex: 1;
+  align-content: center;
+  justify-items: center;
+  min-width: 0;
+  min-height: 64px;
+  padding: 4px 2px;
+  color: var(--tx2);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+nav .icon {
+  box-sizing: content-box;
+  padding: 0 12px;
+  border-radius: 12px;
+}
+nav span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+nav a[aria-current] {
+  color: var(--ac);
+}
+nav a[aria-current] .icon {
+  background: var(--sf2);
+}
+
+.search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 8px calc(var(--side) - 4px);
+  border-top: 1px solid var(--ln);
+  background: var(--sf);
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  padding: 0 18px;
+  border: 2px solid var(--ac);
+  border-radius: 26px;
+  background: var(--bg);
+  appearance: none;
+}
+.search input::placeholder {
+  color: var(--tx2);
+  opacity: 1;
+}
+.search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.toast {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  margin: 8px calc(var(--side) - 2px);
+  padding: 4px 6px 4px 14px;
+  border-radius: 14px;
+  background: var(--tx);
+  color: var(--bg);
+  font-size: 15px;
+  font-weight: 700;
+}
+.toast span {
+  flex: 1;
+}
+.toast button {
+  min-height: 48px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.toast button:focus-visible {
+  outline-color: var(--bg);
+  outline-offset: -4px;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.tile {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  min-height: 96px;
+  padding: 8px;
+  border: 1px solid var(--ln2);
+  border-radius: 16px;
+  background: var(--sf);
+  color: var(--tx);
+  text-align: center;
+  text-decoration: none;
+}
+.tile .icon {
+  color: var(--ac);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 4px 4px 4px 8px;
+  border-bottom: 1px solid var(--ln);
+  color: var(--tx);
+  text-decoration: none;
+}
+.row span {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.row small {
+  color: var(--tx2);
+  font-size: 14px;
+}
+.row .icon {
+  flex: none;
+  color: var(--tx2);
+}
+
+.segments {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--ln2);
+  border-radius: 26px;
+  background: var(--sf);
+}
+.segments button {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  border: 0;
+  border-radius: 22px;
+  background: transparent;
+  font-weight: 700;
+}
+.segments button[aria-pressed='true'] {
+  background: var(--ac);
+  color: var(--on-ac);
+}
+
+/* A choice among a few: one full-width line each, the current one ticked. */
+.menu {
+  display: grid;
+}
+.menu button {
+  min-height: 52px;
+  padding: 0 6px;
+  border: 0;
+  border-bottom: 1px solid var(--ln);
+  background: transparent;
+  text-align: left;
+}
+.menu button[aria-pressed='true'] {
+  color: var(--ac);
+  font-weight: 700;
+}
+.menu button[aria-pressed='true']::after {
+  content: ' ✓';
+  content: ' ✓' / '';
+}
+
+.refused {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 48px 24px;
+  text-align: center;
+}
+.refused .brand {
+  width: 96px;
+  height: 96px;
+}
+.refused h1 {
+  margin: 18px 0 8px;
+  font-size: 24px;
+}
