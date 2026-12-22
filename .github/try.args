@@ -1,0 +1,6 @@
+:core:jvmTest
+--tests
+*GuideImporterTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*SourcesAppTest
