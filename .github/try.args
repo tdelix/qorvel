@@ -1,0 +1,5 @@
+:server:test
+--tests
+*AuthRoutesTest
+--tests
+*ClientAddressTest
