@@ -1,0 +1,4 @@
+:core:verifyCommonMainQorvelDatabaseMigration
+:core:jvmTest
+--tests
+*DriverFactoryTest*
