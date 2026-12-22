@@ -1,0 +1,32 @@
+-- Cache: the groups (categories) a source delivers, written again when an import brings others.
+--
+-- adult: what the provider says. adult_found: what it says or the name of the group does; every channel of such a group is an
+-- adult one. Their line is written as ALTER TABLE ADD COLUMN leaves it.
+CREATE TABLE provider_group (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    -- Position in the provider's delivery, from 0.
+    sort_order INTEGER NOT NULL,
+    -- live, movies or series; every group is live until VOD and series come.
+    kind TEXT NOT NULL DEFAULT 'live', adult INTEGER NOT NULL DEFAULT 0, adult_found INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (source_id, key)
+);
+
+-- INSERT OR REPLACE rather than UPSERT, which needs SQLite 3.24 (Android 7 has 3.9).
+replace:
+INSERT OR REPLACE INTO provider_group (source_id, key, name, sort_order, adult, adult_found)
+VALUES (?, ?, ?, ?, ?, ?);
+
+selectBySource:
+SELECT key, name, sort_order, adult FROM provider_group WHERE source_id = ? ORDER BY sort_order;
+
+-- The names, and what is known by them.
+selectAdults:
+SELECT key, name, adult, adult_found FROM provider_group WHERE source_id = ?;
+
+updateAdultFound:
+UPDATE provider_group SET adult_found = ? WHERE source_id = ? AND key = ?;
+
+deleteBySource:
+DELETE FROM provider_group WHERE source_id = ?;
