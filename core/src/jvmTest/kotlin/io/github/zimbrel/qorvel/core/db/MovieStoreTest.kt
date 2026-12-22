@@ -1,0 +1,233 @@
+package io.github.zimbrel.qorvel.core.db
+
+import app.cash.sqldelight.db.QueryResult
+import io.github.zimbrel.qorvel.core.model.SourceAddress
+import io.github.zimbrel.qorvel.core.model.SourceType
+import io.github.zimbrel.qorvel.core.secret.AesGcmCipher
+import io.github.zimbrel.qorvel.core.secret.CipherSecretVault
+import io.github.zimbrel.qorvel.core.sources.ReadCategory
+import io.github.zimbrel.qorvel.core.sources.ReadMovie
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class MovieStoreTest {
+
+    private val driver = inMemoryDriver()
+    private val database = createDatabase(driver)
+    private val testScope = TestScope()
+    private val io = StandardTestDispatcher(testScope.testScheduler)
+    private val vault = CipherSecretVault.memoryOnly(AesGcmCipher.sessionKey(), io)
+    private val store = MovieStore(database, vault, io)
+    private val sources = SourceStore(database, FixedClock(FIXED_INSTANT))
+    private val sourceId = sources.add(SourceType.XTREAM, "Fictive", SourceAddress("example.invalid"))
+
+    @AfterTest
+    fun closeDriver() = driver.close()
+
+    private fun test(body: suspend TestScope.() -> Unit) = testScope.runTest { body() }
+
+    @Test
+    fun aCatalogueReadsBackWithItsFiveFields() = test {
+        val written = store.write(sourceId, CATEGORIES, MOVIES.asFlow())
+
+        assertEquals(MovieWrite(stored = 4, refused = 0), written)
+        assertEquals(CATEGORIES, store.categories(sourceId))
+        assertEquals(listOf(DRAMA_ONE, DRAMA_TWO), store.movies(sourceId, "21"))
+        assertEquals(listOf(COMEDY), store.movies(sourceId, "22"))
+        assertEquals(listOf(UNSORTED), store.movies(sourceId, null))
+        assertEquals("http://posters.fictive.example/one.jpg", store.movies(sourceId, "21").first().posterUrl)
+    }
+
+    @Test
+    fun aMovieIsReadByItsKeyAndAnotherSourceHasNoneOfIt() = test {
+        val other = sources.add(SourceType.XTREAM, "Other", SourceAddress("other.invalid"))
+        store.write(sourceId, CATEGORIES, MOVIES.asFlow())
+
+        assertEquals(DRAMA_ONE, store.movie(sourceId, "2001"))
+        assertNull(store.movie(sourceId, "9999"))
+        assertNull(store.movie(other, "2001"))
+    }
+
+    @Test
+    fun theSameCatalogueWrittenAgainChangesNothing() = test {
+        store.write(sourceId, CATEGORIES, MOVIES.asFlow())
+        suspend fun read() = listOf("21", "22", null).map { store.movies(sourceId, it) } + listOf(store.categories(sourceId))
+        val before = read()
+
+        store.write(sourceId, CATEGORIES, MOVIES.asFlow())
+
+        assertEquals(before, read())
+        assertEquals(4L, count("movie"))
+        assertEquals(0L, count("movie_import"))
+    }
+
+    @Test
+    fun aMovieTheListNoLongerHasIsGoneAndAMovedOneFollowsItsCategory() = test {
+        store.write(sourceId, CATEGORIES, MOVIES.asFlow())
+
+        store.write(sourceId, CATEGORIES, listOf(DRAMA_ONE.copy(categoryKey = "22"), COMEDY).asFlow())
+
+        assertEquals(emptyList(), store.movies(sourceId, "21"))
+        assertEquals(listOf(COMEDY, DRAMA_ONE.copy(categoryKey = "22")).sortedBy { it.name }, store.movies(sourceId, "22"))
+        assertEquals(emptyList(), store.movies(sourceId, null))
+    }
+
+    @Test
+    fun anEmptyButValidListRetiresTheCatalogueOfBefore() = test {
+        store.write(sourceId, CATEGORIES, MOVIES.asFlow())
+
+        assertEquals(MovieWrite(0, 0), store.write(sourceId, emptyList(), emptyList<ReadMovie>().asFlow()))
+
+        assertEquals(emptyList(), store.categories(sourceId))
+        assertEquals(0L, count("movie"))
+    }
+
+    @Test
+    fun aWriteCutShortLeavesTheCatalogueOfBeforeAsItWas() = test {
+        store.write(sourceId, CATEGORIES, MOVIES.asFlow())
+        val before = dump()
+        // More than a batch before the cut: some of the new list is staged when the stream stops.
+        val cut: Flow<ReadMovie> = flow {
+            repeat(1_200) { emit(DRAMA_ONE.copy(key = "n$it", name = "New $it")) }
+            throw IllegalStateException("the stream stopped")
+        }
+
+        assertFailsWith<IllegalStateException> { store.write(sourceId, emptyList(), cut) }
+
+        assertEquals(before, dump())
+        assertEquals(CATEGORIES, store.categories(sourceId))
+        assertEquals(0L, count("movie_import"))
+    }
+
+    @Test
+    fun noAccountIdentifierNorAddressIsStored() = test {
+        // What a panel may put in a movie: the account in the name or the category are the provider's own text, not ours to read.
+        store.write(sourceId, CATEGORIES, MOVIES.asFlow())
+
+        val text = dump()
+        val poster = "http://posters.fictive.example/one.jpg"
+        listOf("://", "http", "posters.fictive").forEach { assertFalse(text.contains(it), it) }
+        assertFalse(text.contains(hex(poster)), "the bytes of the poster")
+        // No column can hold an account or an address but the encrypted poster.
+        val columns = listOf("movie", "movie_category", "movie_import").flatMap { columnsOf(it) }
+        assertEquals(emptyList(), columns.filter { Regex("user|pass|url|address|source_url|direct").containsMatchIn(it) })
+        // The poster is there, encrypted: it reads back.
+        assertEquals(poster, store.movies(sourceId, "21").first().posterUrl)
+        assertTrue(text.contains("X'"))
+    }
+
+    @Test
+    fun deletingTheSourceDeletesItsCatalogueAndOnlyIt() = test {
+        val other = sources.add(SourceType.XTREAM, "Other", SourceAddress("other.invalid"))
+        store.write(sourceId, CATEGORIES, MOVIES.asFlow())
+        store.write(other, CATEGORIES, listOf(COMEDY).asFlow())
+
+        sources.delete(sourceId)
+
+        assertEquals(emptyList(), store.categories(sourceId))
+        assertEquals(emptyList(), store.movies(sourceId, "21"))
+        assertEquals(CATEGORIES, store.categories(other))
+        assertEquals(listOf(COMEDY), store.movies(other, "22"))
+        assertEquals(0L, count("movie_import"))
+    }
+
+    @Test
+    fun aWriteForASourceThatIsGoneWritesNothing() = test {
+        sources.delete(sourceId)
+
+        assertNull(store.write(sourceId, CATEGORIES, MOVIES.asFlow()))
+
+        assertEquals(0L, count("movie"))
+        assertEquals(0L, count("movie_category"))
+        assertEquals(0L, count("movie_import"))
+    }
+
+    @Test
+    fun aMovieHoldingTooMuchTextIsRefusedAndAHugePosterIsDropped() = test {
+        val tooLong = DRAMA_ONE.copy(key = "big", name = "x".repeat(ChannelLimits.MAX_OTHER_LENGTH))
+        val hugePoster = DRAMA_TWO.copy(posterUrl = "http://posters.fictive.example/" + "p".repeat(ChannelLimits.MAX_ADDRESS_LENGTH))
+
+        val written = store.write(sourceId, CATEGORIES, listOf(tooLong, hugePoster, COMEDY).asFlow())
+
+        assertEquals(MovieWrite(stored = 2, refused = 1), written)
+        assertEquals(listOf(hugePoster.copy(posterUrl = null)), store.movies(sourceId, "21"))
+        assertEquals(emptyList(), store.movies(sourceId, "21").filter { it.key == "big" })
+    }
+
+    /** The text of a movie is bounded as that of a channel: the key, the name and the category together. */
+    @Test
+    fun theTextOfAMovieIsBoundedToTheLimitAndNotBeyond() = test {
+        val room = ChannelLimits.MAX_OTHER_LENGTH - "k1".length - "21".length
+        val atLimit = ReadMovie("k1", "n".repeat(room), "21", null, "mkv")
+        val over = ReadMovie("k2", "n".repeat(room + 1), "21", null, "mkv")
+
+        val written = store.write(sourceId, CATEGORIES, listOf(atLimit, over).asFlow())
+
+        assertEquals(MovieWrite(stored = 1, refused = 1), written)
+        assertEquals(listOf("k1"), store.movies(sourceId, "21").map { it.key })
+        assertEquals(atLimit, store.movie(sourceId, "k1"))
+        assertNull(store.movie(sourceId, "k2"))
+    }
+
+    @Test
+    fun aKeyDeliveredTwiceKeepsItsLastMovie() = test {
+        val written = store.write(sourceId, CATEGORIES, listOf(DRAMA_ONE, DRAMA_ONE.copy(name = "Renamed")).asFlow())
+
+        assertEquals(MovieWrite(1, 0), written)
+        assertEquals("Renamed", store.movies(sourceId, "21").single().name)
+    }
+
+    /** What SQLite 3.9 does of the order by name: NOCASE folds ASCII letters only, an accent sorts after z. */
+    @Test
+    fun theOrderByNameFoldsTheCaseOfAsciiLettersOnly() = test {
+        val names = listOf("zebra", "Éclair", "apple", "Banana", "eclair")
+        store.write(sourceId, emptyList(), names.mapIndexed { i, n -> ReadMovie("m$i", n, "21", null, "mkv") }.asFlow())
+
+        assertEquals(listOf("apple", "Banana", "eclair", "zebra", "Éclair"), store.movies(sourceId, "21").map { it.name })
+    }
+
+    private fun count(table: String): Long = driver.executeQuery(null, "SELECT count(*) FROM $table", { cursor ->
+        cursor.next()
+        QueryResult.Value(cursor.getLong(0)!!)
+    }, 0).value
+
+    /** Every column of the movie tables as text, blobs as hexadecimal. */
+    private fun dump(): String = listOf(
+        "SELECT quote(source_id)||quote(key)||quote(name)||quote(category_key)||quote(poster_cipher)||quote(extension) FROM movie ORDER BY key",
+        "SELECT quote(source_id)||quote(key)||quote(name)||quote(sort_order) FROM movie_category ORDER BY key",
+    ).joinToString("\n") { sql ->
+        driver.executeQuery(null, sql, { cursor ->
+            val rows = mutableListOf<String>()
+            while (cursor.next().value) rows += cursor.getString(0).orEmpty()
+            QueryResult.Value(rows.joinToString("\n"))
+        }, 0).value
+    }
+
+    private fun columnsOf(table: String): List<String> = driver.executeQuery(null, "SELECT name FROM pragma_table_info('$table')", { cursor ->
+        val names = mutableListOf<String>()
+        while (cursor.next().value) names += cursor.getString(0).orEmpty()
+        QueryResult.Value(names)
+    }, 0).value
+
+    private fun hex(text: String) = text.encodeToByteArray().joinToString("") { "%02X".format(it) }
+
+    private companion object {
+        val CATEGORIES = listOf(ReadCategory("21", "Fictive Drama", 0), ReadCategory("22", "Fictive Comedy", 1))
+        val DRAMA_ONE = ReadMovie("2001", "Fictive Film One", "21", "http://posters.fictive.example/one.jpg", "mkv")
+        val DRAMA_TWO = ReadMovie("2002", "Fictive Film Two", "21", null, "mp4")
+        val COMEDY = ReadMovie("2003", "Fictive Film Three", "22", "https://posters.fictive.example/three.jpg", "avi")
+        val UNSORTED = ReadMovie("2004", "Fictive Film Four", null, null, "ts")
+        val MOVIES = listOf(DRAMA_TWO, DRAMA_ONE, COMEDY, UNSORTED)
+    }
+}
