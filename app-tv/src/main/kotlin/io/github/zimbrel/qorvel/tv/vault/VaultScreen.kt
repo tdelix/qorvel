@@ -1,0 +1,126 @@
+package io.github.zimbrel.qorvel.tv.vault
+
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.tv.material3.Button
+import androidx.tv.material3.Text
+import io.github.zimbrel.qorvel.core.vault.ShownWords
+import io.github.zimbrel.qorvel.core.vault.VaultState
+import io.github.zimbrel.qorvel.resources.Res
+import io.github.zimbrel.qorvel.resources.soon_help
+import io.github.zimbrel.qorvel.resources.vault_keys_not_kept
+import io.github.zimbrel.qorvel.resources.vault_open
+import io.github.zimbrel.qorvel.resources.vault_title
+import io.github.zimbrel.qorvel.resources.vault_unreadable
+import io.github.zimbrel.qorvel.resources.vault_unreadable_start
+import io.github.zimbrel.qorvel.tv.ui.helpWithArrows
+import io.github.zimbrel.qorvel.tv.ui.theme.CadranColors
+import io.github.zimbrel.qorvel.tv.ui.theme.cadranButtonColors
+import io.github.zimbrel.qorvel.tv.ui.theme.cadranText
+import io.github.zimbrel.qorvel.tv.ui.theme.cadranTitle
+import org.jetbrains.compose.resources.stringResource
+
+/**
+ * The vault of the household. No screen, menu, setting or gesture opens it: the encryption is to be reviewed first.
+ *
+ * It is hidden from screenshots, from the recordings of the screen and from the list of the recent apps as long as it shows: the words of the
+ * recovery code come up in it.
+ *
+ * Where there is none, it makes one, step by step, or takes one back with its 24 words; they are forgotten as the app is left. One that the device lost the
+ * keys of is taken back in the same way.
+ *
+ * @param state null until it is known.
+ * @param prepare the words of a new vault, for [VaultState.NONE] alone; null when none can be made after all.
+ * @param restores where the backups of a vault are, for [VaultState.NONE] and [VaultState.UNREADABLE].
+ * @param onMade there is a vault from now on: [state] is to be read again.
+ * @param onTop Back, or the arrow to the start, once there is no step to go back to.
+ */
+@Composable
+internal fun VaultScreen(
+    state: VaultState?,
+    prepare: suspend () -> ShownWords?,
+    restores: Restores,
+    onMade: () -> Unit,
+    onTop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val currentPrepare by rememberUpdatedState(prepare)
+    val currentOnMade by rememberUpdatedState(onMade)
+    val currentOnTop by rememberUpdatedState(onTop)
+    val scope = rememberCoroutineScope()
+    val flow = remember { NewVaultFlow(scope, { currentPrepare() }) { currentOnMade() } }
+    val restore = remember(restores) { RestoreFlow(scope, restores) { currentOnMade() } }
+    val pick = rememberFolderPicker(restore.folder::choose)
+    DisposableEffect(flow) { onDispose(flow::close) }
+    DisposableEffect(restore) { onDispose(restore::close) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        flow.restart()
+        restore.forget()
+    }
+    val startRestore = {
+        // New words may be on their way: they would come up behind.
+        flow.close()
+        restore.show()
+    }
+    val isMade = flow.step == NewVaultStep.Made && state == VaultState.NONE || restore.isRestored && (state == VaultState.NONE || state == VaultState.UNREADABLE)
+    val shown = if (isMade) VaultState.OPEN else state
+    val back = {
+        val isBack = when (shown) {
+            VaultState.NONE -> restore.back() || flow.back()
+            VaultState.UNREADABLE -> restore.back()
+            else -> false
+        }
+        if (!isBack) currentOnTop()
+    }
+    VaultFrame(back, modifier) {
+        val text = when (shown) {
+            null -> null
+            VaultState.NONE -> return@VaultFrame if (restore.isShown) RestorePane(restore, pick) else NewVaultPane(flow, startRestore, onTop)
+            VaultState.KEYS_NOT_KEPT -> Res.string.vault_keys_not_kept
+            VaultState.UNREADABLE -> return@VaultFrame if (restore.isShown) RestorePane(restore, pick) else Unreadable { restore.show(isInPlace = true) }
+            VaultState.OPEN -> Res.string.vault_open
+        }
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(focus) { focus.requestFocus() }
+        // Read in one go as the remote comes to it.
+        Column(
+            Modifier.padding(start = 235.dp, top = 150.dp).widthIn(max = 480.dp).focusRequester(focus).semantics(mergeDescendants = true) {}.focusable(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(stringResource(Res.string.vault_title), color = CadranColors.Text, style = cadranTitle(30.sp))
+            if (text != null) Text(stringResource(text), color = CadranColors.TextSecondary, style = cadranText(15.sp))
+        }
+        Text(
+            helpWithArrows(Res.string.soon_help), Modifier.align(Alignment.BottomStart).padding(start = 235.dp, end = 20.dp, bottom = 6.dp),
+            color = CadranColors.TextSecondary, style = cadranText(10.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** The keys are gone for good: the way back is that of a new device. */
+@Composable
+private fun Unreadable(onRestore: () -> Unit) = Lines(Modifier.padding(start = 235.dp, top = 150.dp).widthIn(max = 480.dp)) {
+    Text(stringResource(Res.string.vault_title), color = CadranColors.Text, style = cadranTitle(30.sp))
+    Text(stringResource(Res.string.vault_unreadable), Modifier.said(), color = CadranColors.TextSecondary, style = cadranText(15.sp))
+    Button(onRestore, Modifier.focusedFirst(), colors = cadranButtonColors()) { Text(stringResource(Res.string.vault_unreadable_start)) }
+}

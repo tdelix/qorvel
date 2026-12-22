@@ -1,0 +1,142 @@
+package io.github.zimbrel.qorvel.core.backup
+
+import io.github.zimbrel.qorvel.core.crypto.Backup
+import io.github.zimbrel.qorvel.core.crypto.Keyring
+import io.github.zimbrel.qorvel.core.crypto.Libsodium
+import io.github.zimbrel.qorvel.core.crypto.RecoveryCode
+import io.github.zimbrel.qorvel.core.crypto.RecoveryKeys
+import io.github.zimbrel.qorvel.core.crypto.RefusedBytesException
+import io.github.zimbrel.qorvel.core.crypto.openBackup
+import io.github.zimbrel.qorvel.core.db.QorvelDatabase
+import io.github.zimbrel.qorvel.core.sync.JournalCounters
+import io.github.zimbrel.qorvel.core.sync.ReceivedRecords
+import io.github.zimbrel.qorvel.core.sync.RecordReceiver
+import io.github.zimbrel.qorvel.core.vault.DeviceDescription
+import io.github.zimbrel.qorvel.core.vault.HouseholdVault
+import io.github.zimbrel.qorvel.core.vault.RestoreOutcome
+import io.github.zimbrel.qorvel.core.vault.WordsFault
+import io.github.zimbrel.qorvel.core.vault.fault
+import io.github.zimbrel.qorvel.core.vault.untilDone
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.io.Source
+import kotlin.concurrent.Volatile
+import kotlin.coroutines.CoroutineContext
+
+/** What a backup and the words typed for it give. */
+sealed interface RestoreReading {
+    /** The caller closes [vault], restored or not. */
+    class Found(val vault: RestorableVault) : RestoreReading
+
+    /** Nothing was read of the file. */
+    data class WrongWords(val fault: WordsFault) : RestoreReading
+
+    data class Refused(val why: ImportOutcome) : RestoreReading
+}
+
+/** An active device of a vault, [id] being what names it there. */
+data class VaultDevice(val id: String, val name: String, val platform: String)
+
+/**
+ * Those of [devices], read from a backup, that lose their place unless the user says otherwise. Whoever keeps it gets the new key of the vault, though
+ * nothing but the file says that it is of the household: this is the one place that decides what is proposed.
+ */
+fun leavingUnlessKept(devices: List<VaultDevice>): Set<String> = emptySet()
+
+/** Takes back a vault on a device that has none, from a backup and the 24 words it was made for. */
+class VaultRestore(
+    database: QorvelDatabase,
+    private val household: HouseholdVault,
+    private val receiver: RecordReceiver,
+    private val ioContext: CoroutineContext,
+) {
+    private val counters = JournalCounters(database)
+
+    /** Reads the backup [from] with the 24 [words], as typed. Nothing is written: the devices of the vault are to be shown first. */
+    suspend fun read(from: Source, words: String): RestoreReading {
+        withContext(ioContext) { Libsodium.load() }
+        val typed = RecoveryCode.read(words)
+        if (typed !is RecoveryCode.Reading.Valid) return RestoreReading.WrongWords(checkNotNull(typed.fault()))
+        return untilDone(ioContext) {
+            val keys = typed.entropy.use(RecoveryKeys::of)
+            try {
+                val backup = openBackup(from, keys, held = null)
+                val later = try {
+                    household.later(backup.keyring, keys)
+                } catch (_: RefusedBytesException) {
+                    backup.close()
+                    keys.close()
+                    return@untilDone RestoreReading.Refused(ImportOutcome.NOT_OPENED)
+                }
+                RestoreReading.Found(RestorableVault(backup, later, keys, household, receiver, counters))
+            } catch (e: Throwable) {
+                keys.close()
+                if (e is RefusedBytesException) RestoreReading.Refused(e.asOutcome()) else throw e
+            }
+        }
+    }
+}
+
+/**
+ * A vault read from a backup, with the keys of its words until it is closed. The backup proves that its author was a device of the vault at some time,
+ * not that it still is, nor that the others are: whoever restores looks at [devices] first. A device that lost its keys may have taken a [later] keyring
+ * than that of the backup: the vault goes on from that one.
+ */
+class RestorableVault internal constructor(
+    private val backup: Backup,
+    private val later: Keyring?,
+    private val words: RecoveryKeys,
+    private val household: HouseholdVault,
+    private val receiver: RecordReceiver,
+    private val counters: JournalCounters,
+) : AutoCloseable {
+    private val using = Mutex()
+    private val keyring = later ?: backup.keyring
+
+    @Volatile
+    private var isClosed = false
+
+    /** Those that have their place in the vault. The words that sign what follows make this list win everywhere. */
+    val devices: List<VaultDevice> = keyring.body.devices.filter { it.isActive }.map { VaultDevice("${it.identifier}", it.name, it.platform) }
+
+    /**
+     * Makes this device, [description], one of the vault, and merges the backup with what it holds: all of it, or nothing. What the backup
+     * brings is to be told again: its author may never have sent all of it. The devices whose identifiers are [without] lose their place. The key of the vault changes
+     * in any case. With [isInPlace] it takes the place of a vault that this device cannot read any more: the user is to have been told.
+     */
+    suspend fun restore(description: DeviceDescription, without: Set<String> = leavingUnlessKept(devices), isInPlace: Boolean = false): RestoreOutcome {
+        require(devices.map { it.id }.containsAll(without)) { "not a device of this vault" }
+        try {
+            return using.withLock {
+                check(!isClosed) { "closed already" }
+                // What the author of the backup had seen of them is in it; nothing else of theirs is taken from then on.
+                val leaving = keyring.body.devices.map { it.identifier }.filterTo(HashSet()) { "$it" in without }
+                household.restore(keyring, words, description, backup.covered, leaving, isInPlace) { keep ->
+                    receiver.receive(ReceivedRecords.of(backup.state), isToBeTold = true, first = keep) { counters.cover(backup.covered) }
+                }
+            }
+        } catch (_: RefusedBytesException) {
+            return RestoreOutcome.DAMAGED
+        } finally {
+            if (isClosed) wipe()
+        }
+    }
+
+    override fun close() {
+        isClosed = true
+        wipe()
+    }
+
+    /** Leaves it to [restore] while it runs. */
+    private fun wipe() {
+        if (using.tryLock()) {
+            later?.close()
+            backup.close()
+            words.close()
+            using.unlock()
+        }
+    }
+
+    override fun toString(): String = "RestorableVault(hidden)"
+}
