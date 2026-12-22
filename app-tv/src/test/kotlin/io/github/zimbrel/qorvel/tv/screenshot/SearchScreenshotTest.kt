@@ -1,0 +1,199 @@
+package io.github.zimbrel.qorvel.tv.screenshot
+
+import android.view.Surface
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import io.github.zimbrel.qorvel.core.device.RenderLevel
+import io.github.zimbrel.qorvel.core.model.ChannelRanking
+import io.github.zimbrel.qorvel.tv.channels.ListedSample
+import io.github.zimbrel.qorvel.tv.channels.listsOf
+import io.github.zimbrel.qorvel.tv.guide.GUIDE_INSET
+import io.github.zimbrel.qorvel.tv.guide.GuideSamples
+import io.github.zimbrel.qorvel.tv.guide.listed
+import io.github.zimbrel.qorvel.tv.live.LiveScreen
+import io.github.zimbrel.qorvel.tv.live.LiveSource
+import io.github.zimbrel.qorvel.tv.live.NOTHING_WATCHED
+import io.github.zimbrel.qorvel.tv.live.SAMPLE_ON_AIR
+import io.github.zimbrel.qorvel.tv.live.SAMPLE_TIME
+import io.github.zimbrel.qorvel.tv.live.openLive
+import io.github.zimbrel.qorvel.tv.organize.GestureEnd
+import io.github.zimbrel.qorvel.tv.organize.ListOrganizer
+import io.github.zimbrel.qorvel.tv.organize.MenuAction
+import io.github.zimbrel.qorvel.tv.player.FakePlaybackEngine
+import io.github.zimbrel.qorvel.tv.player.PlaybackItem
+import io.github.zimbrel.qorvel.tv.player.VideoSize
+import io.github.zimbrel.qorvel.tv.rail.MainRail
+import io.github.zimbrel.qorvel.tv.rail.RailEntry
+import io.github.zimbrel.qorvel.tv.search.SEARCH_TAG
+import io.github.zimbrel.qorvel.tv.search.SEARCH_TEXT_TAG
+import io.github.zimbrel.qorvel.tv.search.SearchScreen
+import io.github.zimbrel.qorvel.tv.search.SearchSource
+import io.github.zimbrel.qorvel.tv.search.searchSource
+import io.github.zimbrel.qorvel.tv.ui.language.InterfaceLanguage
+import io.github.zimbrel.qorvel.tv.ui.language.TRANSLATED_LANGUAGES
+import kotlin.time.Clock
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import org.junit.Test
+
+/** The search and what it finds, with a fictive list and a fictive guide. */
+@OptIn(ExperimentalTestApi::class)
+class SearchScreenshotTest : ScreenshotTest() {
+
+    private var engine: FakePlaybackEngine<Surface>? = null
+    private val clock = object : Clock { override fun now() = SAMPLE_TIME }
+    private val more = GuideSamples.channels + listOf(ListedSample(31, "Le Grand Large", "FR", null), ListedSample(32, "Lemon TV", "GB", "music"))
+
+    @Composable
+    private fun Search(
+        level: RenderLevel = RenderLevel.STANDARD,
+        language: String = "fr",
+        samples: List<ListedSample> = more,
+        source: () -> SearchSource = { searchSource(level, samples = samples) },
+        isPlaying: Boolean = false,
+        direction: LayoutDirection = LayoutDirection.Ltr,
+        isUnderTheRail: Boolean = false,
+    ) = InterfaceLanguage(language) {
+        AppScreen {
+            Box {
+                val lists = remember { listsOf(samples) }
+                if (isPlaying) {
+                    LiveScreen(
+                        lists, ChannelRanking.COUNTRY, remember { MutableStateFlow(openLive(GuideSamples.channel(11)).copy(bannerVisible = false)) },
+                        LiveSource(
+                            itemOf = { PlaybackItem("http://stream.invalid/1") },
+                            onAir = { _, _ -> flowOf(SAMPLE_ON_AIR) },
+                            clock, renderLevel = flowOf(level),
+                            engine = { FakePlaybackEngine<Surface>().also { engine = it } },
+                            watched = NOTHING_WATCHED,
+                        ),
+                        onList = {}, onLeave = {}, inset = GUIDE_INSET,
+                    )
+                }
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    SearchScreen(lists, ChannelRanking.COUNTRY, remember { source() }, onPlay = {}, onReplay = { _, _ -> }, onTop = {}, inset = GUIDE_INSET.takeIf { isPlaying }, hasRemote = !isUnderTheRail)
+                    if (isUnderTheRail) MainRail(RailEntry.SEARCH, "Léa", level, onOpen = {}, onScreen = {}, onQuit = {})
+                }
+            }
+        }
+    }
+
+    private fun settled() {
+        engine?.offerVideoSize(VideoSize(1920, 1080))
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1_000)
+    }
+
+    /** The screens of the former levels and languages are still there. */
+    private fun typed(text: String, keys: List<Key> = emptyList()) {
+        compose.onAllNodesWithTag(SEARCH_TEXT_TAG).onLast().performTextReplacement(text)
+        settled()
+        keys.forEach {
+            compose.onAllNodes(isFocused() and hasAnyAncestor(hasTestTag(SEARCH_TAG))).onLast().performKeyInput { pressKey(it) }
+            settled()
+        }
+    }
+
+    @Test
+    fun atFirst() = screenshot("search-empty", ::settled) { Search() }
+
+    @Test
+    fun underTheRail() = screenshot("rail-over-search", ::settled) { Search(isPlaying = true, isUnderTheRail = true) }
+
+    @Test
+    fun asItIsTyped() = screenshot("search-typing", then = { typed("le") }) { Search() }
+
+    @Test
+    fun onAProgramme() = screenshots("search", then = { typed("le", listOf(Key.DirectionDown, Key.DirectionDown)) }) { level -> Search(level) }
+
+    /** A few in each tab, the remote on the tabs. */
+    @Test
+    fun theThreeParts() = screenshots("search-parts", then = { typed("quiz", listOf(Key.DirectionDown)) }) { level ->
+        Search(level, source = { searchSource(level, samples = more, programmesOf = ::quizzes) })
+    }
+
+    private fun quizzes(sample: ListedSample) = when (sample.number) {
+        11 -> listOf(listed(-1_500, -1_470, "Le Quiz d'hier"), listed(-11, 19, "Le Quiz du soir"), listed(1_429, 1_459, "Le Quiz de demain"))
+        12 -> listOf(listed(-101, -71, "Quiz de l'info"), listed(-41, 19, "Le Grand Quiz"), listed(49, 79, "Quiz de l'info"))
+        else -> emptyList()
+    }
+
+    /** On and to come, nothing to see again: that tab is dimmed. */
+    @Test
+    fun aPartWithNothing() = screenshots("search-no-replay", then = { typed("journal", listOf(Key.DirectionDown)) }) { level -> Search(level) }
+
+    @Test
+    fun onAChannelOverWhatPlays() = screenshot("search-playing", then = { typed("le", listOf(Key.DirectionDown, Key.DirectionDown, Key.DirectionRight)) }) { Search(isPlaying = true) }
+
+    /** Over what was found, beside the channel it is of. */
+    @Test
+    fun theMenuOfAChannel() = screenshots("search-menu", then = ::onItsMenu) { level -> Search(level, source = { menuSource(level) }) }
+
+    @Test
+    fun theMenuOfAChannelOverWhatPlays() = screenshot("search-menu-playing", then = ::onItsMenu) { Search(isPlaying = true, source = { menuSource() }) }
+
+    @Test
+    fun theMenuOfAChannelRightToLeft() = screenshot("search-menu-rtl", then = { onItsMenu(Key.DirectionLeft) }) { Search(direction = LayoutDirection.Rtl, source = { menuSource() }) }
+
+    private fun menuSource(level: RenderLevel = RenderLevel.STANDARD) =
+        searchSource(level, samples = more, organizer = ListOrganizer(MenuAction.entries.toSet(), flowOf(emptyList())) { CompletableDeferred(GestureEnd.Done) })
+
+    private fun onItsMenu() = onItsMenu(Key.DirectionRight)
+
+    private fun onItsMenu(toTheChannels: Key) {
+        typed("le", listOf(Key.DirectionDown, Key.DirectionDown, toTheChannels))
+        compose.onAllNodes(isFocused() and hasAnyAncestor(hasTestTag(SEARCH_TAG))).onLast().performKeyInput { pressKey(Key.DirectionCenter, pressDurationMillis = 700) }
+        settled()
+    }
+
+    @Test
+    fun nothingFound() = screenshot("search-none", then = { typed("zzz") }) { Search() }
+
+    @Test
+    fun theSheetOfThePast() = screenshot("search-sheet", then = { typed("cuisine", listOf(Key.DirectionDown, Key.DirectionDown, Key.DirectionCenter)) }) { Search() }
+
+    @Test
+    fun longTextsInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
+        screenshot("search-long-$language", then = { typed("le", listOf(Key.DirectionDown)) }) { Search(language = language, samples = LONG, source = ::longSource) }
+    }
+
+    @Test
+    fun atFirstInEachLanguage() = TRANSLATED_LANGUAGES.filter { it != "fr" }.forEach { language -> screenshot("search-empty-$language", ::settled) { Search(language = language) } }
+
+    @Test
+    fun largerTexts() = screenshot("search-large", then = { typed("le", listOf(Key.DirectionDown, Key.DirectionDown)) }) {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) { Search() }
+    }
+
+    @Test
+    fun rightToLeft() = screenshot("search-rtl", then = { typed("le", listOf(Key.DirectionDown)) }) { Search(direction = LayoutDirection.Rtl) }
+
+    private fun longSource() = searchSource(samples = LONG) { sample ->
+        if (sample.number == 7) emptyList()
+        else listOf(listed(-24 * 60, -60, "Le championnat du monde d'endurance : la course de vingt-quatre heures, résumé et analyses"), listed(-60, 3, "Le Journal"), listed(3 * 24 * 60, 3 * 24 * 60 + 90, "Le Grand Débat"))
+    }
+
+    private companion object {
+        val LONG = listOf(
+            ListedSample(12_345, "Le réseau France Télévisions Grand Est Alsace Champagne-Ardenne Lorraine HD", "FR", "documentary", replayDays = 14),
+            ListedSample(7, "Lebensart rund um die Uhr", "DE", "news", replayDays = 7),
+        )
+    }
+}
