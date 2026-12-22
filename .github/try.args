@@ -1,0 +1,7 @@
+:core:jvmTest
+--tests
+*SyncEngineTest
+--tests
+*SnapshotsTest
+--tests
+*VaultRestoreTest
