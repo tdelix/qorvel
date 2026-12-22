@@ -1,0 +1,230 @@
+package io.github.zimbrel.qorvel.core.sources.xtream
+
+import io.github.zimbrel.qorvel.core.net.NetClient
+import io.github.zimbrel.qorvel.core.net.NetConfig
+import io.github.zimbrel.qorvel.core.net.NetException
+import io.github.zimbrel.qorvel.core.sources.EpisodeEntry
+import io.github.zimbrel.qorvel.core.sources.ReadCategory
+import io.github.zimbrel.qorvel.core.sources.ReadSeries
+import io.github.zimbrel.qorvel.core.sources.SourceSecrets
+import io.github.zimbrel.qorvel.core.sources.StreamRef
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.time.Clock
+
+// Fictive provider answers only (resources/xtream/series*.json), served by a local MockWebServer.
+class XtreamSeriesReaderTest {
+
+    private val server = MockWebServer()
+    private val secrets = SourceSecrets.Xtream(FICTIVE_USER, FICTIVE_PASSWORD)
+
+    @BeforeTest
+    fun startServer() = server.start()
+
+    @AfterTest
+    fun stopServer() = server.close()
+
+    // --- the catalogue
+
+    @Test
+    fun theCategoriesComeInDeliveryOrderWithoutThoseThatHaveNoKey() = runBlocking<Unit> {
+        serve("series_categories.json")
+
+        assertEquals(listOf(ReadCategory("31", "Fictive Drama Series", 0), ReadCategory("32", "Fictive Comedy Series", 1)), reader().seriesCategories(secrets))
+        assertEquals("get_series_categories", server.takeRequest().url.queryParameter("action"))
+    }
+
+    @Test
+    fun aSeriesCarriesItsIdentifierNameCategoryAndPosterAndTheUnusableOnesAreCounted() = runBlocking<Unit> {
+        serve("series.json")
+        var skipped = -1
+
+        val series = reader().series(secrets) { skipped = it }.toList()
+
+        assertEquals(
+            listOf(
+                ReadSeries("3001", "Fictive Series One", "31", "http://posters.fictive.example/s1.jpg"),
+                ReadSeries("3002", "Fictive Series Two", "32", "https://posters.fictive.example/s2.jpg"),
+                ReadSeries("3003", "Fictive Series Three é", null, null),
+                ReadSeries("3004", "Fictive Series Four", "31", null),
+                ReadSeries("3005", "", null, null),
+            ),
+            series,
+        )
+        assertEquals(2, skipped)
+        assertEquals("get_series", server.takeRequest().url.queryParameter("action"))
+    }
+
+    /** Reading the catalogue asks for no episode: two requests, whatever the series are. */
+    @Test
+    fun theCatalogueTakesTwoRequestsAndNoneForASeries() = runBlocking<Unit> {
+        serve("series_categories.json")
+        serve("series.json")
+        val reader = reader()
+
+        reader.seriesCategories(secrets)
+        reader.series(secrets).toList()
+
+        assertEquals(2, server.requestCount)
+    }
+
+    // --- the episodes
+
+    @Test
+    fun theEpisodesComeBySeasonThenByNumber() = runBlocking<Unit> {
+        serve("series_info.json")
+
+        val episodes = reader().episodes(StreamRef.ProviderId("3001"), secrets)
+
+        assertEquals(
+            listOf(
+                EpisodeEntry("4001", 0, 1, "Special", null, "mkv"),
+                EpisodeEntry("4011", 1, 1, "First", 2_490_000, "mkv"),
+                EpisodeEntry("4012", 1, 2, "Second", 2_400_000, "mkv"),
+                EpisodeEntry("4013", 1, 3, "", null, "mkv"),
+                EpisodeEntry("4016", 1, null, "Numberless", null, "mkv"),
+                EpisodeEntry("4020", 2, 1, "Fictive Series One - S02E01 - Return", 2_520_000, "mp4"),
+            ),
+            episodes,
+        )
+        val request = server.takeRequest()
+        assertEquals("get_series_info", request.url.queryParameter("action"))
+        assertEquals("3001", request.url.queryParameter("series_id"))
+    }
+
+    @Test
+    fun theOtherFormsOfTheEpisodesAreReadToo() = runBlocking<Unit> {
+        fun episode(id: Int, season: String) = """{"id":$id,"episode_num":$id,"title":"T$id","container_extension":"mkv"$season}"""
+        val one = episode(1, ""","season":1""")
+        val two = episode(2, ""","season":2""")
+        val expected = listOf(EpisodeEntry("1", 1, 1, "T1", null, "mkv"), EpisodeEntry("2", 2, 2, "T2", null, "mkv"))
+        val forms = listOf(
+            "[$one,$two]", "[[$one],[$two]]", """{"1":{"0":$one},"2":{"5":$two}}""",
+            // The season of a key, for an episode that does not tell its own.
+            """{"1":[${episode(1, "")}],"2":[${episode(2, "")}]}""",
+        )
+
+        for (form in forms) {
+            answer("""{"info":{},"episodes":$form}""")
+            assertEquals(expected, reader().episodes(StreamRef.ProviderId("3001"), secrets), form)
+        }
+    }
+
+    @Test
+    fun anEpisodeWithoutAnySeasonIsOfTheFirst() = runBlocking<Unit> {
+        answer("""{"episodes":[{"id":1,"container_extension":"mkv"}]}""")
+
+        assertEquals(listOf(EpisodeEntry("1", 1, null, "", null, "mkv")), reader().episodes(StreamRef.ProviderId("3001"), secrets))
+    }
+
+    @Test
+    fun aSeriesWithoutEpisodesHasNone() = runBlocking<Unit> {
+        for (body in listOf("[]", """{"info":[],"episodes":[]}""", """{"info":{"name":"x"},"episodes":null}""", """{"seasons":[],"info":{}}""")) {
+            answer(body)
+            assertEquals(emptyList(), reader().episodes(StreamRef.ProviderId("3001"), secrets), body)
+        }
+    }
+
+    @Test
+    fun anAnswerThatTellsOfNoSeriesIsAFailure() = runBlocking<Unit> {
+        serve("user_info_refused.json")
+        assertFailsWith<XtreamException.AuthRefused> { reader().episodes(StreamRef.ProviderId("3001"), secrets) }
+        serve("user_info_expired_status.json")
+        assertFailsWith<XtreamException.AccountExpired> { reader().episodes(StreamRef.ProviderId("3001"), secrets) }
+        for (body in listOf("""{"fictive":1}""", "maintenance", """{"episodes":{"1":[""")) {
+            answer(body)
+            assertNoCredentials(assertFailsWith<XtreamException.InvalidResponse>(body) { reader().episodes(StreamRef.ProviderId("3001"), secrets) })
+        }
+        server.enqueue(MockResponse(code = 403))
+        assertFailsWith<XtreamException.AuthRefused> { reader().episodes(StreamRef.ProviderId("3001"), secrets) }
+    }
+
+    /** A daily series has thousands of them, each with its plot, in one object. */
+    @Test
+    fun aVeryLongSeriesIsReadWhole() = runBlocking<Unit> {
+        val plot = "p".repeat(1_000)
+        val all = (1..2_000).joinToString(",") { """{"id":$it,"episode_num":$it,"container_extension":"mkv","season":1,"info":{"plot":"$plot"}}""" }
+        assertTrue(all.length > JsonArrayStream.MAX_PART_SIZE)
+        answer("""{"episodes":{"1":[$all]}}""")
+
+        assertEquals(2_000, reader().episodes(StreamRef.ProviderId("3001"), secrets).size)
+    }
+
+    @Test
+    fun aServerThatRestsAfterAFailureIsNotAskedForSeries() = runBlocking<Unit> {
+        val net = NetClient(OkHttpClient(), NetConfig(appVersion = "1.0"), Dispatchers.IO)
+        val reader = XtreamReader(server.url("/").toString(), net, Clock.System)
+        server.enqueue(MockResponse(code = 503))
+        assertFailsWith<NetException.HttpStatus> { net.get(server.url("/player_api.php").toString()) { } }
+
+        assertFailsWith<NetException.Resting> { reader.seriesCategories(secrets) }
+        assertFailsWith<NetException.Resting> { reader.series(secrets).toList() }
+        assertFailsWith<NetException.Resting> { reader.episodes(StreamRef.ProviderId("1"), secrets) }
+
+        assertEquals(1, server.requestCount)
+        net.close()
+    }
+
+    // --- the address of an episode
+
+    @Test
+    fun theAddressOfAnEpisodeHasTheSeriesSegmentsAndItsFile() = runBlocking<Unit> {
+        val tricky = SourceSecrets.Xtream("u/s er", "a/b@c&d#e?f")
+
+        val url = reader().episodeUrl(StreamRef.ProviderId("4011"), "mkv", tricky).toHttpUrl()
+
+        assertEquals(listOf("series", "u/s er", "a/b@c&d#e?f", "4011.mkv"), url.pathSegments)
+        assertEquals(null, url.query)
+        assertEquals(0, server.requestCount)
+        assertNoCredentials(assertFailsWith<IllegalArgumentException> { reader().episodeUrl(StreamRef.ProviderId("4011"), "a/b", secrets) })
+    }
+
+    // --- the account
+
+    @Test
+    fun noTextTellsAnAddressNorTheAccount() = runBlocking<Unit> {
+        serve("series.json")
+        serve("series_info.json")
+        val texts = reader().series(secrets).toList().map { it.toString() } + reader().episodes(StreamRef.ProviderId("3001"), secrets).map { it.toString() }
+
+        texts.forEach { text ->
+            listOf(FICTIVE_USER, FICTIVE_PASSWORD, "direct.fictive.example", "posters.fictive.example", "://").forEach { assertFalse(text.contains(it), "$it in $text") }
+        }
+        val other = SourceSecrets.M3u("http://fictive.example/get.php?username=$FICTIVE_USER")
+        assertNoCredentials(assertFailsWith<IllegalArgumentException> { reader().seriesCategories(other) })
+        assertNoCredentials(assertFailsWith<IllegalArgumentException> { reader().series(other) })
+        assertNoCredentials(assertFailsWith<IllegalArgumentException> { reader().episodes(StreamRef.ProviderId("1"), other) })
+    }
+
+    private fun reader() = XtreamReader(
+        baseUrl = server.url("/").toString(),
+        net = NetClient(OkHttpClient(), NetConfig(appVersion = "1.0"), Dispatchers.IO),
+        clock = Clock.System,
+    )
+
+    private fun serve(resource: String) = answer(checkNotNull(javaClass.getResource("/xtream/$resource")) { resource }.readText())
+
+    private fun answer(body: String) = server.enqueue(MockResponse(body = body))
+
+    private fun assertNoCredentials(failure: Throwable) {
+        val text = failure.message.orEmpty() + failure
+        listOf(FICTIVE_USER, FICTIVE_PASSWORD, "p%40ss").forEach { assertFalse(text.contains(it), "leaks a credential") }
+    }
+
+    private companion object {
+        const val FICTIVE_USER = "fictive-user"
+        const val FICTIVE_PASSWORD = "p@ss&x#1"
+    }
+}

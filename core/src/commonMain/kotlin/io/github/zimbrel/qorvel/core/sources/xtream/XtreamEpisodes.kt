@@ -1,0 +1,59 @@
+package io.github.zimbrel.qorvel.core.sources.xtream
+
+import io.github.zimbrel.qorvel.core.sources.EpisodeEntry
+import io.github.zimbrel.qorvel.core.sources.int
+import io.github.zimbrel.qorvel.core.sources.isMovieExtension
+import io.github.zimbrel.qorvel.core.sources.long
+import io.github.zimbrel.qorvel.core.sources.text
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * The episodes of the `episodes` of a `get_series_info` answer, by season then by number, those without a number last. Most panels
+ * give an object of seasons, each a list of episodes; some a list of them, or an object in place of a list. An episode without a usable
+ * `id` or `container_extension` is left out, and one given twice is kept once. `direct_source`, which may carry the account, is read nowhere.
+ */
+internal fun xtreamEpisodes(episodes: JsonElement?): List<EpisodeEntry> {
+    val read = mutableListOf<EpisodeEntry>()
+    fun collect(element: JsonElement?, season: Int?, depth: Int) {
+        when {
+            element is JsonObject && "id" in element -> element.toEpisode(season)?.let { read += it }
+            depth == DEEPEST -> Unit
+            // The keys inside a season are those of a list, not of other seasons.
+            element is JsonObject -> element.forEach { (key, inside) -> collect(inside, season ?: key.toIntOrNull(), depth + 1) }
+            element is JsonArray -> element.forEach { collect(it, season, depth + 1) }
+        }
+    }
+    collect(episodes, season = null, depth = 0)
+    return read.distinctBy { it.key }.sortedWith(compareBy({ it.season }, { it.number ?: Int.MAX_VALUE }))
+}
+
+private fun JsonObject.toEpisode(season: Int?): EpisodeEntry? {
+    val id = providerIdOf("id")?.id ?: return null
+    val extension = text("container_extension")?.lowercase()?.takeIf(::isMovieExtension) ?: return null
+    return EpisodeEntry(
+        key = id,
+        season = int("season") ?: FIRST_SEASON,
+        number = int("episode_num"),
+        title = text("title").orEmpty(),
+        durationMs = (get("info") as? JsonObject)?.durationMs(),
+        extension = extension,
+    )
+}
+
+private fun JsonObject.durationMs(): Long? {
+    val seconds = long("duration_secs")?.takeIf { it > 0 } ?: text("duration")?.asSeconds() ?: return null
+    return (seconds * 1_000).takeIf { seconds in 1..LONGEST_SECONDS }
+}
+
+/** The seconds of `01:23:45`; null for any other text. */
+private fun String.asSeconds(): Long? {
+    val parts = split(':').map { it.toLongOrNull()?.takeIf { part -> part in 0..99 } ?: return null }
+    return if (parts.size == 3) parts[0] * 3_600 + parts[1] * 60 + parts[2] else null
+}
+
+/** Seasons, their episodes, one episode. */
+private const val DEEPEST = 2
+private const val FIRST_SEASON = 1
+private const val LONGEST_SECONDS = 24 * 3_600L

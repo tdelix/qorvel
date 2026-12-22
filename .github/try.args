@@ -1,0 +1,7 @@
+:core:jvmTest
+--tests
+*Series*
+--tests
+*EpisodeResume*
+--tests
+*ProfileIsolation*
