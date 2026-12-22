@@ -1,0 +1,4 @@
+:app-tv:testAmazonDebugUnitTest
+:app-tv:testFdroidDebugUnitTest
+--tests
+*StoreStartupTest
