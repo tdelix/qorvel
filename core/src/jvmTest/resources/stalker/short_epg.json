@@ -1,0 +1,7 @@
+{"js":[
+  {"id":"901","ch_id":"101","time":"2026-12-14 13:00:00","time_to":"2026-12-14 14:00:00","duration":"3600","name":"Fictive News","descr":"All of\n the day","start_timestamp":"1797249600","stop_timestamp":"1797253200","mark_archive":1},
+  {"id":"902","ch_id":"101","name":"Fictive Film","descr":"","start_timestamp":1797253200,"stop_timestamp":1797256800},
+  {"id":"903","ch_id":"101","name":"No time","start_timestamp":null},
+  {"id":"904","ch_id":"101","name":"Upside down","start_timestamp":"1797260400","stop_timestamp":"1797256800"},
+  "fictive"
+]}
