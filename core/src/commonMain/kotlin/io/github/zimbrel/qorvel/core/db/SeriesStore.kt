@@ -1,0 +1,155 @@
+package io.github.zimbrel.qorvel.core.db
+
+import io.github.zimbrel.qorvel.core.secret.SecretVault
+import io.github.zimbrel.qorvel.core.secret.decryptOrNull
+import io.github.zimbrel.qorvel.core.sources.EpisodeEntry
+import io.github.zimbrel.qorvel.core.sources.ReadCategory
+import io.github.zimbrel.qorvel.core.sources.ReadSeries
+import io.github.zimbrel.qorvel.core.sources.SeriesEntry
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+/** Some of the series asked for: all of them when [isWhole]. */
+data class SeriesPage(val series: List<SeriesEntry>, val isWhole: Boolean)
+
+/** The episodes kept of a series, by season then by number, read at [readAt]; null when they are to be read again whatever their age. */
+data class EpisodesHeld(val episodes: List<EpisodeEntry>, val readAt: Instant?)
+
+/**
+ * The cached series of the sources (tables `series_category` and `series`), written and read as the movies are in [MovieStore], and the
+ * episodes of those that were opened (tables `episode` and `episode_list`). It holds no address but those of the posters, encrypted.
+ *
+ * Whether the catalogue of a source is whole, and when it was read, is kept in `device_setting`: this device only, as the catalogue itself.
+ */
+class SeriesStore(
+    private val database: QorvelDatabase,
+    private val vault: SecretVault,
+    private val clock: Clock,
+    private val ioContext: CoroutineContext,
+) {
+    private val queries = database.seriesQueries
+    private val kept = database.episodeQueries
+    private val catalogue = CatalogueWriter(database, vault, clock, ioContext, Tables())
+
+    /** What is there of the series of [sourceId]. */
+    suspend fun held(sourceId: String): MoviesHeld = catalogue.held(sourceId)
+
+    /** The catalogue of [sourceId] and the episodes of its series are to be read again, whatever their age; they stay meanwhile. */
+    suspend fun expire(sourceId: String) {
+        catalogue.expire(sourceId)
+        withContext(ioContext) { kept.forgetReads(sourceId) }
+    }
+
+    /** Brings the catalogue of [sourceId] to [categories] and [series]: see [CatalogueWriter.write]. The episodes of a series that is gone go with it. */
+    suspend fun write(sourceId: String, categories: List<ReadCategory>, series: Flow<ReadSeries>, onStored: () -> Unit = {}): MovieWrite? =
+        catalogue.write(sourceId, categories, series, onStored)
+
+    /** The series categories of [sourceId], in delivery order. */
+    suspend fun categories(sourceId: String): List<ReadCategory> = withContext(ioContext) {
+        queries.selectCategories(sourceId) { key, name, order -> ReadCategory(key, name, order.toInt()) }.executeAsList()
+    }
+
+    /** The series of [categoryKey] (null: those without one) of [sourceId], as [MovieStore.movies] gives the movies. */
+    suspend fun inCategory(sourceId: String, categoryKey: String?, limit: Int? = null, isShown: (SeriesEntry) -> Boolean = { true }): SeriesPage = withContext(ioContext) {
+        val read = queries.selectByCategory(sourceId, categoryKey, limit?.toLong() ?: NO_LIMIT, ::SeriesEntry).executeAsList()
+        SeriesPage(read.filter(isShown), isWhole = limit == null || read.size < limit)
+    }
+
+    /** The first [limit] series of [sourceId] whose name holds [text], by name, those [isShown] refuses left out. */
+    suspend fun search(sourceId: String, text: String, limit: Int = SEARCH_LIMIT, isShown: (SeriesEntry) -> Boolean = { true }): List<SeriesEntry> = withContext(ioContext) {
+        queries.selectByName(sourceId, holding(text), limit.toLong(), ::SeriesEntry).executeAsList().filter(isShown)
+    }
+
+    /** The series [key] of [sourceId], null when the catalogue has none. */
+    suspend fun series(sourceId: String, key: String): SeriesEntry? = withContext(ioContext) { queries.selectByKey(sourceId, key, ::SeriesEntry).executeAsOneOrNull() }
+
+    /** The poster address of the series [key] of [sourceId], as [MovieStore.poster] gives that of a movie. */
+    suspend fun poster(sourceId: String, key: String): String? = withContext(ioContext) {
+        queries.selectPoster(sourceId, key).executeAsOneOrNull()?.poster_cipher?.let { vault.decryptOrNull(it) }
+    }
+
+    /** What is kept of the episodes of [seriesKey], null when they were never read. */
+    suspend fun episodes(sourceId: String, seriesKey: String): EpisodesHeld? = withContext(ioContext) {
+        val readAt = kept.selectRead(sourceId, seriesKey).executeAsOneOrNull()
+        val episodes = kept.selectBySeries(sourceId, seriesKey, ::episodeOf).executeAsList()
+        if (readAt == null && episodes.isEmpty()) null else EpisodesHeld(episodes, readAt?.let(Instant::fromEpochMilliseconds))
+    }
+
+    /** The episode [key] of [seriesKey], null when it is not kept. */
+    suspend fun episode(sourceId: String, seriesKey: String, key: String): EpisodeEntry? =
+        withContext(ioContext) { kept.selectByKey(sourceId, seriesKey, key, ::episodeOf).executeAsOneOrNull() }
+
+    /**
+     * Keeps the episodes of [seriesKey] that [read] gives in the place of those of before, and returns them. Null, and nothing kept, when it
+     * gives none, or when the source no longer exists or changed meanwhile. A failure of [read] is raised, those of before staying.
+     */
+    suspend fun readEpisodes(sourceId: String, seriesKey: String, read: suspend () -> List<EpisodeEntry>?): EpisodesHeld? {
+        val source = withContext(ioContext) { database.stampOf(sourceId) } ?: return null
+        val episodes = (read() ?: return null).map { it.copy(title = it.title.take(ChannelLimits.MAX_OTHER_LENGTH)) }
+        return withContext(ioContext) {
+            val now = clock.now().toEpochMilliseconds()
+            val isKept = database.inPlace(sourceId, source) {
+                kept.deleteBySeries(sourceId, seriesKey)
+                episodes.forEachIndexed { index, it ->
+                    kept.insert(sourceId, seriesKey, it.key, it.season.toLong(), it.number?.toLong(), it.title, it.durationMs, it.extension, index.toLong())
+                }
+                kept.noteRead(sourceId, seriesKey, now)
+            }
+            if (isKept) EpisodesHeld(episodes, Instant.fromEpochMilliseconds(now)) else null
+        }
+    }
+
+    private fun episodeOf(key: String, season: Long, number: Long?, title: String, durationMs: Long?, extension: String) =
+        EpisodeEntry(key, season.toInt(), number?.toInt(), title, durationMs, extension)
+
+    /** Forgets every staged series, those a killed process left; only while no write runs. */
+    suspend fun clearStaged() = catalogue.clearStaged()
+
+    private inner class Tables : CatalogueTables<ReadSeries> {
+        override fun readKey(sourceId: String) = SeriesStore.readKey(sourceId)
+        override fun keys(sourceId: String, limit: Long) = queries.selectKeys(sourceId, limit).executeAsList()
+        override fun withoutPoster(title: ReadSeries) = title.copy(posterUrl = null)
+        override fun stage(sourceId: String, title: ReadSeries, poster: ByteArray?) {
+            queries.insertStaged(sourceId, title.key, title.name, title.categoryKey, poster)
+        }
+
+        override fun promoteStaged(sourceId: String): Int {
+            queries.deleteBySource(sourceId)
+            queries.promoteStaged(sourceId)
+            return queries.countStaged(sourceId).executeAsOne().toInt()
+        }
+
+        override fun clearStaged(sourceId: String?) {
+            if (sourceId == null) queries.deleteAllStaged() else queries.deleteStagedBySource(sourceId)
+        }
+
+        override fun put(sourceId: String, title: ReadSeries, poster: ByteArray?) {
+            queries.replace(sourceId, title.key, title.name, title.categoryKey, poster)
+        }
+
+        override fun remove(sourceId: String, key: String) {
+            queries.deleteOne(sourceId, key)
+        }
+
+        override fun writeCategories(sourceId: String, categories: List<ReadCategory>) {
+            queries.deleteCategoriesBySource(sourceId)
+            categories.forEach { queries.insertCategory(sourceId, it.key, it.name, it.order.toLong()) }
+        }
+
+        override fun onWhole(sourceId: String) {
+            kept.deleteLeft(sourceId)
+            kept.forgetReadsLeft(sourceId)
+        }
+    }
+
+    internal companion object {
+        private const val SEARCH_LIMIT = 200
+        private const val NO_LIMIT = -1L
+
+        /** The key in `device_setting` of when the series of source [id] were read, in UTC milliseconds: never to be renamed. */
+        fun readKey(id: String) = "series_read:$id"
+    }
+}
