@@ -1,0 +1,12 @@
+:app-tv:compileGithubDebugAndroidTestKotlin
+:app-tv:testGithubDebugUnitTest
+--tests
+io.github.zimbrel.qorvel.tv.movies.*
+--tests
+io.github.zimbrel.qorvel.tv.search.*
+--tests
+*.MoviesAppTest
+--tests
+*.MovieConnectionsTest
+--tests
+*.WatchScreensTest
