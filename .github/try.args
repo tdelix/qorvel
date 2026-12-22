@@ -1,0 +1,5 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*AppGraphOverlayTest
+--tests
+*GestureWriterTest
