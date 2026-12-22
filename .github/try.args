@@ -1,0 +1,6 @@
+:sync-client:test
+:core:jvmTest
+--tests
+*SyncRigTest
+--tests
+*JoinByWordsTest
