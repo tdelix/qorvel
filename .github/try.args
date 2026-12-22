@@ -1,0 +1,7 @@
+:core:jvmTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*.RatingCapTest
+--tests
+io.github.zimbrel.qorvel.tv.live.*
+--continue
