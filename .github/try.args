@@ -1,0 +1,7 @@
+:core:jvmTest
+--tests
+*PlaylistsTest*
+--tests
+*EffectiveListStoreTest*
+--tests
+*RenameProposalStoreTest*
