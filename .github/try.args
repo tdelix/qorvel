@@ -1,0 +1,9 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*MoviesAppTest*
+--tests
+*MovieConnectionsTest*
+--tests
+*SourcePlaybackTest*
+--tests
+*LogoLoaderTest*
