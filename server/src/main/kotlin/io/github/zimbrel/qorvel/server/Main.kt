@@ -1,0 +1,75 @@
+package io.github.zimbrel.qorvel.server
+
+import io.github.zimbrel.qorvel.server.sync.CreationCode
+import io.github.zimbrel.qorvel.server.sync.FailureLimiter
+import io.github.zimbrel.qorvel.server.sync.RequestLimiter
+import io.github.zimbrel.qorvel.server.sync.SyncDatabase
+import io.github.zimbrel.qorvel.server.sync.SyncService
+import io.github.zimbrel.qorvel.server.sync.SyncStore
+import io.ktor.server.cio.CIO
+import io.ktor.server.engine.EmbeddedServer
+import io.ktor.server.engine.embeddedServer
+import org.slf4j.LoggerFactory
+import java.nio.file.Path
+import java.nio.file.Paths
+import java.security.SecureRandom
+
+private const val DEFAULT_PORT = 8080
+private const val DEFAULT_DATA = "/data"
+private const val WRONG_CODES = 10
+private const val WRONG_CODES_WINDOW_MILLIS = 60_000L
+
+/** What the environment says: `QORVEL_MODULES`, `QORVEL_PORT` (8080), `QORVEL_DATA` (/data), `QORVEL_CREATION_CODE`, `QORVEL_QUOTA_MIB` (1024 per vault), `QORVEL_RATE_PER_MINUTE` (600 per device token). */
+class ServerConfig(
+    val modules: Set<ServerModule>,
+    val port: Int = DEFAULT_PORT,
+    val dataDirectory: Path = Paths.get(DEFAULT_DATA),
+    val creationCode: String? = null,
+    val quotaBytes: Long = SyncService.DEFAULT_QUOTA_BYTES,
+    val deviceRatePerMinute: Int = SyncService.DEFAULT_DEVICE_PER_MINUTE,
+) {
+    companion object {
+        fun fromEnvironment(env: Map<String, String>) = ServerConfig(
+            modules = ServerModule.parse(env["QORVEL_MODULES"]),
+            port = env["QORVEL_PORT"]?.toIntOrNull() ?: DEFAULT_PORT,
+            dataDirectory = Paths.get(env["QORVEL_DATA"] ?: DEFAULT_DATA),
+            creationCode = env["QORVEL_CREATION_CODE"],
+            quotaBytes = (env["QORVEL_QUOTA_MIB"]?.toLongOrNull()?.takeIf { it > 0 } ?: (SyncService.DEFAULT_QUOTA_BYTES shr 20)) shl 20,
+            deviceRatePerMinute = env["QORVEL_RATE_PER_MINUTE"]?.toIntOrNull()?.takeIf { it > 0 } ?: SyncService.DEFAULT_DEVICE_PER_MINUTE,
+        )
+    }
+}
+
+/** A running server and what to close with it. */
+class RunningServer(val engine: EmbeddedServer<*, *>, private val database: SyncDatabase?) {
+    /** The port really bound (useful when the configuration asked for 0). */
+    suspend fun port(): Int = engine.engine.resolvedConnectors().first().port
+
+    fun stop() {
+        engine.stop(gracePeriodMillis = 500, timeoutMillis = 2000)
+        database?.close()
+    }
+}
+
+/** Opens what the modules need, then starts the server on [host]. */
+fun startServer(config: ServerConfig, host: String = "0.0.0.0", wait: Boolean = false): RunningServer {
+    val database = if (ServerModule.Sync in config.modules) SyncDatabase.open(config.dataDirectory) else null
+    val sync = database?.let {
+        val store = SyncStore(it.database)
+        val hash = CreationCode.resolve(config.creationCode, store, LoggerFactory.getLogger("qorvel.setup"), SecureRandom())
+        SyncService(
+            store,
+            hash,
+            FailureLimiter(WRONG_CODES, WRONG_CODES_WINDOW_MILLIS),
+            deviceRate = RequestLimiter(config.deviceRatePerMinute, 60_000),
+            quotaBytes = config.quotaBytes,
+        )
+    }
+    val engine = embeddedServer(CIO, port = config.port, host = host) { qorvelServer(config.modules, sync = sync) }
+    engine.start(wait = wait)
+    return RunningServer(engine, database)
+}
+
+fun main() {
+    startServer(ServerConfig.fromEnvironment(System.getenv()), wait = true)
+}

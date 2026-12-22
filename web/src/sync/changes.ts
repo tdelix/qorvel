@@ -1,0 +1,93 @@
+import type { Secret } from '../crypto/secret.ts'
+import { mayPass, pause, shown } from './ask-until.ts'
+import { refusalOf, send, StorageRefusal } from './storage.ts'
+
+const firstWaitMillis = 2_000
+const longestWaitMillis = 120_000
+/** The storage writes at least every 25 s: one that is silent for longer than this is gone, though nobody said so. */
+const longestSilenceMillis = 70_000
+/** Far more than any line the storage writes. */
+const longestLine = 1_000
+const known = new Set(['entries', 'snapshot', 'keyring'])
+
+/**
+ * Listens to the changes of a vault and calls `onChange` each time there may be something to read: at each change, and each time that it
+ * begins to listen, since nothing was heard until then. One stream at a time. It is closed while nobody sees the page, and opened again when
+ * someone does. A storage that is away is asked again after 2 s, then twice as long each time up to 2 minutes, or when it says. Any other refusal
+ * ends it, and so does `signal`, that whoever leaves must give: it only ever ends by failing.
+ */
+export async function listen(path: string, token: Secret, onChange: () => void, signal: AbortSignal): Promise<never> {
+  let wait = firstWaitMillis
+  while (true) {
+    await shown(signal)
+    const begun = Date.now()
+    let atLeast = 0
+    const end = await readStream(path, token, onChange, signal)
+    signal.throwIfAborted()
+    if (end instanceof StorageRefusal) {
+      if (!mayPass(end)) throw end
+      atLeast = end.retryAfterSeconds * 1000
+    } else if (end === 'hidden' || Date.now() - begun > wait) {
+      // One that is cut as soon as it opens, by a proxy for instance, is no better than a refusal.
+      wait = firstWaitMillis
+    }
+    await pause(Math.max(wait, atLeast) + (Math.random() * wait) / 4, signal)
+    wait = Math.min(wait * 2, longestWaitMillis)
+  }
+}
+
+/** Reads one stream until it ends, and says why: the page was hidden, the storage refused it, or it was cut. */
+async function readStream(path: string, token: Secret, onChange: () => void, signal: AbortSignal): Promise<'hidden' | 'cut' | StorageRefusal> {
+  const controller = new AbortController()
+  const stop = () => controller.abort()
+  let end: 'hidden' | 'cut' = 'cut'
+  const look = () => {
+    if (document.visibilityState === 'visible') return
+    end = 'hidden'
+    stop()
+  }
+  let timer = setTimeout(stop, longestSilenceMillis)
+  signal.addEventListener('abort', stop)
+  document.addEventListener('visibilitychange', look)
+  try {
+    const response = await send({ method: 'GET', path, token }, controller.signal)
+    if (response.status !== 200) return await refusalOf(response)
+    onChange()
+    const hear = eventReader(onChange)
+    const reader = response.body!.getReader()
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) return end
+      clearTimeout(timer)
+      timer = setTimeout(stop, longestSilenceMillis)
+      hear(value)
+    }
+  } catch {
+    // The browser's own error may quote the address.
+    return end
+  } finally {
+    stop()
+    clearTimeout(timer)
+    signal.removeEventListener('abort', stop)
+    document.removeEventListener('visibilitychange', look)
+  }
+}
+
+/** Takes a stream of events piece by piece, cut anywhere, and calls `onChange` at the end of each event that tells a change. */
+function eventReader(onChange: () => void): (piece: Uint8Array) => void {
+  const decoder = new TextDecoder()
+  let rest = ''
+  let isChange = false
+  return (piece) => {
+    const lines = (rest + decoder.decode(piece, { stream: true })).split('\n')
+    rest = lines.pop()!
+    if (rest.length > longestLine) throw new RangeError('this is no stream of events')
+    for (const line of lines.map((line) => line.replace(/\r$/, ''))) {
+      if (line.startsWith('event:')) isChange = known.has(line.slice(6).trim())
+      else if (line === '') {
+        if (isChange) onChange()
+        isChange = false
+      }
+    }
+  }
+}
