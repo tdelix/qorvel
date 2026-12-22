@@ -1,0 +1,6 @@
+:app-tv:testDebugUnitTest
+--tests
+*RestoreTest
+:app-tv:compileDebugAndroidTestKotlin
+:app-tv:compileReleaseKotlin
+:app-tv:compileReleaseUnitTestKotlin
