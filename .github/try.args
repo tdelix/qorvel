@@ -1,0 +1,3 @@
+:ui-app:compileAndroidMain
+:ui-app:compileKotlinJvm
+:app-tv:compileGithubDebugKotlin
