@@ -1,0 +1,10 @@
+:server:test
+--tests
+*ServerConformanceCountsTest
+--tests
+*ServerStoreConformanceTest
+--tests
+*JournalRoutesTest
+--tests
+*StorageRoutesTest
+:spec-store:test
