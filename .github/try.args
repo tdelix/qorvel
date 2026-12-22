@@ -1,0 +1,6 @@
+:core:verifyCommonMainQorvelDatabaseMigration
+:core:jvmTest
+--tests
+*AnnouncedGuides*
+--tests
+*sync*
