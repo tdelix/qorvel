@@ -1,0 +1,10 @@
+:core:jvmTest
+--tests
+*core.backup*
+:app-tv:testGithubDebugUnitTest
+--tests
+*.tv.vault.*
+--tests
+*Hardcoded*
+--tests
+*ResourcesParity*
