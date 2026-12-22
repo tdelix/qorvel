@@ -1,0 +1,8 @@
+:ui-app:jvmTest
+--tests
+*SourcesScreenCaptureTest.aGuide*
+:app-tv:testGithubDebugUnitTest
+--tests
+*ResourcesParityTest
+--tests
+*HardcodedTextTest
