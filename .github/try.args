@@ -1,0 +1,9 @@
+:ui-app:compileKotlinJvm
+:ui-app:compileAndroidMain
+:ui-app:compileTestKotlinJvm
+:app-mobile:testDebugUnitTest
+:app-tv:compileGithubDebugKotlin
+:desktop:compileKotlin
+:player:jvmTest
+--tests
+*PlayerPackageIsolationTest
