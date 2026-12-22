@@ -1,0 +1,188 @@
+package io.github.zimbrel.qorvel.syncclient
+
+import io.ktor.client.HttpClient
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsBytes
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import java.util.Base64
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+enum class PairingSlot(val text: String) { Commitment("commitment"), Response("response"), Reveal("reveal") }
+
+/**
+ * The pairing mailbox is gone: closed by either side, expired after its 5 minutes, or never there. The storage answers alike for all
+ * three, and so does this. No message: nothing of the request, mailbox identifier included, is kept in an exception.
+ */
+class PairingEnded : Exception("pairing mailbox gone")
+
+/** The storage could not be reached, or answered a server fault; the identifier of the mailbox and the cause are left out on purpose. */
+class PairingUnreachable(val retryAfterSeconds: Long? = null) : Exception("pairing storage unavailable")
+
+/** A refusal with its stable code (`slot_taken`, `device_exists`, ...), nothing else of the request. */
+class PairingRefused(val status: Int, val code: String?) : Exception("pairing refused: $status ${code.orEmpty()}")
+
+/** What the exchange of the enrolment token gave. */
+sealed interface Enrolment {
+    /** Not approved yet: ask again. */
+    data object NotYet : Enrolment
+
+    class Enrolled(val deviceToken: String) : Enrolment
+}
+
+/**
+ * The routes of device pairing (`spec/crypto/pairing-v1.md`) against a Docker storage, from both sides. A is signed in and holds a
+ * [deviceToken]; B has none and uses the mailbox identifier alone.
+ *
+ * It asks for nothing by itself: every request is a call, and the waits ([waitSlot], [waitEnrolment]) end when the caller cancels, when the
+ * mailbox is gone ([PairingEnded]) or after the [deadlineMillis] the caller gave. Never two requests at once: one lock covers each request.
+ * While a mailbox is open a wait asks again after [pollMillis] (5 s); only a storage that is down, or that asks for it with `Retry-After`,
+ * is left alone for longer ([backoffMillis], 120 s). No mailbox identifier, token or hash is written anywhere or put in an exception.
+ */
+class PairingClient(
+    private val client: HttpClient,
+    baseUrl: String,
+    private val deviceToken: String? = null,
+    private val pollMillis: Long = 5_000,
+    private val backoffMillis: Long = 120_000,
+) {
+    private val base = baseUrl.trimEnd('/') + "/api/v1"
+    private val lock = Mutex()
+    private val b64 = Base64.getUrlEncoder().withoutPadding()
+
+    private suspend fun send(method: HttpMethod, path: String, bearer: String? = null, block: io.ktor.client.request.HttpRequestBuilder.() -> Unit = {}): HttpResponse =
+        lock.withLock {
+            try {
+                client.request(base + path) {
+                    this.method = method
+                    bearer?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+                    block()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Whatever the engine says may hold the address asked for, the identifier with it.
+                throw PairingUnreachable()
+            }
+        }
+
+    private suspend fun HttpResponse.code(): String? =
+        runCatching { Json.parseToJsonElement(bodyAsText()).jsonObject["code"]?.jsonPrimitive?.content }.getOrNull()
+
+    private suspend fun HttpResponse.refuse(): Nothing {
+        if (status.value >= 500 || status == HttpStatusCode.TooManyRequests) throw PairingUnreachable(headers[HttpHeaders.RetryAfter]?.toLongOrNull())
+        throw PairingRefused(status.value, code())
+    }
+
+    private fun json(block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) = buildJsonObject(block).toString()
+
+    /** A opens a mailbox for 5 minutes; the seconds it lives are returned. */
+    suspend fun open(vault: String, mailbox: String): Int {
+        val response = send(HttpMethod.Post, "/vaults/$vault/pairing", requireToken()) {
+            contentType(ContentType.Application.Json)
+            setBody(json { put("mailbox", mailbox) })
+        }
+        if (response.status != HttpStatusCode.Created) response.refuse()
+        return Json.parseToJsonElement(response.bodyAsText()).jsonObject["expiresIn"]!!.jsonPrimitive.content.toInt()
+    }
+
+    /**
+     * Leaves [bytes] in a slot, once. `response` is A's and sends the device token; `commitment` may carry the SHA-256 of the token B keeps
+     * to give the pairing up ([closeTokenHash]).
+     */
+    suspend fun fill(mailbox: String, slot: PairingSlot, bytes: ByteArray, closeTokenHash: ByteArray? = null) {
+        val response = send(HttpMethod.Put, "/pairing/$mailbox/${slot.text}", if (slot == PairingSlot.Response) requireToken() else null) {
+            if (closeTokenHash != null) header("X-Close-Token-Hash", b64.encodeToString(closeTokenHash))
+            contentType(ContentType.Application.OctetStream)
+            setBody(bytes)
+        }
+        if (response.status == HttpStatusCode.NotFound) throw PairingEnded()
+        if (response.status != HttpStatusCode.NoContent) response.refuse()
+    }
+
+    /** What a slot holds now: null while it is empty. */
+    suspend fun read(mailbox: String, slot: PairingSlot): ByteArray? {
+        val response = send(HttpMethod.Get, "/pairing/$mailbox/${slot.text}")
+        return when (response.status) {
+            HttpStatusCode.OK -> response.bodyAsBytes()
+            HttpStatusCode.NoContent -> null
+            HttpStatusCode.NotFound -> throw PairingEnded()
+            else -> response.refuse()
+        }
+    }
+
+    /** A names the new device and the hash of the enrolment token, once. */
+    suspend fun approve(vault: String, mailbox: String, device: String, enrolmentTokenHash: ByteArray) {
+        val response = send(HttpMethod.Put, "/vaults/$vault/pairing/$mailbox/approval", requireToken()) {
+            contentType(ContentType.Application.Json)
+            setBody(json { put("device", device); put("enrolmentTokenHash", b64.encodeToString(enrolmentTokenHash)) })
+        }
+        if (response.status == HttpStatusCode.NotFound) throw PairingEnded()
+        if (response.status != HttpStatusCode.NoContent) response.refuse()
+    }
+
+    /** B shows the enrolment token, once: [Enrolment.NotYet] before the approval. */
+    suspend fun enrol(mailbox: String, enrolmentToken: ByteArray): Enrolment {
+        val response = send(HttpMethod.Post, "/pairing/$mailbox/enrolment", b64.encodeToString(enrolmentToken))
+        return when (response.status) {
+            HttpStatusCode.Accepted -> Enrolment.NotYet
+            HttpStatusCode.Created -> Enrolment.Enrolled(Json.parseToJsonElement(response.bodyAsText()).jsonObject["deviceToken"]!!.jsonPrimitive.content)
+            // Unknown, expired, already used, or the wrong token: told alike.
+            HttpStatusCode.Unauthorized -> throw PairingEnded()
+            else -> response.refuse()
+        }
+    }
+
+    /** A gives the pairing up: the mailbox is deleted (also when it is already gone). */
+    suspend fun close(vault: String, mailbox: String) {
+        val response = send(HttpMethod.Delete, "/vaults/$vault/pairing/$mailbox", requireToken())
+        if (response.status != HttpStatusCode.NoContent) response.refuse()
+    }
+
+    /** B gives it up with the token whose hash it left with the commitment. */
+    suspend fun closeByCommitter(mailbox: String, closeToken: ByteArray) {
+        val response = send(HttpMethod.Delete, "/pairing/$mailbox", b64.encodeToString(closeToken))
+        if (response.status == HttpStatusCode.Unauthorized) throw PairingEnded()
+        if (response.status != HttpStatusCode.NoContent) response.refuse()
+    }
+
+    /** Asks for a slot until it is filled: 5 s apart, then 120 s (or what `Retry-After` says) when the storage is down. */
+    suspend fun waitSlot(mailbox: String, slot: PairingSlot, deadlineMillis: Long = Long.MAX_VALUE): ByteArray =
+        poll(deadlineMillis) { read(mailbox, slot) }
+
+    /** Shows the enrolment token until the opener has approved, then returns the device token. */
+    suspend fun waitEnrolment(mailbox: String, enrolmentToken: ByteArray, deadlineMillis: Long = Long.MAX_VALUE): String =
+        poll(deadlineMillis) { (enrol(mailbox, enrolmentToken) as? Enrolment.Enrolled)?.deviceToken }
+
+    private suspend fun <T : Any> poll(deadlineMillis: Long, attempt: suspend () -> T?): T {
+        val end = System.nanoTime() + deadlineMillis.coerceAtMost(Long.MAX_VALUE / 2_000_000L) * 1_000_000L
+        while (true) {
+            val wait = try {
+                attempt()?.let { return it }
+                pollMillis
+            } catch (e: PairingUnreachable) {
+                // Down, or told to wait: the storage is not asked again for a long time.
+                e.retryAfterSeconds?.let { maxOf(it * 1_000, pollMillis) } ?: backoffMillis
+            }
+            if (System.nanoTime() + wait * 1_000_000L > end) throw PairingEnded()
+            delay(wait)
+        }
+    }
+
+    private fun requireToken(): String = checkNotNull(deviceToken) { "this side of the pairing has no device token" }
+}
