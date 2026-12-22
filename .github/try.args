@@ -1,0 +1,6 @@
+:server:test
+--tests
+*ServerConformanceCountsTest
+--tests
+*ServerStoreConformanceTest
+:spec:store:test
