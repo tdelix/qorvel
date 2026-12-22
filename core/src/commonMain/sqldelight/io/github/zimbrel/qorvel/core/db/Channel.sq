@@ -1,0 +1,294 @@
+import io.github.zimbrel.qorvel.core.classify.CountryOrigin;
+import io.github.zimbrel.qorvel.core.classify.ThemeOrigin;
+import io.github.zimbrel.qorvel.core.sources.CatchupMode;
+
+-- Cache: the channels a source delivers. No address is ever stored in clear: Xtream and Stalker keep
+-- the provider's identifier, M3U its stream address encrypted whole by the vault, as all do that of the logo.
+--
+-- A column added later goes after the last one, on the same line: ALTER TABLE ADD COLUMN leaves it there, and the text of a
+-- migrated database must equal this one.
+-- - fingerprint: a digest, under the key of the vault, of all that the provider gives of the channel but its rank: what did
+--   not change is not written again. Null when it is not known: the next import writes the channel.
+-- - removed_at: since when the provider no longer delivers the channel; null while it does. It is kept for what the user did
+--   with it to find it again, until deleteGone, and no list shows it: every query that reads channels leaves it out.
+-- - sort_order: the position in the provider's delivery, from 0; the last one it had for a channel that is gone.
+-- - tvg_country, tvg_language: the M3U attributes as written.
+-- - country (a country or a region) and theme: what ChannelClassifier found, null when nothing; their origins are null
+--   until it looked.
+-- - adult: what the provider says. adult_found: what it says or the name of the channel does. A channel is an adult one too when
+--   its group is: that is read from provider_group, which changes without its channels.
+-- - variant_key, variant_rank, variant_quality: what ChannelClassifier read of the name as one quality of a channel (VariantNames):
+--   the qualities of one channel in one source share variant_key, null for a name with no letter; the lists show them as one line.
+-- - section: the label of the part of its group the provider put it in, between two of its decoration lines; null outside any.
+-- - is_radio: 1 when the provider says it is a radio.
+-- - shown_name: the name the lists show (ShownNames), without the country prefix nor the quality marks; null when it is name. name
+--   stays what the provider delivers, and is what every comparison reads.
+CREATE TABLE channel (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    number INTEGER,
+    group_key TEXT,
+    -- Encrypted by the vault: a panel may serve it under the account.
+    logo_cipher BLOB,
+    -- What tells one logo from another without its address, under the key of the vault.
+    logo_digest TEXT,
+    -- Xtream stream_id or Stalker link id (StreamRef.ProviderId), never an address.
+    provider_stream_id TEXT,
+    -- M3U stream address, encrypted by the vault.
+    stream_cipher BLOB,
+    tvg_id TEXT,
+    -- 1 when the channel has catch-up, whose attributes may all be unknown (Stalker).
+    has_catchup INTEGER NOT NULL DEFAULT 0,
+    catchup_mode TEXT AS CatchupMode,
+    catchup_days INTEGER,
+    -- M3U catchup-source template, encrypted by the vault.
+    catchup_source_cipher BLOB,
+    -- HTTP headers as one JSON object encrypted by the vault (values may be tokens); never read in SQL.
+    headers_cipher BLOB,
+    adult INTEGER NOT NULL DEFAULT 0,
+    fingerprint TEXT,
+    removed_at INTEGER,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    tvg_country TEXT,
+    tvg_language TEXT,
+    country TEXT,
+    country_origin TEXT AS CountryOrigin,
+    theme TEXT,
+    theme_origin TEXT AS ThemeOrigin, adult_found INTEGER NOT NULL DEFAULT 0, variant_key TEXT, variant_rank INTEGER NOT NULL DEFAULT 6, variant_quality TEXT, section TEXT, is_radio INTEGER NOT NULL DEFAULT 0, shown_name TEXT,
+    PRIMARY KEY (source_id, key),
+    CHECK ((provider_stream_id IS NULL) <> (stream_cipher IS NULL))
+);
+
+CREATE INDEX channel_by_group ON channel(source_id, group_key);
+
+-- The fingerprints of the channels :keys, those that are gone included.
+selectFingerprints:
+SELECT key, fingerprint FROM channel WHERE source_id = :source_id AND key IN :keys AND fingerprint IS NOT NULL;
+
+-- Their next import writes the channels of the source anew.
+forgetFingerprints:
+UPDATE channel SET fingerprint = NULL WHERE source_id = ? AND fingerprint IS NOT NULL;
+
+-- The staged channels that are new or changed. INSERT OR REPLACE: no UPSERT on Android 7 (SQLite 3.9).
+insertImported:
+INSERT OR REPLACE INTO channel (
+    source_id, key, name, number, group_key, logo_cipher, logo_digest, provider_stream_id, stream_cipher, tvg_id,
+    has_catchup, catchup_mode, catchup_days, catchup_source_cipher, headers_cipher, adult, sort_order, fingerprint,
+    tvg_country, tvg_language, country, country_origin, theme, theme_origin, adult_found, section, is_radio
+)
+SELECT
+    source_id, key, name, number, group_key, logo_cipher, logo_digest, provider_stream_id, stream_cipher, tvg_id,
+    has_catchup, catchup_mode, catchup_days, catchup_source_cipher, headers_cipher, adult, sort_order, fingerprint,
+    tvg_country, tvg_language, country, country_origin, theme, theme_origin, adult_found, section, is_radio
+FROM channel_import WHERE source_id = ? AND fingerprint IS NOT NULL;
+
+-- The channels the staged list no longer has.
+markGone:
+UPDATE channel SET removed_at = ?
+WHERE source_id = ? AND removed_at IS NULL AND NOT EXISTS (
+    SELECT 1 FROM channel_import WHERE channel_import.source_id = channel.source_id AND channel_import.key = channel.key
+);
+
+-- Those it has again.
+markBack:
+UPDATE channel SET removed_at = NULL
+WHERE source_id = ? AND removed_at IS NOT NULL AND EXISTS (
+    SELECT 1 FROM channel_import WHERE channel_import.source_id = channel.source_id AND channel_import.key = channel.key
+);
+
+-- The channels gone before :before. What the user did with them is kept elsewhere, by their key.
+deleteGone:
+DELETE FROM channel WHERE source_id = :source_id AND removed_at IS NOT NULL AND removed_at < :before;
+
+-- The channels the staged list has at another rank, and no other: the rank of one that is gone compares to null.
+updateRanks:
+UPDATE channel SET sort_order = (
+    SELECT channel_import.sort_order FROM channel_import
+    WHERE channel_import.source_id = channel.source_id AND channel_import.key = channel.key
+)
+WHERE source_id = ? AND sort_order <> (
+    SELECT channel_import.sort_order FROM channel_import
+    WHERE channel_import.source_id = channel.source_id AND channel_import.key = channel.key
+);
+
+-- The channels in place, unless their next import is to write them anew.
+countKnown:
+SELECT count(*) FROM channel WHERE source_id = ? AND removed_at IS NULL AND fingerprint IS NOT NULL;
+
+-- As selectNames has them.
+countListed:
+SELECT count(*) FROM channel WHERE source_id = ? AND removed_at IS NULL;
+
+-- The groups the staged list has the channels of group :group_key in, the one with the most of them first: before it is put in place. A
+-- channel stored as it is delivered did not move.
+selectWhereGroupGoes:
+SELECT channel_import.group_key, count(*) AS channels
+FROM channel JOIN channel_import ON channel_import.source_id = channel.source_id AND channel_import.key = channel.key
+WHERE channel.source_id = :source_id AND channel.group_key = :group_key AND channel.removed_at IS NULL AND channel_import.fingerprint IS NOT NULL
+GROUP BY channel_import.group_key ORDER BY channels DESC;
+
+-- How many channels the list in place has in a group.
+selectCountOfGroup:
+SELECT count(*) FROM channel WHERE source_id = ? AND group_key = ? AND removed_at IS NULL;
+
+-- The group of each channel that has one, those that are gone included.
+selectGroupKeys:
+SELECT key, group_key FROM channel WHERE source_id = ? AND group_key IS NOT NULL;
+
+-- Whether the list in place was read with an address or secrets the source no longer has: its date went with them.
+selectIsFormer:
+SELECT EXISTS (SELECT 1 FROM channel WHERE channel.source_id = source.id)
+FROM source WHERE source.id = ? AND source.last_refreshed_at IS NULL;
+
+-- Whether the source has a channel, gone or not.
+selectAnyKey:
+SELECT key FROM channel WHERE source_id = ? LIMIT 1;
+
+-- What tells the channels gone after :since, but their encrypted addresses; the last ones first.
+selectGone:
+SELECT channel.key, channel.name, coalesce(provider_group.name, channel.group_key) AS group_name, channel.tvg_id, channel.logo_digest, channel.provider_stream_id
+FROM channel
+LEFT JOIN provider_group ON provider_group.source_id = channel.source_id AND provider_group.key = channel.group_key
+WHERE channel.source_id = :source_id AND channel.removed_at IS NOT NULL AND channel.removed_at > :since
+ORDER BY channel.removed_at DESC, channel.sort_order;
+
+-- What tells the logos of the list, one for each channel that has one.
+selectLogos:
+SELECT logo_digest FROM channel WHERE source_id = ? AND logo_digest IS NOT NULL AND removed_at IS NULL;
+
+-- The channels of the list that have an encrypted address.
+selectEncrypted:
+SELECT key FROM channel WHERE source_id = ? AND stream_cipher IS NOT NULL AND removed_at IS NULL;
+
+-- The encrypted addresses of the channels :keys, those that are gone included.
+selectStreamCiphers:
+SELECT key, stream_cipher FROM channel WHERE source_id = :source_id AND key IN :keys AND stream_cipher IS NOT NULL;
+
+-- Where the country and the theme of the channels of the list were read.
+selectOrigins:
+SELECT key, group_key, country_origin, theme_origin FROM channel WHERE source_id = ? AND removed_at IS NULL;
+
+-- Served by channel_by_group, in the provider's order.
+selectByGroup:
+SELECT * FROM channel
+WHERE source_id = :source_id AND group_key IS :group_key AND removed_at IS NULL
+ORDER BY sort_order;
+
+-- The whole list, its encrypted columns left out.
+selectNames:
+SELECT channel.key, channel.name, provider_group.name, channel.number, channel.has_catchup, channel.catchup_days FROM channel
+LEFT JOIN provider_group ON provider_group.source_id = channel.source_id AND provider_group.key = channel.group_key
+WHERE channel.source_id = ? AND channel.removed_at IS NULL
+ORDER BY channel.sort_order;
+
+-- What the lists of the profiles are made from, in the provider's order.
+selectToList:
+SELECT key, group_key, sort_order, country, theme, tvg_id, variant_key, variant_rank FROM channel
+WHERE source_id = ? AND removed_at IS NULL
+ORDER BY sort_order;
+
+-- The position in the provider's list; none for a channel that is gone.
+selectOrder:
+SELECT sort_order FROM channel WHERE source_id = ? AND key = ? AND removed_at IS NULL;
+
+-- Encrypted: one is read for each row that shows, never with a list.
+selectLogo:
+SELECT logo_cipher FROM channel WHERE source_id = ? AND key = ? AND removed_at IS NULL;
+
+-- Its name, or the last one it had when it is gone, until deleteGone; and whether it is an adult one. One that left with its group is
+-- taken for one: what the group said is no longer known.
+selectLastKnown:
+SELECT channel.name, channel.shown_name, channel.adult_found <> 0 OR coalesce(provider_group.adult_found, channel.removed_at IS NOT NULL AND channel.group_key IS NOT NULL) <> 0 AS is_adult
+FROM channel
+LEFT JOIN provider_group ON provider_group.source_id = channel.source_id AND provider_group.key = channel.group_key
+WHERE channel.source_id = ? AND channel.key = ?;
+
+selectByKey:
+SELECT * FROM channel WHERE source_id = ? AND key = ? AND removed_at IS NULL;
+
+-- Those of :keys that source :source_id still delivers; no more keys than ChannelStore.KEYS_AT_ONCE at once.
+selectByKeys:
+SELECT * FROM channel WHERE source_id = :source_id AND key IN :keys AND removed_at IS NULL;
+
+-- One encrypted address of the source, to try the vault's key on. A channel that is gone may keep one of a former key.
+selectAnyStreamCipher:
+SELECT stream_cipher FROM channel
+WHERE source_id = ? AND stream_cipher IS NOT NULL AND removed_at IS NULL
+LIMIT 1;
+
+-- The channels of a source after :after_key, in the order of the keys, with what they are classified on: the name of the
+-- group, the identifier their guide gives them, and where its programmes are.
+selectToClassify:
+SELECT channel.key, channel.name, channel.tvg_id, channel.tvg_country, channel.tvg_language,
+    channel.country, channel.country_origin, channel.theme, channel.theme_origin, channel.adult, channel.adult_found,
+    channel.variant_key, channel.variant_rank, channel.variant_quality, channel.shown_name, channel.section, channel.is_radio, channel.group_key,
+    provider_group.name AS group_name, epg_channel.xmltv_id, epg_channel.id AS epg_channel_id
+FROM channel
+LEFT JOIN provider_group ON provider_group.source_id = channel.source_id AND provider_group.key = channel.group_key
+LEFT JOIN epg_match ON epg_match.source_id = channel.source_id AND epg_match.channel_key = channel.key
+LEFT JOIN epg_channel ON epg_channel.epg_source_id = epg_match.epg_source_id AND epg_channel.xmltv_id = epg_match.xmltv_id
+WHERE channel.source_id = :source_id AND channel.key > :after_key AND channel.removed_at IS NULL
+ORDER BY channel.key LIMIT :count;
+
+-- The same columns as selectToClassify, for one channel.
+selectToClassifyByKey:
+SELECT channel.key, channel.name, channel.tvg_id, channel.tvg_country, channel.tvg_language,
+    channel.country, channel.country_origin, channel.theme, channel.theme_origin, channel.adult, channel.adult_found,
+    channel.variant_key, channel.variant_rank, channel.variant_quality, channel.shown_name, channel.section, channel.is_radio, channel.group_key,
+    provider_group.name AS group_name, epg_channel.xmltv_id, epg_channel.id AS epg_channel_id
+FROM channel
+LEFT JOIN provider_group ON provider_group.source_id = channel.source_id AND provider_group.key = channel.group_key
+LEFT JOIN epg_match ON epg_match.source_id = channel.source_id AND epg_match.channel_key = channel.key
+LEFT JOIN epg_channel ON epg_channel.epg_source_id = epg_match.epg_source_id AND epg_channel.xmltv_id = epg_match.xmltv_id
+WHERE channel.source_id = :source_id AND channel.key = :key AND channel.removed_at IS NULL;
+
+-- What the theme of a channel shares with the other channels of source :source_id: its numbered family and its other qualities.
+selectThemes:
+SELECT key, name, country, theme, theme_origin, variant_key FROM channel WHERE source_id = ? AND removed_at IS NULL;
+
+-- The channels of the groups of source :source_id whose key begins with :mark: those of the sections without group.
+selectInSections:
+SELECT group_key, name, is_radio FROM channel
+WHERE source_id = :source_id AND removed_at IS NULL AND substr(group_key, 1, 1) = :mark;
+
+-- What a stored list says of where its channels are, in its order: to read it again by other rules, without any request.
+selectToReplay:
+SELECT key, name, tvg_id, group_key, section FROM channel WHERE source_id = ? AND removed_at IS NULL ORDER BY sort_order, key;
+
+-- A channel a reading by other rules finds to be no channel.
+updateRemovedAt:
+UPDATE channel SET removed_at = ? WHERE source_id = ? AND key = ?;
+
+updatePlace:
+UPDATE channel SET group_key = ?, section = ? WHERE source_id = ? AND key = ?;
+
+updateTheme:
+UPDATE channel SET theme = ?, theme_origin = ? WHERE source_id = ? AND key = ?;
+
+-- All that ChannelClassifier found of a channel, in one write.
+updateFound:
+UPDATE channel SET country = ?, country_origin = ?, theme = ?, theme_origin = ?, adult_found = ?,
+    variant_key = ?, variant_rank = ?, variant_quality = ?, shown_name = ?
+WHERE source_id = ? AND key = ?;
+
+deleteBySource:
+DELETE FROM channel WHERE source_id = ?;
+
+-- What the file of the list tells of the channels of source :source_id, the page after (:after_order, :after_key) in the order of the
+-- list: never an address, a logo nor anything the vault keeps; with the guide it is matched to, if any. A channel is adult by itself or
+-- by its group; the adult ones are left out when :shows_adults is 0.
+selectExported:
+SELECT channel.key, channel.sort_order, channel.name, channel.shown_name, provider_group.name AS group_name, channel.number, channel.tvg_id,
+    channel.country, channel.country_origin, channel.theme, channel.theme_origin,
+    CASE WHEN channel.adult_found <> 0 OR coalesce(provider_group.adult_found, 0) <> 0 THEN 1 ELSE 0 END AS adult,
+    channel.is_radio, CASE WHEN epg_match.channel_key IS NULL THEN 0 ELSE 1 END AS has_guide, epg_channel.id AS epg_channel_id
+FROM channel
+LEFT JOIN provider_group ON provider_group.source_id = channel.source_id AND provider_group.key = channel.group_key
+LEFT JOIN epg_match ON epg_match.source_id = channel.source_id AND epg_match.channel_key = channel.key
+LEFT JOIN epg_channel ON epg_channel.epg_source_id = epg_match.epg_source_id AND epg_channel.xmltv_id = epg_match.xmltv_id
+WHERE channel.source_id = :source_id AND channel.removed_at IS NULL
+AND (channel.sort_order > :after_order OR (channel.sort_order = :after_order AND channel.key > :after_key))
+AND (:shows_adults <> 0 OR (channel.adult_found = 0 AND coalesce(provider_group.adult_found, 0) = 0))
+ORDER BY channel.sort_order, channel.key
+LIMIT :count;
