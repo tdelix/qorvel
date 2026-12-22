@@ -1,0 +1,255 @@
+package io.github.zimbrel.qorvel.tv.screenshot
+
+import android.view.Surface
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import io.github.zimbrel.qorvel.core.device.RenderLevel
+import io.github.zimbrel.qorvel.core.model.ChannelRanking
+import io.github.zimbrel.qorvel.tv.channels.ListedSample
+import io.github.zimbrel.qorvel.tv.channels.listsOf
+import io.github.zimbrel.qorvel.tv.guide.GUIDE_INSET
+import io.github.zimbrel.qorvel.tv.guide.GUIDE_TAG
+import io.github.zimbrel.qorvel.tv.guide.GuideSamples
+import io.github.zimbrel.qorvel.tv.guide.GuideScreen
+import io.github.zimbrel.qorvel.tv.guide.GuideSource
+import io.github.zimbrel.qorvel.tv.guide.guideSource
+import io.github.zimbrel.qorvel.tv.guide.listed
+import io.github.zimbrel.qorvel.tv.live.LiveScreen
+import io.github.zimbrel.qorvel.tv.live.LiveSource
+import io.github.zimbrel.qorvel.tv.live.NOTHING_WATCHED
+import io.github.zimbrel.qorvel.tv.live.ReplayItem
+import io.github.zimbrel.qorvel.tv.live.SAMPLE_ON_AIR
+import io.github.zimbrel.qorvel.tv.live.SAMPLE_TIME
+import io.github.zimbrel.qorvel.tv.live.openLive
+import io.github.zimbrel.qorvel.tv.player.FakePlaybackEngine
+import io.github.zimbrel.qorvel.tv.player.PlaybackItem
+import io.github.zimbrel.qorvel.tv.player.VideoSize
+import io.github.zimbrel.qorvel.tv.rail.MainRail
+import io.github.zimbrel.qorvel.tv.rail.RailEntry
+import io.github.zimbrel.qorvel.tv.reminders.FakeReminders
+import io.github.zimbrel.qorvel.tv.ui.language.InterfaceLanguage
+import io.github.zimbrel.qorvel.tv.ui.language.TRANSLATED_LANGUAGES
+import io.github.zimbrel.qorvel.tv.ui.theme.ACCENTS
+import io.github.zimbrel.qorvel.tv.ui.theme.CadranBackground
+import io.github.zimbrel.qorvel.tv.ui.theme.ChosenColors
+import kotlin.time.Clock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import org.junit.Test
+
+/** The guide around the channel that plays, whose picture Robolectric does not draw, with a fictive list. */
+@OptIn(ExperimentalTestApi::class)
+class GuideScreenshotTest : ScreenshotTest() {
+
+    private var engine: FakePlaybackEngine<Surface>? = null
+    private val clock = object : Clock { override fun now() = SAMPLE_TIME }
+
+    @Composable
+    private fun Guide(
+        number: Int = 11,
+        level: RenderLevel = RenderLevel.STANDARD,
+        ranking: ChannelRanking = ChannelRanking.COUNTRY,
+        language: String = "fr",
+        samples: List<ListedSample> = GuideSamples.channels,
+        source: () -> GuideSource = { guideSource(level) },
+        isPlaying: Boolean = true,
+        isWindowEmpty: Boolean = false,
+        direction: LayoutDirection = LayoutDirection.Ltr,
+        colors: ChosenColors = ChosenColors(),
+        margin: Int = 0,
+        isUnderTheRail: Boolean = false,
+    ) = InterfaceLanguage(language) {
+        AppScreen(colors, margin) {
+            Box {
+                val lists = remember { listsOf(samples, favourites = listOf(12, 4).filter { number -> samples.any { it.number == number } }) }
+                val channel = samples.single { it.number == number }.channel
+                if (isPlaying) {
+                    LiveScreen(
+                        lists, ranking, remember { MutableStateFlow(openLive(channel).copy(bannerVisible = false)) },
+                        LiveSource(
+                            itemOf = { PlaybackItem("http://stream.invalid/1") },
+                            onAir = { _, _ -> flowOf(SAMPLE_ON_AIR) },
+                            clock, renderLevel = flowOf(level),
+                            engine = { FakePlaybackEngine<Surface>().also { engine = it } },
+                            watched = NOTHING_WATCHED,
+                            replayOf = { _, _, seen -> ReplayItem(PlaybackItem("http://stream.invalid/replay"), seen) },
+                        ),
+                        onList = {}, onGuide = {}, onLeave = {}, inset = GUIDE_INSET,
+                    )
+                }
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    GuideScreen(
+                        lists, ranking, channel, group = null, remember { source() }, onPlay = { _, _ -> }, onReplay = { _, _, _ -> }, onTop = {},
+                        inset = GUIDE_INSET.takeIf { isPlaying || isWindowEmpty },
+                        isWindowEmpty = isWindowEmpty,
+                        hasRemote = !isUnderTheRail,
+                    )
+                    if (isUnderTheRail) MainRail(RailEntry.TV, "Léa", level, onOpen = {}, onScreen = {}, onQuit = {})
+                }
+            }
+        }
+    }
+
+    /** The picture is there, and the remote rests. */
+    private fun settled() {
+        engine?.offerVideoSize(VideoSize(1920, 1080))
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+    }
+
+    private fun press(key: Key, durationMillis: Long = 50) {
+        // The screens of the former languages are still there.
+        compose.onAllNodesWithTag(GUIDE_TAG).onLast().performKeyInput { pressKey(key, pressDurationMillis = durationMillis) }
+        settled()
+    }
+
+    /** A long OK: the sheet of the programme. */
+    private fun openSheet() = press(Key.DirectionCenter, durationMillis = 700)
+
+    @Test
+    fun inTheColoursTheViewerChose() = screenshot("guide-colours", ::settled) { Guide(colors = ChosenColors(ACCENTS[5], CadranBackground.BLACK)) }
+
+    @Test
+    fun onWhatPlays() = screenshots("guide", ::settled) { level -> Guide(level = level) }
+
+    /** The picture of what plays is not under it. */
+    @Test
+    fun underTheRail() = screenshot("rail-over-guide", ::settled) { Guide(isUnderTheRail = true) }
+
+    @Test
+    fun withinTheWidestMargin() = screenshot("margin-guide", ::settled) { Guide(margin = 5) }
+
+    @Test
+    fun theSheetWithinTheWidestMargin() = screenshot("margin-sheet", then = { settled(); openSheet() }) { Guide(margin = 5) }
+
+    @Test
+    fun theSheetOfWhatPlays() = screenshot("guide-sheet", then = { settled(); openSheet() }) { Guide() }
+
+    @Test
+    fun theSheetOfThePast() = screenshot("guide-sheet-past", then = { settled(); press(Key.DirectionLeft); openSheet() }) { Guide() }
+
+    @Test
+    fun theSheetOfWhatIsToComeInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
+        screenshot("guide-sheet-to-come-$language", then = { settled(); press(Key.DirectionRight); openSheet() }) { Guide(language = language) }
+    }
+
+    @Test
+    fun aReminderTakenOffAfterItWasSet() = screenshot(
+        "guide-reminder-sheet",
+        then = { settled(); press(Key.DirectionRight); openSheet(); press(Key.DirectionCenter); openSheet(); press(Key.DirectionRight) },
+    ) { Guide(source = { guideSource(reminders = FakeReminders().source) }) }
+
+    @Test
+    fun aReminderThatWasSet() = screenshot("guide-reminder-set", then = { settled(); press(Key.DirectionRight); openSheet(); press(Key.DirectionCenter) }) {
+        Guide(source = { guideSource(reminders = FakeReminders().source) })
+    }
+
+    /** Nothing plays: there is no picture. A channel without a guide, one with a hole, a long programme. */
+    @Test
+    fun aChannelWithoutAGuide() = screenshot("guide-no-guide", ::settled) { Guide(number = 21, isPlaying = false) }
+
+    /** Nothing plays yet: the window shows the channel under the remote. */
+    @Test
+    fun anEmptyWindow() = screenshots("guide-window-empty", ::settled) { level -> Guide(level = level, isPlaying = false, isWindowEmpty = true) }
+
+    @Test
+    fun byTheme() = screenshot("guide-theme", ::settled) { Guide(number = 3, ranking = ChannelRanking.THEME) }
+
+    @Test
+    fun longTextsInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
+        screenshot("guide-long-$language", then = { settled(); press(Key.DirectionLeft) }) { Guide(12_345, language = language, samples = LONG, source = ::longSource) }
+    }
+
+    @Test
+    fun theSheetWithLongTexts() = screenshot("guide-sheet-long", then = { settled(); press(Key.DirectionLeft); openSheet() }) {
+        Guide(12_345, language = "de", samples = LONG, source = ::longSource)
+    }
+
+    @Test
+    fun largerTexts() = screenshot("guide-large", ::settled) {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) { Guide() }
+    }
+
+    @Test
+    fun rightToLeft() = screenshot("guide-rtl", ::settled) { Guide(isPlaying = false, direction = LayoutDirection.Rtl) }
+
+    /** Left from what is on, on a channel without replay: the column of the groups over the start of the grid, France open. */
+    private fun intoTheColumn() {
+        settled()
+        press(Key.DirectionLeft)
+    }
+
+    @Test
+    fun theColumnOfTheGroups() = screenshots("guide-groups", ::intoTheColumn) { level ->
+        Guide(number = 13, level = level, ranking = ChannelRanking.COUNTRY_THEME)
+    }
+
+    @Test
+    fun theColumnOfTheGroupsInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
+        screenshot("guide-groups-$language", ::intoTheColumn) { Guide(number = 13, ranking = ChannelRanking.COUNTRY_THEME, language = language) }
+    }
+
+    /** At the level of the countries, the grid of the theme the remote would arrive on. */
+    @Test
+    fun theColumnOnTheCountries() = screenshot("guide-groups-countries", then = { intoTheColumn(); press(Key.DirectionLeft); press(Key.DirectionDown) }) {
+        Guide(number = 13, ranking = ChannelRanking.COUNTRY_THEME)
+    }
+
+    @Test
+    fun theColumnOfTheGroupsInLargerTexts() = screenshot("guide-groups-large", ::intoTheColumn) {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+            Guide(number = 13, ranking = ChannelRanking.COUNTRY_THEME)
+        }
+    }
+
+    /** Right to left, the column is on the right, unfolded by the arrow that points there. */
+    @Test
+    fun theColumnOfTheGroupsRightToLeft() = screenshot("guide-groups-rtl", then = { settled(); press(Key.DirectionRight) }) {
+        Guide(number = 13, ranking = ChannelRanking.COUNTRY_THEME, direction = LayoutDirection.Rtl)
+    }
+
+    private fun longSource() = guideSource(summary = LONG_SUMMARY) {
+        // Yesterday's, so that its day shows too.
+        listOf(listed(-24 * 60, -60, "Championnat du monde d'endurance : la course de vingt-quatre heures, résumé et analyses"), listed(-60, 3, "Le Journal de la rédaction nationale"), listed(3, 8, "Météo"), listed(8, 200, null))
+    }
+
+    private companion object {
+        val LONG = listOf(
+            ListedSample(12_345, "France Télévisions Grand Est Alsace Champagne-Ardenne Lorraine HD", "FR", "documentary", replayDays = 14),
+            ListedSample(99_999, "Donaudampfschifffahrtsgesellschaft", null, "entertainment"),
+            ListedSample(7, "Nachrichten rund um die Uhr", "DE", "news", replayDays = 7),
+        )
+        const val LONG_SUMMARY = "Une course hors du commun, racontée par celles et ceux qui la préparent toute l'année : mécaniciens, ingénieures, pilotes et " +
+            "bénévoles se relaient nuit et jour au bord de la piste. Le film suit trois équipages, de la première séance d'essais jusqu'au drapeau à damier, " +
+            "dans la pluie, le brouillard et la fatigue. Avec des images d'archives restaurées et des entretiens inédits, il revient aussi sur cent ans de records, " +
+            "de drames et de victoires, et sur ce que l'épreuve a changé dans les voitures de tous les jours."
+    }
+
+    /** The digits typed over the grid, and the channel they lead to, over the corner of the picture. */
+    private fun typeOverTheGrid() {
+        settled()
+        listOf(Key.One, Key.Four).forEach { key -> compose.onAllNodesWithTag(GUIDE_TAG).onLast().performKeyInput { pressKey(key) } }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun aNumberTyped() = screenshots("guide-number", ::typeOverTheGrid) { level -> Guide(level = level) }
+
+    @Test
+    fun aNumberTypedInLargerTexts() = screenshot("guide-number-large", ::typeOverTheGrid) {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) { Guide() }
+    }
+}

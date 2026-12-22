@@ -1,0 +1,3 @@
+-- Version 29 to 30: the name the lists show of each channel, without its country prefix nor its quality marks. The lists stored before
+-- are given theirs at startup, by the classification, without any request.
+ALTER TABLE channel ADD COLUMN shown_name TEXT;
