@@ -1,0 +1,267 @@
+package io.github.zimbrel.qorvel.core.db
+
+import app.cash.sqldelight.db.QueryResult
+import io.github.zimbrel.qorvel.core.model.SourceAddress
+import io.github.zimbrel.qorvel.core.model.SourceType
+import io.github.zimbrel.qorvel.core.search.SearchQuery
+import io.github.zimbrel.qorvel.core.secret.AesGcmCipher
+import io.github.zimbrel.qorvel.core.secret.CipherSecretVault
+import io.github.zimbrel.qorvel.core.sources.EpisodeEntry
+import io.github.zimbrel.qorvel.core.sources.ReadCategory
+import io.github.zimbrel.qorvel.core.sources.ReadSeries
+import io.github.zimbrel.qorvel.core.sources.SeriesEntry
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
+
+/** The write is that of the movies, tested with them: here, that the series and their episodes go through it. */
+class SeriesStoreTest {
+
+    private val driver = inMemoryDriver()
+    private val database = createDatabase(driver)
+    private val testScope = TestScope()
+    private val io = StandardTestDispatcher(testScope.testScheduler)
+    private val clock = SettableClock()
+    private val store = SeriesStore(database, CipherSecretVault.memoryOnly(AesGcmCipher.sessionKey(), io), clock, io)
+    private val sources = SourceStore(database, clock)
+    private val sourceId = sources.add(SourceType.XTREAM, "Fictive", SourceAddress("example.invalid"))
+
+    @AfterTest
+    fun closeDriver() = driver.close()
+
+    private fun test(body: suspend TestScope.() -> Unit) = testScope.runTest { body() }
+
+    private suspend fun write(vararg series: ReadSeries) = store.write(sourceId, CATEGORIES, series.asList().asFlow())
+
+    private suspend fun keepEpisodes(series: String, vararg episodes: EpisodeEntry) = store.readEpisodes(sourceId, series) { episodes.asList() }
+
+    private suspend fun shown(category: String?) = store.inCategory(sourceId, category).series
+
+    // --- the catalogue
+
+    @Test
+    fun aCatalogueReadsBackByCategoryAndByName() = test {
+        assertEquals(MovieWrite(stored = 3, refused = 0), write(TWO, ONE, UNSORTED))
+
+        assertEquals(CATEGORIES, store.categories(sourceId))
+        assertEquals(listOf(ONE.entry(), TWO.entry()), shown("31"))
+        assertEquals(listOf(UNSORTED.entry()), shown(null))
+        assertEquals(SeriesPage(listOf(ONE.entry()), isWhole = false), store.inCategory(sourceId, "31", limit = 1))
+        assertEquals(listOf(TWO.entry()), store.inCategory(sourceId, "31") { it.key != "3001" }.series)
+        assertEquals(ONE.entry(), store.series(sourceId, "3001"))
+        assertNull(store.series(sourceId, "unknown"))
+        assertEquals(MoviesHeld.Whole(FIXED_INSTANT), store.held(sourceId))
+    }
+
+    /** As the movies are: by the beginnings of words, whatever the accents, and those that are not to be shown leave their place to others. */
+    @Test
+    fun theSeriesAreFoundByTheirNames() = test {
+        write(*listOf("L'Été fictif", "Fictive A", "Fictive B", "La Suite").mapIndexed { index, name -> ReadSeries("$index", name, "31", null) }.toTypedArray())
+        val names = store.names(sourceId)
+        suspend fun found(text: String, count: Int = 50, isShown: (SeriesEntry) -> Boolean = { true }) = store.find(sourceId, names, checkNotNull(SearchQuery.of(text)), count, isShown).map { it.name }
+
+        assertEquals(listOf("Fictive A", "Fictive B", "L'Été fictif"), found("fic"))
+        assertEquals(listOf("L'Été fictif"), found("ete"))
+        assertEquals(emptyList(), found("uite"))
+        assertEquals(listOf("Fictive B"), found("fictive", count = 1) { it.name != "Fictive A" })
+        write(ReadSeries("2", "Fictive B", "31", null))
+        assertEquals(listOf("Fictive B"), found("fictive"), "those gone since are passed")
+        assertEquals(emptyList(), store.find("another-source", store.names("another-source"), checkNotNull(SearchQuery.of("fic")), 50))
+    }
+
+    @Test
+    fun aPosterIsEncryptedAndReadsBack() = test {
+        write(ONE, TWO)
+
+        assertEquals(ONE.posterUrl, store.poster(sourceId, "3001"))
+        assertNull(store.poster(sourceId, "3002"))
+        assertTrue(texts("SELECT quote(poster_cipher) FROM series WHERE key = '3001'").single().startsWith("X'"))
+        val hex = checkNotNull(ONE.posterUrl).encodeToByteArray().joinToString("") { "%02X".format(it) }
+        assertFalse(texts("SELECT quote(poster_cipher) FROM series").any { hex in it })
+        val columns = listOf("series", "series_category", "series_import", "episode", "episode_list").flatMap { texts("SELECT name FROM pragma_table_info('$it')") }
+        assertEquals(emptyList(), columns.filter { Regex("user|pass|url|address|direct").containsMatchIn(it) })
+    }
+
+    @Test
+    fun aFirstReadShowsItsSeriesAsTheyComeAndANewerOneAtItsEndAlone() = test {
+        var told = 0
+        store.write(sourceId, CATEGORIES, flow {
+            repeat(600) { emit(ONE.copy(key = "n$it")) }
+            assertEquals(500 to MoviesHeld.Part, shown("31").size to store.held(sourceId))
+        }) { told++ }
+        assertEquals(3, told, "the categories, a batch and the last series")
+
+        store.write(sourceId, CATEGORIES, flow {
+            repeat(600) { emit(ONE.copy(key = "o$it")) }
+            assertEquals("n0", shown("31").first().key)
+        })
+        assertEquals("o0", shown("31").first().key)
+        assertEquals(listOf("0"), texts("SELECT count(*) FROM series_import"))
+    }
+
+    /** The two catalogues of a source do not know each other. */
+    @Test
+    fun theSeriesAndTheMoviesOfASourceAreReadApart() = test {
+        val movies = MovieStore(database, CipherSecretVault.memoryOnly(AesGcmCipher.sessionKey(), io), clock, io)
+        write(ONE)
+
+        assertEquals(MoviesHeld.Nothing, movies.held(sourceId))
+        movies.expire(sourceId)
+        assertEquals(MoviesHeld.Whole(FIXED_INSTANT), store.held(sourceId))
+        store.expire(sourceId)
+        assertEquals(MoviesHeld.Whole(null), store.held(sourceId))
+    }
+
+    // --- the episodes
+
+    @Test
+    fun theEpisodesOfASeriesReadBackInTheirOrderWithWhenTheyWereRead() = test {
+        write(ONE, TWO)
+        assertNull(store.episodes(sourceId, "3001"))
+
+        val read = keepEpisodes("3001", FIRST, SECOND, NUMBERLESS)
+
+        assertEquals(EpisodesHeld(listOf(FIRST, SECOND, NUMBERLESS), FIXED_INSTANT), read)
+        assertEquals(read, store.episodes(sourceId, "3001"))
+        assertEquals(SECOND, store.episode(sourceId, "3001", "4012"))
+        assertNull(store.episode(sourceId, "3002", "4012"))
+        assertNull(store.episodes(sourceId, "3002"))
+    }
+
+    @Test
+    fun theEpisodesReadAgainReplaceThoseOfBefore() = test {
+        write(ONE)
+        keepEpisodes("3001", FIRST, SECOND)
+        clock.instant += 5.minutes
+
+        keepEpisodes("3001", SECOND.copy(title = "Renamed"))
+        assertEquals(EpisodesHeld(listOf(SECOND.copy(title = "Renamed")), clock.instant), store.episodes(sourceId, "3001"))
+
+        // None takes nothing away.
+        val before = store.episodes(sourceId, "3001")
+        clock.instant += 5.minutes
+        assertEquals(before, keepEpisodes("3001"))
+        assertEquals(before, store.episodes(sourceId, "3001"))
+    }
+
+    @Test
+    fun aSeriesWithoutEpisodesHasBeenReadToo() = test {
+        write(ONE)
+        keepEpisodes("3001")
+        assertEquals(EpisodesHeld(emptyList(), clock.instant), store.episodes(sourceId, "3001"))
+    }
+
+    @Test
+    fun aReadOfTheEpisodesThatFailsLeavesThoseOfBefore() = test {
+        write(ONE)
+        val before = keepEpisodes("3001", FIRST)
+
+        assertFailsWith<IllegalStateException> { store.readEpisodes(sourceId, "3001") { error("the provider failed") } }
+
+        assertEquals(before, store.episodes(sourceId, "3001"))
+    }
+
+    /** What is on its way is that of the former address. */
+    @Test
+    fun aSourceChangedOrDeletedDuringTheReadGetsNothingOfIt() = test {
+        write(ONE)
+        assertNull(store.readEpisodes(sourceId, "3001") {
+            clock.instant += 1.minutes
+            sources.update(sourceId, "Fictive", SourceAddress("another.invalid"), null)
+            listOf(FIRST)
+        })
+        assertNull(store.readEpisodes(sourceId, "3001") {
+            sources.delete(sourceId)
+            listOf(FIRST)
+        })
+        assertEquals(listOf("0"), texts("SELECT count(*) FROM episode"))
+        assertEquals(listOf("0"), texts("SELECT count(*) FROM episode_list"))
+    }
+
+    @Test
+    fun aTitleTooLongIsCut() = test {
+        write(ONE)
+
+        val held = keepEpisodes("3001", FIRST.copy(title = "x".repeat(ChannelLimits.MAX_OTHER_LENGTH + 1)))
+
+        assertEquals(ChannelLimits.MAX_OTHER_LENGTH, held?.episodes?.single()?.title?.length)
+        assertEquals(held, store.episodes(sourceId, "3001"))
+    }
+
+    // --- what goes with what
+
+    @Test
+    fun theEpisodesOfASeriesTheCatalogueNoLongerHasGoWithIt() = test {
+        write(ONE, TWO)
+        keepEpisodes("3001", FIRST)
+        keepEpisodes("3002", SECOND)
+
+        write(TWO)
+
+        assertNull(store.episodes(sourceId, "3001"))
+        assertEquals(listOf(SECOND), store.episodes(sourceId, "3002")?.episodes)
+    }
+
+    /** To be read again, not gone: they show meanwhile. */
+    @Test
+    fun aSourceToBeReadAgainKeepsItsEpisodesWithoutTheirDate() = test {
+        write(ONE)
+        keepEpisodes("3001", FIRST)
+        store.expire(sourceId)
+        assertEquals(EpisodesHeld(listOf(FIRST), readAt = null), store.episodes(sourceId, "3001"))
+
+        write(ONE)
+        keepEpisodes("3001", FIRST)
+        sources.update(sourceId, "Fictive", SourceAddress("example.invalid"), null, newSecrets = true)
+        assertEquals(MoviesHeld.Whole(null), store.held(sourceId))
+        assertEquals(EpisodesHeld(listOf(FIRST), readAt = null), store.episodes(sourceId, "3001"))
+    }
+
+    @Test
+    fun anotherAddressOrADeletedSourceLeavesNothing() = test {
+        val other = sources.add(SourceType.XTREAM, "Other", SourceAddress("other.invalid"))
+        store.write(other, CATEGORIES, listOf(ONE).asFlow())
+        store.readEpisodes(other, "3001") { listOf(FIRST) }
+        fun counts() = TABLES.map { texts("SELECT count(*) FROM $it").single().toInt() }
+        val others = counts()
+
+        write(ONE, TWO)
+        keepEpisodes("3001", FIRST)
+        sources.update(sourceId, "Fictive", SourceAddress("another.invalid"), null)
+        assertEquals(others, counts())
+        assertEquals(MoviesHeld.Nothing, store.held(sourceId))
+
+        write(ONE, TWO)
+        keepEpisodes("3001", FIRST)
+        sources.delete(sourceId)
+        assertEquals(others, counts())
+        assertEquals(1, texts("SELECT key FROM device_setting").size)
+    }
+
+    private fun texts(sql: String): List<String> = driver.executeQuery(null, sql, { cursor ->
+        QueryResult.Value(buildList { while (cursor.next().value) add(cursor.getString(0).orEmpty()) })
+    }, 0).value
+
+    private fun ReadSeries.entry() = SeriesEntry(key, name, categoryKey)
+
+    private companion object {
+        val TABLES = listOf("series", "series_category", "series_import", "episode", "episode_list")
+        val CATEGORIES = listOf(ReadCategory("31", "Fictive Drama", 0), ReadCategory("32", "Fictive Comedy", 1))
+        val ONE = ReadSeries("3001", "Fictive Series One", "31", "http://posters.fictive.example/s1.jpg")
+        val TWO = ReadSeries("3002", "Fictive Series Two", "31")
+        val UNSORTED = ReadSeries("3003", "Fictive Series Three")
+        val FIRST = EpisodeEntry("4011", 1, 1, "First", 2_400_000, "mkv")
+        val SECOND = EpisodeEntry("4012", 1, 2, "Second", null, "mp4")
+        val NUMBERLESS = EpisodeEntry("4001", 2, null, "", null, "mkv")
+    }
+}
