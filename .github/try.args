@@ -1,0 +1,11 @@
+:core:jvmTest
+--tests
+*core.backup*
+--tests
+*core.vault*
+:app-tv:testGithubDebugUnitTest
+--tests
+*.tv.vault.*
+--tests
+*Hardcoded*
+--continue
