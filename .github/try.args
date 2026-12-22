@@ -1,0 +1,5 @@
+:ui-app:jvmTest
+--tests
+*AppDataPlaybackTest
+--tests
+*AppDataTest
