@@ -1,0 +1,128 @@
+package io.github.zimbrel.qorvel.benchmark
+
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.KeyEvent
+import androidx.benchmark.macro.ExperimentalMetricApi
+import androidx.benchmark.macro.MacrobenchmarkScope
+import androidx.benchmark.macro.TraceSectionMetric
+import androidx.benchmark.macro.junit4.MacrobenchmarkRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.regex.Pattern
+
+/**
+ * The list made again after a gesture, on a list of 10 000 channels, from the menu of a channel until the list shows it: one
+ * added to the favourites or taken out of them, and one hidden at the top of its country, before all the others. Timed by the sections
+ * the app marks in the system trace: the whole of it, the channels arranged, the list written, the list read with the names that would
+ * read the same told apart, and the lists of the screens. A list written anew is timed by the instrumented tests: no gesture on one
+ * channel asks for it. Budgets: benchmark/budgets.tsv.
+ */
+@OptIn(ExperimentalMetricApi::class)
+@RunWith(AndroidJUnit4::class)
+class EffectiveListBenchmark {
+
+    @get:Rule
+    val benchmark = MacrobenchmarkRule()
+
+    private val source = LocalSource()
+
+    @After
+    fun stopServing() = source.close()
+
+    @Test
+    fun listMadeAgainAfterAGesture() = measure { toggleFavourite() }
+
+    @Test
+    fun listMadeAgainAfterAHiddenChannel() = measure { hideChannel() }
+
+    private fun measure(gesture: MacrobenchmarkScope.() -> Unit) {
+        var imported = false
+        benchmark.measureRepeated(
+            packageName = PACKAGE,
+            metrics = SECTIONS.map { TraceSectionMetric(it, TraceSectionMetric.Mode.Sum) },
+            iterations = ITERATIONS,
+            setupBlock = {
+                if (!imported) {
+                    importList(source.longListAddress, By.textStartsWith(LocalSource.LONG_LIST_NAME))
+                    // The channels are classified, and the list made again, before the first measure.
+                    Thread.sleep(SETTLE_MS)
+                    imported = true
+                }
+            },
+            measureBlock = gesture,
+        )
+    }
+
+    private fun MacrobenchmarkScope.openMenu() {
+        holdOk()
+        device.awaitScreen("the menu of a channel", MENU_MS) { hasObject(By.text(ADD)) || hasObject(By.text(REMOVE)) }
+    }
+
+    /** Adds the channel the list is on to the favourites, or takes it out, by the first entry of its menu: one or the other. */
+    private fun MacrobenchmarkScope.toggleFavourite() {
+        openMenu()
+        val adds = device.hasObject(By.text(ADD))
+        device.pressDPadCenter()
+        device.awaitScreen(if (adds) "the favourites" else "no favourites", LIST_MS) { hasObject(By.text(FAVOURITES)) == adds }
+    }
+
+    /**
+     * OK held as a remote does: pressed, repeated once the press is long, then released. The `--longpress` of `input` sends the
+     * three at once, which the app takes for a short press.
+     */
+    private fun holdOk() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val down = SystemClock.uptimeMillis()
+        fun send(action: Int, repeat: Int, flags: Int = 0) = check(
+            automation.injectInputEvent(KeyEvent(down, SystemClock.uptimeMillis(), action, KeyEvent.KEYCODE_DPAD_CENTER, repeat, 0, -1, 0, flags, InputDevice.SOURCE_DPAD), true),
+        ) { "OK not sent" }
+        send(KeyEvent.ACTION_DOWN, 0)
+        Thread.sleep(HOLD_MS)
+        send(KeyEvent.ACTION_DOWN, 1, KeyEvent.FLAG_LONG_PRESS)
+        send(KeyEvent.ACTION_UP, 0)
+    }
+
+    /** Hides the channel the list is on, the first of its group, by its entry in the menu, until the list no longer shows it. */
+    private fun MacrobenchmarkScope.hideChannel() {
+        openMenu()
+        // The menu opens on its first entry; those above the one that hides are the keys down to it.
+        val first = device.findObject(By.text(Pattern.compile("$ADD|$REMOVE"))).visibleBounds
+        val hide = checkNotNull(device.findObject(By.text(HIDE))) { "No entry hides the channel" }
+        val name = hide.text.removePrefix("Hide ")
+        val top = hide.visibleBounds.top
+        val steps = device.findObjects(By.text(Pattern.compile(".+"))).count { it.visibleBounds.left == first.left && it.visibleBounds.top in first.top until top }
+        repeat(steps) {
+            device.pressDPadDown()
+            Thread.sleep(KEY_MS)
+        }
+        device.pressDPadCenter()
+        device.awaitScreen("the list without $name", LIST_MS) { !hasObject(By.text(name)) }
+    }
+
+    private companion object {
+        val SECTIONS = listOf(
+            "EffectiveList.compute", "EffectiveList.arrange", "EffectiveList.write", "EffectiveList.read", "ChannelLists.of", "ChannelLists.withRecent",
+        )
+        const val ITERATIONS = 10
+        const val ADD = "Add to favourites"
+        const val REMOVE = "Remove from favourites"
+        const val FAVOURITES = "Favourites"
+
+        /** That of a channel, not of its group, its country nor its theme. */
+        val HIDE: Pattern = Pattern.compile("Hide (?!the ).+")
+        const val KEY_MS = 300L
+
+        // Ten thousand channels classified on the emulator, then the lists they ask for.
+        const val SETTLE_MS = 60_000L
+        /** Beyond the 500 ms of a long press. */
+        const val HOLD_MS = 700L
+        const val MENU_MS = 10_000L
+        const val LIST_MS = 30_000L
+    }
+}
