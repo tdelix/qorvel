@@ -1,0 +1,3 @@
+-- A query on the scoped table, declared in another file.
+lastWatched:
+SELECT max(watched_at) FROM history WHERE channel_key = ?;
