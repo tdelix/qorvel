@@ -1,0 +1,204 @@
+package io.github.zimbrel.qorvel.tv.movies
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.CollectionItemInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collectionInfo
+import androidx.compose.ui.semantics.collectionItemInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import io.github.zimbrel.qorvel.core.db.MovieResume
+import io.github.zimbrel.qorvel.core.device.RenderLevel
+import io.github.zimbrel.qorvel.core.sources.MovieEntry
+import io.github.zimbrel.qorvel.resources.Res
+import io.github.zimbrel.qorvel.resources.movies_stopped_at
+import io.github.zimbrel.qorvel.tv.ui.LocalStepBack
+import io.github.zimbrel.qorvel.tv.ui.theme.WithBoundedText
+import io.github.zimbrel.qorvel.tv.ui.theme.cadranTitle
+import kotlinx.coroutines.flow.first
+import org.jetbrains.compose.resources.stringResource
+
+/**
+ * The movies of [shown] as a wall of posters, [ROWS] rows in sight. The remote goes from one to the next; the arrow to the start leaves the
+ * wall from its first column alone, once let go.
+ *
+ * @param entry the one that [focus] is of: the remote comes in there.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun MoviesWall(shown: MovieList, place: MoviesPlace, wall: LazyGridState, posters: PosterReads, level: RenderLevel, entry: Int, focus: FocusRequester, onOpen: (MovieEntry) -> Unit) {
+    val begun = remember(place.begun) { place.begun.orEmpty().associate { it.movie.key to it.resume } }
+    val inSight = remember(wall) { derivedStateOf { wall.inSight() } }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides JustEnough) {
+        LazyVerticalGrid(
+            GridCells.Fixed(COLUMNS),
+            Modifier.size((CELL_WIDTH + CELL_GAP) * COLUMNS - CELL_GAP, (CELL_HEIGHT + CELL_GAP) * ROWS - CELL_GAP).testTag(MOVIES_LIST_TAG)
+                .semantics { collectionInfo = CollectionInfo(rowOf(shown.movies.lastIndex) + 1, COLUMNS) }
+                .focusProperties {
+                    // From the search, an arrow would find them while the remote is among the categories.
+                    onEnter = { if (place.level == MoviesLevel.CATEGORIES) cancelFocusChange() }
+                    onExit = { if (requestedFocusDirection in ARROWS) cancelFocusChange() }
+                }
+                .focusGroup(),
+            wall,
+            verticalArrangement = Arrangement.spacedBy(CELL_GAP),
+            horizontalArrangement = Arrangement.spacedBy(CELL_GAP),
+        ) {
+            itemsIndexed(shown.movies, key = { _, movie -> movie.key }) { index, movie ->
+                WallPoster(
+                    movie, index, begun[movie.key], posters, level, isInSight = { index in inSight.value },
+                    onFocused = { if (place.level == MoviesLevel.MOVIES) place.movie = movie },
+                    onOpen = { onOpen(movie) },
+                    if (index == entry) Modifier.focusRequester(focus) else Modifier,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WallPoster(
+    movie: MovieEntry, index: Int, began: MovieResume?, posters: PosterReads, level: RenderLevel,
+    isInSight: () -> Boolean, onFocused: () -> Unit, onOpen: () -> Unit, modifier: Modifier,
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val accent = MaterialTheme.colorScheme.primary
+    val stepBack = LocalStepBack.current
+    val said = began?.let { stringResource(Res.string.movies_stopped_at, shownPosition(it.positionMs)) }
+    Box(
+        modifier.size(CELL_WIDTH, CELL_HEIGHT)
+            .onKeyEvent { index % COLUMNS == 0 && stepBack?.onKey(it, isAtTheStart = true) == true }
+            .onFocusChanged {
+                isFocused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
+            .drawBehind {
+                if (!isFocused) return@drawBehind
+                val line = FRAME.toPx()
+                val round = if (level == RenderLevel.LIGHT) CornerRadius.Zero else CornerRadius(8.dp.toPx())
+                drawRoundRect(accent, Offset(line / 2, line / 2), Size(size.width - line, size.height - line), round, Stroke(line))
+            }
+            .clickable(interactionSource = null, indication = null, onClick = onOpen)
+            .semantics {
+                text = AnnotatedString(movie.name)
+                if (said != null) stateDescription = said
+                collectionItemInfo = CollectionItemInfo(rowOf(index), 1, index % COLUMNS, 1)
+            }
+            .padding(CELL_EDGE),
+    ) { Poster(movie, posters, WALL_POSTER, began?.share, level, isInSight = isInSight) }
+}
+
+/** The title of the movie the remote is on, under the wall; the poster itself says it aloud. */
+@Composable
+internal fun ChosenTitle(place: MoviesPlace, modifier: Modifier = Modifier) {
+    val title = place.movie?.name?.takeIf { place.level == MoviesLevel.MOVIES && place.shown?.movies?.isNotEmpty() == true } ?: return
+    WithBoundedText {
+        Text(
+            title, modifier.clearAndSetSemantics { testTag = MOVIES_CHOSEN_TAG },
+            style = cadranTitle(20.sp).copy(lineHeight = 1.25.em), maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** The first letter of the movie the remote goes by, for whoever holds the arrow. */
+@Composable
+internal fun PassingLetter(place: MoviesPlace, modifier: Modifier = Modifier) {
+    val letter = place.movie?.name?.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: return
+    WithBoundedText { Text(letter, modifier.clearAndSetSemantics { testTag = MOVIES_LETTER_TAG }, color = MaterialTheme.colorScheme.primary, style = cadranTitle(34.sp).copy(lineHeight = 1.em)) }
+}
+
+/** Tells [isHeld] while Up or Down is held, which goes by the rows. */
+internal fun Modifier.whileRowsGoBy(isHeld: (Boolean) -> Unit): Modifier = onPreviewKeyEvent { event ->
+    if (event.key == Key.DirectionUp || event.key == Key.DirectionDown) isHeld(event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount > 0)
+    false
+}
+
+/** The focus goes to the movie [index] of [wall], which is there first. */
+internal suspend fun FocusRequester.requestOn(wall: LazyGridState, index: Int) {
+    // Back from a card, the wall is laid out again first.
+    withFrameNanos {}
+    fun isThere() = index in wall.inSight()
+    // Not laid out yet, it comes with it.
+    snapshotFlow { wall.layoutInfo.totalItemsCount }.first { it > index }
+    if (!isThere()) wall.scrollToItem(rowOf(index) * COLUMNS)
+    snapshotFlow { isThere() }.first { it }
+    requestFocus()
+}
+
+/** Those a part of which shows: the wall may have more ready. */
+private fun LazyGridState.inSight(): IntRange {
+    val layout = layoutInfo
+    val seen = layout.visibleItemsInfo.filter { it.offset.y < layout.viewportEndOffset && it.offset.y + it.size.height > layout.viewportStartOffset }
+    return if (seen.isEmpty()) IntRange.EMPTY else seen.first().index..seen.last().index
+}
+
+internal fun rowOf(index: Int): Int = index / COLUMNS
+
+internal fun MovieList?.indexOf(movie: MovieEntry?): Int = if (this == null || movie == null) 0 else movies.indexOfFirst { it.key == movie.key }.coerceAtLeast(0)
+
+/** Scrolls no further than it takes for a row to be whole: on a TV, it would be put a third of the way down. */
+@OptIn(ExperimentalFoundationApi::class)
+private object JustEnough : BringIntoViewSpec
+
+private val ARROWS = setOf(FocusDirection.Up, FocusDirection.Down, FocusDirection.Left, FocusDirection.Right)
+
+/** Posters in a row: their size follows from what is left beside the categories. */
+internal const val COLUMNS = 5
+private const val ROWS = 2
+
+private val FRAME = 4.dp
+
+/** The frame of a poster, and what is left between them. */
+internal val CELL_EDGE = 7.dp
+private val CELL_GAP = 4.dp
+private val CELL_WIDTH = WALL_POSTER * WIDTH_SHARE + CELL_EDGE * 2
+private val CELL_HEIGHT = WALL_POSTER + CELL_EDGE * 2

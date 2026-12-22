@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "profile": "firetv",
+  "overrides": [],
+  "global": [
+    { "key": 82, "gesture": "SHORT", "action": "MENU" },
+    { "key": 89, "gesture": "SHORT", "action": "SEEK_BACK" },
+    { "key": 90, "gesture": "SHORT", "action": "SEEK_FORWARD" }
+  ]
+}
