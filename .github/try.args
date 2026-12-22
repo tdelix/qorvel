@@ -1,0 +1,16 @@
+:core:jvmTest
+--tests
+*core.backup*
+--tests
+*core.vault*
+--tests
+*core.sync*
+--tests
+*core.crypto*
+--tests
+*DriverFactoryTest*
+:core:verifyCommonMainQorvelDatabaseMigration
+:app-tv:compileGithubDebugAndroidTestKotlin
+:app-tv:testGithubDebugUnitTest
+--tests
+*VaultPackageTest*
