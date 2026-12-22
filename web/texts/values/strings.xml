@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_label">Navigation</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_list">List</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_manage">Manage</string>
+    <string name="nav_back">Back</string>
+    <string name="search_field">Search a channel, a setting…</string>
+    <string name="search_close">Close the search</string>
+    <string name="site_not_paired">This site is not linked to your TV yet.</string>
+    <string name="site_theme">Theme of the site</string>
+    <string name="site_theme_dark">Dark</string>
+    <string name="site_theme_light">Light</string>
+    <string name="refused_insecure">QorveL only opens over HTTPS, and this address starts with http://. Open the site at its https:// address.</string>
+    <string name="refused_browser">This browser is too old for QorveL. Update it, or use Chrome or Edge 137, Firefox 130, Safari 17 or a later version.</string>
+    <string name="site_update">Update</string>
+</resources>
