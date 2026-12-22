@@ -1,0 +1,7 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*LiveScreenTest*
+--tests
+*LiveQualit*
+--tests
+*LiveLoopZappingTest*
