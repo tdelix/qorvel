@@ -1,0 +1,116 @@
+package io.github.zimbrel.qorvel.core.overlay
+
+/**
+ * Everything the overlay holds, in memory, the secrets in clear: what a device makes of all it received, by the rules the
+ * tables of the app follow. Whoever merged the same writes, in any order and however often, has the same state. Unchanging: a merge
+ * gives another one.
+ */
+class OverlayState private constructor(private val byRecord: Map<String, Map<String, OverlayField>>, private val sets: Map<String, OverlaySet>) {
+    constructor() : this(emptyMap(), emptyMap())
+
+    /** Every field ever written, the cleared ones included. */
+    val fields: Set<OverlayField> get() = byRecord.values.flatMapTo(LinkedHashSet()) { it.values }
+
+    /** Every addition, tombstones included. */
+    val entries: Set<OverlaySetEntry> get() = sets.values.flatMapTo(LinkedHashSet()) { it.entries }
+
+    /** The elements present in the set [recordId]. */
+    fun elementsOf(recordId: String): Set<String> = sets[recordId]?.elements.orEmpty()
+
+    /**
+     * With [fields] and [entries], written elsewhere. Nothing about a deleted source or profile stays or comes back, and its deletion is for good:
+     * a removal of it, which only a fault can have written, is ignored.
+     */
+    fun mergedWith(fields: Collection<OverlayField>, entries: Collection<OverlaySetEntry>): OverlayState {
+        val mergedSets = sets.toMutableMap()
+        entries.groupBy { it.recordId }.forEach { (recordId, received) ->
+            val kept = if (recordId in DELETIONS) received.map { it.copy(removedAtMillis = null) } else received
+            mergedSets[recordId] = (mergedSets[recordId] ?: OverlaySet(recordId)).mergedWith(kept)
+        }
+        val mergedFields = byRecord.toMutableMap()
+        fields.groupBy { it.recordId }.forEach { (recordId, received) ->
+            val record = mergedFields[recordId].orEmpty().toMutableMap()
+            received.forEach { record[it.field] = record[it.field]?.mergedWith(it) ?: it }
+            mergedFields[recordId] = record
+        }
+        val deleted = DELETIONS.mapNotNull { (recordId, record) ->
+            mergedSets[recordId]?.elements.orEmpty().mapNotNullTo(HashSet(), record::idOf).takeIf { it.isNotEmpty() }?.let { record to it }
+        }
+        if (deleted.isEmpty()) return OverlayState(mergedFields, mergedSets)
+        fun isKept(recordId: String, key: String) = deleted.none { (record, ids) -> record.namedIn(recordId, key).any { it in ids } }
+        return OverlayState(
+            mergedFields.mapValues { (recordId, record) -> record.filterKeys { isKept(recordId, it) } }.filterValues { it.isNotEmpty() },
+            mergedSets.mapValues { (recordId, set) -> set.keeping { isKept(recordId, it) } }.filterValues { it.entries.isNotEmpty() },
+        )
+    }
+
+    fun layoutOf(profileId: String): ListLayout = ListLayout.of(byRecord[OverlayRecord.Layout(profileId).encode()].orEmpty())
+
+    /** What the lists of profile [profileId] are made with, for a device that plays heavy qualities last if [isLight]. */
+    fun listOverlay(profileId: String, isLight: Boolean = false): ListOverlay {
+        val corrections = HashMap<Channel, ChannelCorrections>()
+        val groupCorrections = HashMap<ProviderGroup, GroupCorrections>()
+        val personalGroups = ArrayList<PersonalList>()
+        val positions = HashMap<OrderContainer, Map<ListItem, OrderPosition>>()
+        byRecord.forEach { (recordId, fields) ->
+            val record = OverlayRecord.decode(recordId)
+            if (record == null || (record.profileId != null && record.profileId != profileId)) return@forEach
+            when (record) {
+                is OverlayRecord.ChannelMeta -> corrections[record.channel] = ChannelCorrections.of(fields)
+                is OverlayRecord.GroupMeta -> groupCorrections[record.group] = GroupCorrections.of(fields)
+                is OverlayRecord.PersonalGroupMeta ->
+                    PersonalGroupState.of(fields)?.let { personalGroups += PersonalList(record.group, it, additions(record).ofChannels()) }
+                is OverlayRecord.Order -> positionsOf(fields).takeIf { it.isNotEmpty() }?.let { positions[record.container] = it }
+                else -> Unit
+            }
+        }
+        return ListOverlay(
+            corrections,
+            groupCorrections,
+            hidden = additions(OverlayRecord.Hidden(profileId)).keys,
+            favourites = additions(OverlayRecord.Favourites(profileId)).ofChannels(),
+            personalGroups = personalGroups,
+            positions = positions,
+            groupsVariants = layoutOf(profileId).groupsVariants,
+            alone = corrections.filterValues { it.isAlone }.keys,
+            isLight = isLight,
+        )
+    }
+
+    /** What profile [profileId] watched, but for what it forgot since. */
+    fun watchedBy(profileId: String): Map<Channel, WatchedChannel> {
+        val erasedAt = WatchedChannel.erasureOf(byRecord[SharedRecord.HistoryErasure(profileId).encode()].orEmpty())
+        return buildMap {
+            byRecord.forEach { (recordId, fields) ->
+                val record = OverlayRecord.decode(recordId) as? SharedRecord.History
+                if (record?.profileId == profileId) WatchedChannel.of(fields, erasedAt)?.let { put(record.channel, it) }
+            }
+        }
+    }
+
+    /** The guides that serve source [sourceId], those that were deleted left out. */
+    fun guidesOf(sourceId: String): Set<String> = elementsOf(SharedRecord.Source(sourceId).encode()).mapNotNullTo(LinkedHashSet()) { element ->
+        SharedRecord.Source.guideOf(element)?.takeIf { GuideContent.of(byRecord[element].orEmpty()) != null }
+    }
+
+    /** The items of a set, each with its oldest addition that stands: one added twice stays where it was. */
+    private fun additions(record: OverlayRecord): Map<ListItem, Hlc> = buildMap {
+        sets[record.encode()]?.entries.orEmpty().filter { it.removedAtMillis == null }.forEach { entry ->
+            val item = ListItem.decode(entry.element) ?: return@forEach
+            val known = get(item)
+            if (known == null || entry.tag < known) put(item, entry.tag)
+        }
+    }
+
+    private fun Map<ListItem, Hlc>.ofChannels(): Map<Channel, Hlc> = buildMap { this@ofChannels.forEach { (item, at) -> if (item is Channel) put(item, at) } }
+
+    override fun equals(other: Any?) = other is OverlayState && other.byRecord == byRecord && other.sets == sets
+    override fun hashCode() = 31 * byRecord.hashCode() + sets.hashCode()
+
+    /** Never what it holds: it says what the user watches. */
+    override fun toString() = "OverlayState(${byRecord.size} records, ${sets.size} sets)"
+
+    private companion object {
+        val DELETIONS = listOf(OverlayRecord.DeletedSources, OverlayRecord.DeletedProfiles).associateBy { it.encode() }
+    }
+}

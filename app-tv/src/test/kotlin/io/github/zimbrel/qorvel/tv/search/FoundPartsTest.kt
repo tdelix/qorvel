@@ -1,0 +1,64 @@
+package io.github.zimbrel.qorvel.tv.search
+
+import io.github.zimbrel.qorvel.core.db.ListedProgramme
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.core.overlay.CountryTheme
+import io.github.zimbrel.qorvel.core.overlay.EffectiveChannel
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** The parts the programmes found are shown in, by what each is at the time it is shown. */
+class FoundPartsTest {
+
+    private val now = Instant.parse("2026-07-10T18:41:00Z")
+    private val replay = EffectiveChannel("Replay", 1, CountryTheme(null, null), true, 7)
+    private val live = EffectiveChannel("Live", 2, CountryTheme(null, null), false, null)
+
+    private fun line(title: String, from: Int, to: Int, on: EffectiveChannel = replay) =
+        FoundLine(Channel("s", "${on.number}"), on, ListedProgramme(now + from.minutes, now + to.minutes, title))
+
+    private val lines = listOf(
+        line("later", 120, 180), line("soon", 10, 60), line("last night", -600, -540), line("on", -20, 30), line("on too", -40, 10, live),
+        line("over", -90, -30, live), line("just over", -60, -5),
+    )
+
+    private fun List<FoundPart>.named() = map { part -> part.part to part.lines.map { it.programme.title } }
+
+    @Test
+    fun onThenToSeeAgainThenToComeWithoutWhatIsGone() {
+        assertEquals(
+            listOf(
+                SearchPart.ON_AIR to listOf("on too", "on"),
+                SearchPart.REPLAY to listOf("just over", "last night"),
+                SearchPart.TO_COME to listOf("soon", "later"),
+            ),
+            partsAt(lines, now).named(),
+        )
+    }
+
+    /** As time goes by: what ends goes to see again, or away; what starts is on. */
+    @Test
+    fun eachLineChangesPartWithTheTime() {
+        assertEquals(
+            listOf(
+                SearchPart.ON_AIR to listOf("soon"),
+                SearchPart.REPLAY to listOf("on", "just over", "last night"),
+                SearchPart.TO_COME to listOf("later"),
+            ),
+            partsAt(lines, now + 40.minutes).named(),
+        )
+    }
+
+    /** Each part is a tab, which stays in its place with nothing in it. */
+    @Test
+    fun aPartWithNothingIsKeptEmptyInItsPlace() {
+        assertEquals(
+            listOf(SearchPart.ON_AIR to 2, SearchPart.REPLAY to 0, SearchPart.TO_COME to 2),
+            partsAt(lines.filter { it.programme.stop > now }, now).map { it.part to it.lines.size },
+        )
+        assertEquals(listOf(0, 0, 0), partsAt(lines.filter { it.details == live }, now + 1.hours).map { it.lines.size })
+    }
+}

@@ -1,0 +1,11 @@
+:core:jvmTest
+--tests
+*TwinStoreTest
+--tests
+*TwinRandomTest
+--tests
+*SnapshotsTest
+--tests
+*SyncConvergenceTest
+--tests
+*JournalReceptionTest

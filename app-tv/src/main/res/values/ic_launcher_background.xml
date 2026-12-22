@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The brand's night blue, behind the launcher icon: it follows no colour chosen in the settings. -->
+    <color name="ic_launcher_background">#FF0B1524</color>
+</resources>
