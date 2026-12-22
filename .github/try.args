@@ -1,0 +1,14 @@
+:core:jvmTest
+--tests
+*DesktopDriverTest
+--tests
+*DriverFactoryTest
+:ui-app:jvmTest
+--tests
+*GuideGapsDataTest
+--tests
+*AppDataTest
+--tests
+*SourceFlowAppDataTest
+--tests
+*SourcesManagementTest
