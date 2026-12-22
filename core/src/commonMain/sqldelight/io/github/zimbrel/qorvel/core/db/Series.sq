@@ -1,0 +1,90 @@
+-- Cache: the series an Xtream source delivers (get_series_categories, get_series), without their episodes. As the movies: never an address,
+-- nor a credential, the poster address being encrypted by the vault. The catalogue belongs to the source, not to a profile.
+CREATE TABLE series_category (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    sort_order INTEGER NOT NULL,
+    PRIMARY KEY (source_id, key)
+);
+
+CREATE TABLE series (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    category_key TEXT,
+    poster_cipher BLOB,
+    PRIMARY KEY (source_id, key)
+);
+
+CREATE INDEX series_by_category ON series(source_id, category_key, name COLLATE NOCASE);
+
+-- Staging of a write, as movie_import.
+CREATE TABLE series_import (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    category_key TEXT,
+    poster_cipher BLOB,
+    PRIMARY KEY (source_id, key)
+);
+
+-- INSERT OR REPLACE: no UPSERT on Android 7 (SQLite 3.9).
+insertStaged:
+INSERT OR REPLACE INTO series_import (source_id, key, name, category_key, poster_cipher) VALUES (?, ?, ?, ?, ?);
+
+countStaged:
+SELECT count(*) FROM series_import WHERE source_id = ?;
+
+deleteStagedBySource:
+DELETE FROM series_import WHERE source_id = ?;
+
+deleteAllStaged:
+DELETE FROM series_import;
+
+-- The staged series become those of the source: after deleteBySource.
+promoteStaged:
+INSERT INTO series (source_id, key, name, category_key, poster_cipher)
+SELECT source_id, key, name, category_key, poster_cipher FROM series_import WHERE source_id = ?;
+
+deleteBySource:
+DELETE FROM series WHERE source_id = ?;
+
+insertCategory:
+INSERT OR REPLACE INTO series_category (source_id, key, name, sort_order) VALUES (?, ?, ?, ?);
+
+deleteCategoriesBySource:
+DELETE FROM series_category WHERE source_id = ?;
+
+-- In the provider's order.
+selectCategories:
+SELECT key, name, sort_order FROM series_category WHERE source_id = ? ORDER BY sort_order;
+
+-- Served by series_by_category; the order, the limit and the poster left out are those of the movies.
+selectByCategory:
+SELECT key, name, category_key FROM series
+WHERE source_id = :source_id AND category_key IS :category_key
+ORDER BY name COLLATE NOCASE, key
+LIMIT :limit;
+
+selectByName:
+SELECT key, name, category_key FROM series
+WHERE source_id = :source_id AND name LIKE :pattern ESCAPE '\'
+ORDER BY name COLLATE NOCASE, key
+LIMIT :limit;
+
+selectByKey:
+SELECT key, name, category_key FROM series WHERE source_id = ? AND key = ?;
+
+selectPoster:
+SELECT poster_cipher FROM series WHERE source_id = ? AND key = ?;
+
+selectKeys:
+SELECT key FROM series WHERE source_id = :source_id LIMIT :limit;
+
+-- For a first read, whose series show as they come. INSERT OR REPLACE: no UPSERT on Android 7 (SQLite 3.9).
+replace:
+INSERT OR REPLACE INTO series (source_id, key, name, category_key, poster_cipher) VALUES (?, ?, ?, ?, ?);
+
+deleteOne:
+DELETE FROM series WHERE source_id = ? AND key = ?;
