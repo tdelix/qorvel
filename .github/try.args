@@ -1,0 +1,12 @@
+:core:jvmTest
+--tests
+*core.sync.*
+--tests
+*DatabaseFilesTest
+--tests
+*Sqlite39DialectGuardTest
+--tests
+*DriverFactoryTest
+--tests
+*LibsodiumIsolationTest
+:core:verifySqlDelightMigration
