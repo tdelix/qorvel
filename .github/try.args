@@ -1,0 +1,17 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*SeriesScreenTest*
+--tests
+*SeriesAppTest*
+--tests
+*SeriesConnectionsTest*
+--tests
+*MovieCataloguesTest*
+--tests
+*PlaybackPriorityTest*
+--tests
+*MovieConnectionsTest*
+--tests
+*MoviesAppTest*
+--tests
+*SourcePlayback*
