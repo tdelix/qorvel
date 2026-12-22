@@ -1,0 +1,11 @@
+:shared:jvmTest
+:shared:jsTestWithNode
+:core:jvmTest
+--tests
+*core.sync.*
+--tests
+*core.backup.*
+:app-tv:testGithubDebugUnitTest
+--tests
+*Hardcoded*
+--continue
