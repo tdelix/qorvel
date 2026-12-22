@@ -1,0 +1,16 @@
+:core:jvmTest
+--tests
+*core.net.*
+--tests
+*ShortGuidesTest
+--tests
+*MovieStoreTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*tv.logo.*
+--tests
+*LiveScreenTest
+--tests
+*ChannelListFluencyTest
+--tests
+*Movie*
