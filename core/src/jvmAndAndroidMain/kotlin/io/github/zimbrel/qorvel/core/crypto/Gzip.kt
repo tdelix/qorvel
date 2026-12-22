@@ -1,0 +1,43 @@
+package io.github.zimbrel.qorvel.core.crypto
+
+import io.github.zimbrel.qorvel.core.crypto.RefusedBytesException.Check
+import java.io.EOFException
+import java.io.InputStream
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
+import java.util.zip.ZipException
+import kotlinx.io.RawSink
+import kotlinx.io.Sink
+import kotlinx.io.Source
+import kotlinx.io.asInputStream
+import kotlinx.io.asOutputStream
+import kotlinx.io.buffered
+
+internal actual fun gzip(content: Source, to: RawSink): Long =
+    GZIPOutputStream(to.buffered().asOutputStream()).use { content.asInputStream().copyTo(it) }
+
+internal actual fun gunzip(content: Source, compressedSize: Int, to: Sink, size: Long) {
+    try {
+        val stream = MemberStream(content.asInputStream())
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var written = 0L
+        while (true) {
+            val read = stream.read(buffer)
+            if (read < 0) break
+            written += read
+            if (written > size) throw RefusedBytesException(Check.CONTENT)
+            to.write(buffer, 0, read)
+        }
+        if (written != size || stream.memberSize != compressedSize.toLong()) throw RefusedBytesException(Check.CONTENT)
+    } catch (_: ZipException) {
+        throw RefusedBytesException(Check.CONTENT)
+    } catch (_: EOFException) {
+        throw RefusedBytesException(Check.CONTENT)
+    }
+}
+
+/** The platform reads on into a second member, and passes over other bytes after the first: only the sizes tell. */
+private class MemberStream(content: InputStream) : GZIPInputStream(content) {
+    /** Size of the last member read, header of 10 bytes and trailer of 8 included. */
+    val memberSize: Long get() = inf.bytesRead + 18
+}
