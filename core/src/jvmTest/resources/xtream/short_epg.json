@@ -1,0 +1,6 @@
+{"epg_listings":[
+  {"id":"1","epg_id":"3","title":"TcOpdMOpbyBmaWN0aXZl","lang":"","start":"2026-12-14 15:00:00","end":"2026-12-14 16:00:00","description":"VG91dGUgbGEKIGpvdXJuw6ll","channel_id":"gamma.fr","start_timestamp":"1797249600","stop_timestamp":"1797253200"},
+  {"id":"2","title":"RmlsbQ==","description":"","start":"2026-12-14 16:00:00","end":"2026-12-14 17:00:00","start_timestamp":1797253200,"stop_timestamp":1797256800},
+  {"id":"3","title":"Tm8gdGltZQ==","start":"2026-12-14 17:00:00","end":"2026-12-14 18:00:00"},
+  {"id":"4","title":"VXBzaWRlIGRvd24=","start_timestamp":"1797260400","stop_timestamp":"1797256800"}
+]}
