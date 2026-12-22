@@ -1,0 +1,67 @@
+package io.github.zimbrel.qorvel.tv.vault
+
+import io.github.zimbrel.qorvel.tv.ui.text.HardcodedText
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Nothing in the app leads to the vault, makes one or exchanges with a storage: the encryption is to be reviewed first. */
+class VaultPackageTest {
+    private val root = File(HardcodedText.SOURCE_DIR)
+
+    /** Every source set but the tests: a flavour or a build type could open it as well. */
+    private val sources = root.walkTopDown()
+        .filter { it.isFile && it.extension in setOf("kt", "java", "xml") && !it.relativeTo(root).path.contains(Regex("^(test|androidTest|\\w+Contract)", RegexOption.IGNORE_CASE)) }
+        .toList()
+
+    private fun File.isInPackage() = "/tv/vault/" in invariantSeparatorsPath
+
+    private val inside get() = sources.filter { it.isInPackage() }
+
+    @Test
+    fun nothingOutsideThePackageNamesTheVaultOrTheJournal() {
+        assertTrue(sources.any { it.name == "SettingsScreen.kt" } && sources.any { it.name == "AndroidManifest.xml" })
+        assertTrue(inside.isNotEmpty())
+        val names = Regex("""qorvel\.tv\.vault\b|qorvel\.core\.(vault|sync|crypto)\b|qorvel\.(syncclient|spec)\b|""" +
+            """\b(VaultScreen|HouseholdVault|NewVault|VaultState|ChangeJournal|SyncEngine|SyncState|JournalStorage|AuthorClockGuard|ClockSkewStore)\b|Res\.string\.vault_""")
+        assertEquals(emptyList<String>(), sources.filterNot { it.isInPackage() }.filter { names.containsMatchIn(it.readText()) }.map { it.name })
+    }
+
+    /** What Android saves of a screen is written to the storage in clear, and so are its logs. */
+    @Test
+    fun thePackageSavesNothingAndLogsNothing() {
+        val saved = Regex("""rememberSaveable|\bSaver\b|SavedState|Bundle|android\.util\.Log|println|\.journal\b|ClipboardManager|LocalClipboard""")
+        assertEquals(emptyList<String>(), inside.filter { saved.containsMatchIn(it.readText()) }.map { it.name })
+    }
+
+    /** No sync leaves the device: what talks to a storage is in none of the apps. */
+    @Test
+    fun theAppHasNoClientOfAStorage() {
+        val modules = File(root, "../..")
+        for (module in listOf("app-tv", "core", "shared", "resources")) {
+            val build = File(modules, "$module/build.gradle.kts").readText()
+            assertTrue(module, listOf(":sync-client", ":spec-store", ":server").none { "\"$it\"" in build })
+        }
+        assertTrue("\":core\"" in File(modules, "sync-client/build.gradle.kts").readText())
+        assertEquals(emptyList<String>(), inside.filter { Regex("""\b(SyncEngine|JournalStorage)\b""").containsMatchIn(it.readText()) }.map { it.name })
+    }
+
+    /** The exchange lives as long as whoever calls it: it has no scope of its own, and Android has nothing to wake up. */
+    @Test
+    fun theExchangeHasNothingThatRunsByItself() {
+        val modules = File(root, "../..")
+        val exchange = listOf("core/src/commonMain/kotlin/io/github/zimbrel/qorvel/core/sync", "sync-client/src/main").flatMap { path ->
+            File(modules, path).walkTopDown().filter { it.extension == "kt" }.toList()
+        }
+        assertTrue(exchange.any { it.name == "SyncEngine.kt" } && exchange.any { it.name == "HttpJournalStorage.kt" })
+        val alone = Regex("""GlobalScope|[^\w.]CoroutineScope\(|SupervisorJob|\bTimer\b|\bthread\s*[({]|\bThread\(|androidx\.work|android\.app|launchIn""")
+        assertEquals(emptyList<String>(), exchange.filter { alone.containsMatchIn(it.readText()) }.map { it.name })
+        // What outlives a cancellation is the merge that is being written, which asks nothing of any storage.
+        val lasting = exchange.filter { "NonCancellable" in it.readText() }
+        assertEquals(listOf("RecordReceiver.kt"), lasting.map { it.name })
+        assertTrue("JournalStorage" !in lasting.single().readText())
+        val manifest = sources.filter { it.name == "AndroidManifest.xml" }.joinToString { it.readText() }
+        assertTrue(!Regex("(?i)sync|journal|vault").containsMatchIn(manifest.replace(Regex("(?i)qorvel"), "")))
+    }
+}
