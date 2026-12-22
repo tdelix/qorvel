@@ -1,0 +1,5 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*VaultPackageTest
+:server:test
+:spec-store:test
