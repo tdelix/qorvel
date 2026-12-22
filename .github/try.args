@@ -1,0 +1,13 @@
+:core:jvmTest
+--tests
+*core.backup*
+--tests
+*core.sync*
+:app-tv:testGithubDebugUnitTest
+--tests
+*.tv.vault.*
+--tests
+*Hardcoded*
+--tests
+*ResourcesParity*
+:core:verifySqlDelightMigration
