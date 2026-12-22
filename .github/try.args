@@ -1,0 +1,7 @@
+:core:jvmTest
+--tests
+*MovieTitlesTest*
+--tests
+*ShownNamesTest*
+--tests
+*CountryDetectorTest*
