@@ -1,0 +1,4 @@
+:server:test
+:server:serverJars
+:shared:jsTest
+:shared:webModule
