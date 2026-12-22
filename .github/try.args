@@ -1,0 +1,9 @@
+:core:jvmTest
+--tests
+*Playlist*
+:app-tv:testGithubDebugUnitTest
+--tests
+*Playlist*
+--tests
+*tv.organize.*
+--continue
