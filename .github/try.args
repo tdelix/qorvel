@@ -1,0 +1,12 @@
+:app-tv:compileGithubDebugKotlin
+:app-tv:compileGithubReleaseKotlin
+:app-tv:compileGithubDebugAndroidTestKotlin
+:app-tv:compileGithubDebugUnitTestKotlin
+:app-tv:compileAmazonDebugKotlin
+:app-tv:compileAmazonReleaseKotlin
+:app-tv:compileAmazonDebugAndroidTestKotlin
+:app-tv:compileAmazonDebugUnitTestKotlin
+:app-tv:compileFdroidDebugKotlin
+:app-tv:compileFdroidReleaseKotlin
+:app-tv:compileFdroidDebugAndroidTestKotlin
+:app-tv:compileFdroidDebugUnitTestKotlin
