@@ -1,0 +1,111 @@
+package io.github.zimbrel.qorvel.server.sync
+
+import kotlin.concurrent.withLock
+
+/** Limits of the journal fixed by `spec/api/sync-v1.yaml`. */
+object JournalLimits {
+    const val ENTRY_BYTES = 1_048_576
+    const val BATCH = 100
+    const val PAGE = 500
+    const val DEFAULT_PAGE = 200
+}
+
+/** The clear part of a sealed entry (`format-v1.md` § 7): the identifier and the epoch, read from the bytes. */
+internal class EntryHeader(val id: String, val epoch: Long) {
+    companion object {
+        // 1 + 4 + 16 + 24, then at least the smallest tier (256) and the tag (16).
+        private const val MIN_SIZE = 45 + 256 + 16
+
+        fun parse(bytes: ByteArray): EntryHeader? {
+            if (bytes.size < MIN_SIZE || bytes[0] != 1.toByte()) return null
+            val epoch = (1..4).fold(0L) { acc, i -> (acc shl 8) or (bytes[i].toLong() and 0xff) }
+            if (epoch < 1) return null
+            return EntryHeader(bytes.copyOfRange(5, 21).joinToString("") { "%02x".format(it) }, epoch)
+        }
+    }
+}
+
+sealed interface AppendResult {
+    /** Stored (or already there); [cursor] is the position of the last entry of the vault. */
+    class Appended(val cursor: Long) : AppendResult
+
+    /** An identifier is there with other bytes: nothing was stored. */
+    data object EntryExists : AppendResult
+
+    /** No entry, too many, or one that is not framed as an entry. */
+    data object Malformed : AppendResult
+
+    /** An entry over 1 MiB. */
+    data object TooLarge : AppendResult
+
+    /** What the vault keeps would pass its quota. */
+    data object QuotaExceeded : AppendResult
+}
+
+class SnapshotRow(val attachment: String, val header: ByteArray, val covers: Long)
+
+class JournalPage(val entries: List<ByteArray>, val cursor: Long, val more: Boolean, val snapshot: SnapshotRow?)
+
+sealed interface ReadResult {
+    class Read(val page: JournalPage) : ReadResult
+
+    /** The cursor is not a position of this journal. */
+    data object CursorInvalid : ReadResult
+
+    /** The limit is out of range. */
+    data object Malformed : ReadResult
+}
+
+private val CURSOR = Regex("^[0-9]{1,18}$")
+
+/**
+ * Adds [entries] to the journal of [vault], all or none, each with the sequence number the storage gives it, in one transaction.
+ * An identifier already there with the same bytes is not stored twice; with other bytes, nothing is stored.
+ */
+fun SyncStore.appendEntries(vault: String, entries: List<ByteArray>, maxBytes: Long): AppendResult {
+    if (entries.isEmpty() || entries.size > JournalLimits.BATCH) return AppendResult.Malformed
+    if (entries.any { it.size > JournalLimits.ENTRY_BYTES }) return AppendResult.TooLarge
+    val headers = entries.map { EntryHeader.parse(it) ?: return AppendResult.Malformed }
+    return writes.withLock { appendInTransaction(vault, entries, headers, maxBytes) }
+}
+
+private fun SyncStore.appendInTransaction(vault: String, entries: List<ByteArray>, headers: List<EntryHeader>, maxBytes: Long): AppendResult =
+    database.transactionWithResult {
+        val queries = database.entryQueries
+        val known = HashMap<String, ByteArray>()
+        val fresh = ArrayList<Pair<EntryHeader, ByteArray>>()
+        entries.forEachIndexed { i, bytes ->
+            val header = headers[i]
+            val there = known[header.id] ?: queries.entryById(vault, header.id).executeAsOneOrNull()?.bytes
+            if (there != null) {
+                if (!there.contentEquals(bytes)) return@transactionWithResult AppendResult.EntryExists
+            } else {
+                fresh += header to bytes
+            }
+            known[header.id] = bytes
+        }
+        val added = fresh.distinctBy { it.first.id }
+        if (usageBytes(vault) + added.sumOf { it.second.size.toLong() } > maxBytes) return@transactionWithResult AppendResult.QuotaExceeded
+        added.forEach { (header, bytes) -> queries.insertEntry(vault, header.id, header.epoch, bytes, now) }
+        AppendResult.Appended(queries.vaultLastSeq(vault).executeAsOne())
+    }
+
+/** The entries of [vault] after the cursor [after] (all of them without it), in the order they were received. */
+fun SyncStore.readEntries(vault: String, after: String?, limit: Int): ReadResult {
+    if (limit < 1 || limit > JournalLimits.PAGE) return ReadResult.Malformed
+    if (after != null && !CURSOR.matches(after)) return ReadResult.CursorInvalid
+    val from = after?.toLong() ?: 0L
+    return database.transactionWithResult {
+        val latest = database.snapshotQueries.latestSnapshot(vault).executeAsOneOrNull()
+        val last = maxOf(database.entryQueries.vaultLastSeq(vault).executeAsOne(), latest?.covers ?: 0L)
+        // A cursor past everything this vault ever had is not one this journal gave.
+        if (from > last) return@transactionWithResult ReadResult.CursorInvalid
+        val rows = database.entryQueries.entriesAfter(vault, from, limit + 1L).executeAsList()
+        val page = rows.take(limit)
+        val more = rows.size > limit
+        val cursor = if (more) page.last().seq else maxOf(from, last)
+        ReadResult.Read(
+            JournalPage(page.map { it.bytes }, cursor, more, latest?.let { SnapshotRow(it.attachment, it.header, it.covers) }),
+        )
+    }
+}
