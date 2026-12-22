@@ -1,0 +1,123 @@
+package io.github.zimbrel.qorvel.tv.movies
+
+import io.github.zimbrel.qorvel.core.classify.AdultDetector
+import io.github.zimbrel.qorvel.core.classify.ClassifyDictionaries
+import io.github.zimbrel.qorvel.core.db.BegunMovie
+import io.github.zimbrel.qorvel.core.db.MoviePage
+import io.github.zimbrel.qorvel.core.db.MoviesHeld
+import io.github.zimbrel.qorvel.core.model.Channel
+import io.github.zimbrel.qorvel.core.profile.ViewerProfile
+import io.github.zimbrel.qorvel.core.sources.MovieEntry
+import io.github.zimbrel.qorvel.core.sources.ReadCategory
+import io.github.zimbrel.qorvel.tv.AppGraph
+import io.github.zimbrel.qorvel.tv.live.liveEngine
+import io.github.zimbrel.qorvel.tv.logged
+import io.github.zimbrel.qorvel.tv.player.PlaybackItem
+import io.github.zimbrel.qorvel.tv.player.playbackHeaders
+import io.github.zimbrel.qorvel.tv.sources.MovieUnavailable
+import io.github.zimbrel.qorvel.tv.sources.SourceState
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+
+private val adultDetector by lazy { AdultDetector(ClassifyDictionaries.bundled.adult) }
+
+/** Whether the profile is shown no movie: the provider gives no age to trust, and a profile with an age cap is shown what can be trusted only. */
+internal fun ViewerProfile.isShownNoMovie(): Boolean = isChild || ratingCap != null
+
+internal fun shelfOf(graph: AppGraph, profile: ViewerProfile) = MovieShelf(isRestricted = profile.isShownNoMovie(), showsAdults = graph.adults.value != null, detector = adultDetector)
+
+/**
+ * What [read] gives of a list: its first movies, then all of them, unless they are there already or [onlyFirst] are wanted. First movies that
+ * are all left out say nothing of the others: they are not told.
+ */
+private fun pages(onlyFirst: Boolean, read: suspend (limit: Int?) -> MoviePage): Flow<MoviePage> = flow {
+    val first = read(FIRST_MOVIES)
+    if (first.isWhole || first.movies.isNotEmpty()) emit(first)
+    if (!first.isWhole && (!onlyFirst || first.movies.isEmpty())) emit(read(null))
+}
+
+/** More than a screen shows, whatever the size of its texts. */
+private const val FIRST_MOVIES = 60
+
+/**
+ * The titles that [store] keeps of one source, as [shelf] shows them. [uncategorisedName] names the line of those that have no category.
+ * Hundreds of names go through the detector: never on the main thread.
+ */
+internal class ShelvedTitles(private val shelf: MovieShelf, private val uncategorisedName: String, private val ioContext: CoroutineContext, private val store: Store) {
+
+    /** Where the titles are kept, movies or series. */
+    interface Store {
+        suspend fun categories(): List<ReadCategory>
+        suspend fun inCategory(key: String?, limit: Int?, isShown: (MovieEntry) -> Boolean): MoviePage
+        suspend fun search(text: String, isShown: (MovieEntry) -> Boolean): List<MovieEntry>
+    }
+
+    suspend fun categories(): List<MovieCategory> = withContext(ioContext) {
+        val uncategorised = pages(onlyFirst = false) { store.inCategory(null, it) { title -> shelf.shows(title, emptySet()) } }
+        shelf.categories(store.categories(), hasUncategorised = uncategorised.firstOrNull { it.movies.isNotEmpty() } != null, uncategorisedName)
+    }
+
+    fun inCategory(key: String?, onlyFirst: Boolean): Flow<MoviePage> = pages(onlyFirst) { limit -> shown { isShown -> store.inCategory(key, limit, isShown) } }
+
+    suspend fun search(text: String): List<MovieEntry> = shown { isShown -> store.search(text, isShown) }
+
+    /** Those of [began] that are shown, nothing being read when none is there to be. */
+    fun begun(began: () -> Flow<List<BegunMovie>>): Flow<List<BegunMovie>> =
+        if (shelf.isNoneShown) flowOf(emptyList()) else began().map { all -> if (all.isEmpty()) all else shown { isShown -> all.filter { isShown(it.movie) } } }
+
+    private suspend fun <T> shown(read: suspend (isShown: (MovieEntry) -> Boolean) -> T): T = withContext(ioContext) {
+        val hidden = shelf.hidden(store.categories())
+        read { title -> shelf.shows(title, hidden) }
+    }
+}
+
+/** In the place of a catalogue that is not even to be asked for. */
+internal val noCatalogue = flowOf(CatalogueState(MoviesHeld.Nothing, MoviesLoad.LOADED))
+
+/**
+ * What the screen of the movies reads of the app for the source being watched, as the profile [profile] sees it. [uncategorisedName] names the
+ * line of the movies that have no category.
+ */
+internal fun moviesSource(graph: AppGraph, watching: SourceState.Watching, profile: ViewerProfile, uncategorisedName: String): MoviesSource {
+    val sourceId = watching.source.id
+    val shelf = shelfOf(graph, profile)
+    val titles = ShelvedTitles(shelf, uncategorisedName, graph.ioDispatcher, object : ShelvedTitles.Store {
+        override suspend fun categories() = graph.movies.await().categories(sourceId)
+        override suspend fun inCategory(key: String?, limit: Int?, isShown: (MovieEntry) -> Boolean) = graph.movies.await().movies(sourceId, key, limit, isShown)
+        override suspend fun search(text: String, isShown: (MovieEntry) -> Boolean) = graph.movies.await().search(sourceId, text, isShown = isShown)
+    })
+    return MoviesSource(
+        catalogue = if (shelf.isNoneShown) noCatalogue else graph.movieCatalogues.watch(sourceId) { watching.playbacks.loadMovies(sourceId, it) },
+        categories = titles::categories,
+        inCategory = titles::inCategory,
+        search = titles::search,
+        begun = titles.begun { graph.begunMovies(profile.id, sourceId) },
+        resumeOf = { movie -> graph.movieResume(profile.id, sourceId, movie.key) },
+        posters = MoviePosters(loader = graph::posters, addressOf = { movie -> if (shelf.isNoneShown) null else graph.poster(sourceId, movie.key) }),
+        player = MoviePlayerSource(
+            engine = { context -> graph.liveEngine(context) },
+            itemOf = { movie, startMs -> itemToPlay(graph, shelf, startMs) { watching.playbacks.movie(sourceId, movie.key) } },
+            keep = { movie, position, duration -> graph.keepMovieResume(profile.id, sourceId, movie.key, position, duration) },
+            forget = { movie -> graph.forgetMovieResume(profile.id, sourceId, movie.key) },
+            resumeOf = { movie -> graph.movieResume(profile.id, sourceId, movie.key) },
+            trackLanguages = graph.trackLanguagesInUse,
+        ),
+    )
+}
+
+/** What plays the movie or the episode [open] gives the address of, from [startMs]. Fails with [MovieUnavailable] where [shelf] shows none. */
+internal suspend fun itemToPlay(graph: AppGraph, shelf: MovieShelf, startMs: Long, open: suspend () -> Channel): PlaybackItem {
+    if (shelf.isNoneShown) throw MovieUnavailable()
+    graph.clearPosters()
+    // Before the address, and before the stream: the connection of the one before is closed and the refreshes have yielded.
+    graph.beforePlaying()
+    return logged {
+        val channel = open()
+        PlaybackItem(channel.streamUrl, playbackHeaders(channel.attributes), isRecording = true, startMs = startMs, isMovable = true)
+    }
+}
