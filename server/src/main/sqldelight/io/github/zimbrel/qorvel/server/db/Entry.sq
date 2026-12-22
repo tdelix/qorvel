@@ -1,0 +1,29 @@
+-- A sealed journal entry, opaque. The storage reads its identifier and epoch from the bytes; `seq` is the cursor, counted by vault.
+CREATE TABLE entry (
+    vault TEXT NOT NULL REFERENCES vaults (id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    id TEXT NOT NULL,
+    epoch INTEGER NOT NULL,
+    bytes BLOB NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (vault, seq),
+    UNIQUE (vault, id)
+);
+
+insertEntry:
+-- After `bumpSeq`: the entry takes the position the vault has just reached.
+INSERT INTO entry (vault, seq, id, epoch, bytes, created_at) VALUES (:vault, (SELECT last_seq FROM vaults WHERE id = :vault), :id, :epoch, :bytes, :createdAt);
+
+entryById:
+SELECT seq, bytes FROM entry WHERE vault = ? AND id = ?;
+
+entriesAfter:
+SELECT seq, bytes FROM entry WHERE vault = ? AND seq > ? ORDER BY seq LIMIT ?;
+
+deleteEntriesUpTo:
+DELETE FROM entry WHERE vault = ? AND seq <= ?;
+
+entryBytes:
+SELECT COALESCE(SUM(LENGTH(bytes)), 0) FROM entry WHERE vault = ?;
+
+
