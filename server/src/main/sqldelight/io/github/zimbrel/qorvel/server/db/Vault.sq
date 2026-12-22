@@ -1,0 +1,34 @@
+-- A vault is its identifier and the SHA-256 of its recovery token, the pointer from the 24 words. Nothing readable is kept.
+CREATE TABLE vaults (
+    id TEXT NOT NULL PRIMARY KEY,
+    recovery_hash BLOB NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL,
+    -- The last position given in the journal of this vault, never reused: each vault counts for itself, so a position says nothing of the others.
+    last_seq INTEGER NOT NULL DEFAULT 0
+);
+
+insertVault:
+INSERT INTO vaults (id, recovery_hash, created_at) VALUES (?, ?, ?);
+
+-- The next position of the journal of a vault; the entry takes the value it leaves.
+bumpSeq:
+UPDATE vaults SET last_seq = last_seq + 1 WHERE id = ?;
+
+lastSeq:
+SELECT last_seq FROM vaults WHERE id = ?;
+
+vaultByRecoveryHash:
+SELECT id FROM vaults WHERE recovery_hash = ?;
+
+vaultExists:
+SELECT COUNT(*) FROM vaults WHERE id = ?;
+
+recoveryHashOf:
+SELECT recovery_hash FROM vaults WHERE id = ?;
+
+-- The new code's hash takes the place of the old one: the old token is unknown from then on.
+replaceRecoveryHash:
+UPDATE vaults SET recovery_hash = ? WHERE id = ?;
+
+deleteVault:
+DELETE FROM vaults WHERE id = ?;
