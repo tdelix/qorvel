@@ -1,0 +1,76 @@
+-- Cache: the movies an Xtream source delivers (get_vod_categories, get_vod_streams). Never an address, nor a credential: a movie
+-- is played from its stream_id and its container extension, and its address is composed when it is played. The poster address is
+-- encrypted by the vault, as that of a logo is: a panel may serve it under the account. The catalogue belongs to the source, not
+-- to a profile.
+-- - extension: the container of the movie as the provider gives it, lowercase, 1 to 5 characters of a-z0-9.
+CREATE TABLE movie_category (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    sort_order INTEGER NOT NULL,
+    PRIMARY KEY (source_id, key)
+);
+
+CREATE TABLE movie (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    category_key TEXT,
+    poster_cipher BLOB,
+    extension TEXT NOT NULL,
+    PRIMARY KEY (source_id, key)
+);
+
+CREATE INDEX movie_by_category ON movie(source_id, category_key, name COLLATE NOCASE);
+
+-- Staging of a write: batches land here while the list is read, and replace the movies of the source at the end, in one
+-- transaction. A key delivered twice keeps its last row.
+CREATE TABLE movie_import (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    category_key TEXT,
+    poster_cipher BLOB,
+    extension TEXT NOT NULL,
+    PRIMARY KEY (source_id, key)
+);
+
+-- INSERT OR REPLACE: no UPSERT on Android 7 (SQLite 3.9).
+insertStaged:
+INSERT OR REPLACE INTO movie_import (source_id, key, name, category_key, poster_cipher, extension) VALUES (?, ?, ?, ?, ?, ?);
+
+countStaged:
+SELECT count(*) FROM movie_import WHERE source_id = ?;
+
+deleteStagedBySource:
+DELETE FROM movie_import WHERE source_id = ?;
+
+deleteAllStaged:
+DELETE FROM movie_import;
+
+-- The staged movies become those of the source: after deleteBySource.
+promoteStaged:
+INSERT INTO movie (source_id, key, name, category_key, poster_cipher, extension)
+SELECT source_id, key, name, category_key, poster_cipher, extension FROM movie_import WHERE source_id = ?;
+
+deleteBySource:
+DELETE FROM movie WHERE source_id = ?;
+
+insertCategory:
+INSERT OR REPLACE INTO movie_category (source_id, key, name, sort_order) VALUES (?, ?, ?, ?);
+
+deleteCategoriesBySource:
+DELETE FROM movie_category WHERE source_id = ?;
+
+-- In the provider's order.
+selectCategories:
+SELECT key, name, sort_order FROM movie_category WHERE source_id = ? ORDER BY sort_order;
+
+-- Served by movie_by_category. COLLATE NOCASE folds the case of ASCII letters only: an accent sorts after z.
+selectByCategory:
+SELECT key, name, category_key, poster_cipher, extension FROM movie
+WHERE source_id = :source_id AND category_key IS :category_key
+ORDER BY name COLLATE NOCASE, key;
+
+selectByKey:
+SELECT key, name, category_key, poster_cipher, extension FROM movie WHERE source_id = ? AND key = ?;
