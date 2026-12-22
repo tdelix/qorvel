@@ -1,0 +1,24 @@
+package io.github.zimbrel.qorvel.tv.ui
+
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
+
+/** A magnifier. Drawn: few devices have one in their fonts. */
+@Composable
+internal fun SearchSign(color: Color) = Spacer(
+    Modifier.size(14.dp).drawBehind {
+        val width = 1.6.dp.toPx()
+        val radius = size.width * 0.36f
+        val center = Offset(radius + width / 2, radius + width / 2)
+        drawCircle(color, radius, center, style = Stroke(width))
+        val edge = center + Offset(radius, radius) * 0.75f
+        drawLine(color, edge, Offset(size.width, size.height), width)
+    },
+)
