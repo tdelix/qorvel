@@ -1,0 +1,307 @@
+package io.github.zimbrel.qorvel.core.sync
+
+import io.github.zimbrel.qorvel.core.db.ChannelStore
+import io.github.zimbrel.qorvel.core.db.GuideOrigin
+import io.github.zimbrel.qorvel.core.db.RecordingDriver
+import io.github.zimbrel.qorvel.core.db.inMemoryDriver
+import io.github.zimbrel.qorvel.core.db.replaceCache
+import io.github.zimbrel.qorvel.core.model.ChannelRanking
+import io.github.zimbrel.qorvel.core.model.ListGrouping
+import io.github.zimbrel.qorvel.core.model.SourceAddress
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.core.overlay.ChannelCorrection
+import io.github.zimbrel.qorvel.core.overlay.Delivered
+import io.github.zimbrel.qorvel.core.overlay.GroupCorrection
+import io.github.zimbrel.qorvel.core.overlay.OverlayValue
+import io.github.zimbrel.qorvel.core.overlay.issued
+import io.github.zimbrel.qorvel.core.profile.DEFAULT_PROFILE_NAME
+import io.github.zimbrel.qorvel.core.profile.Pin
+import io.github.zimbrel.qorvel.core.profile.PinPass
+import io.github.zimbrel.qorvel.core.profile.ProfileChange
+import io.github.zimbrel.qorvel.core.sources.ReadChannel
+import io.github.zimbrel.qorvel.core.sources.SourceSecrets
+import io.github.zimbrel.qorvel.core.sources.StreamRef
+import kotlinx.coroutines.flow.first
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+/** Two devices changed apart, then put together: both hold the same in the end, whichever talks first. */
+class SyncConvergenceTest : SyncBench() {
+    private lateinit var viewer: String
+    private lateinit var other: String
+    private lateinit var source: String
+    private lateinit var guide: String
+    private val one get() = Channel(source, "one")
+    private val delivered get() = Delivered(one, "One")
+
+    /** What a household has, on the television. */
+    private suspend fun furnish() {
+        tv.profiles.ensureDefault()
+        viewer = tv.profiles.current().id
+        other = tv.profiles.create("Other")!!
+        source = tv.registry.add("Panel", SourceAddress("example.invalid"), SourceSecrets.Xtream("fictive-user", "fictive-pass"))
+        tv.sql("UPDATE source SET last_refreshed_at = 1")
+        guide = tv.guides.add("https://example.invalid/fictive-guide.xml")
+        tv.guides.link(source, guide, GuideOrigin.MANUAL)
+        tv.history.add(viewer, one, 1.minutes)
+        tv.movies.write(viewer, source, "m/1", 5_000, 60_000)
+        tv.editor.profile(viewer).addFavourite(delivered).issued()
+    }
+
+    private suspend fun secretsOf(device: JournalBench): List<String>? = (device.registry.open(source)!!.secrets as SourceSecrets.Xtream?)?.let { listOf(it.username, it.password) }
+
+    private fun shared(body: suspend () -> Unit) = test(::furnish) {
+        exchange()
+        assertSame()
+        assertTrue(phone.content().size >= 7)
+        clock.instant += 1.seconds
+        body()
+    }
+
+    /** Whatever the order they come back in. */
+    private suspend fun converge(vararg order: JournalBench) {
+        order.forEach { open(it) }
+        exchange()
+        assertSame()
+    }
+
+    @Test
+    fun aDeviceThatJoinsGetsEverything() = shared {
+        assertEquals(listOf("fictive-user", "fictive-pass"), secretsOf(phone))
+        assertEquals("https://example.invalid/fictive-guide.xml", phone.guides.get(guide)?.url)
+        assertEquals(listOf(one), phone.history.latest(viewer).first())
+        assertEquals(5_000L, phone.movies.read(viewer, source, "m/1")?.positionMs)
+        assertEquals(setOf(one), phone.editor.profile(viewer).favourites())
+        listOf(tv, phone).forEach { assertHidden(it, "fictive") }
+        assertNothingReadableIn(storage, "fictive")
+    }
+
+    @Test
+    fun differentFieldsChangedApartAreAllKept() = shared {
+        tv.registry.update(source, "Renamed", SourceAddress("example.invalid"), null)
+        phone.registry.setOffset(source, 60)
+        tv.profiles.rename(viewer, "Zoé")
+        phone.profiles.setColors(viewer, "#102030", "night")
+        tv.guides.update(guide, 30, 86_400_000)
+        tv.editor.profile(viewer).setRanking(ChannelRanking.entries.last()).issued()
+        phone.editor.profile(viewer).correctChannel(delivered, ChannelCorrection.Logo("https://example.invalid/fictive.png"))!!.issued()
+        converge(tv, phone)
+
+        val row = phone.registry.open(source)!!.source
+        assertEquals("Renamed" to 60L, row.name to row.offset_minutes)
+        assertEquals("Zoé" to "#102030", tv.profiles.all().first { it.id == viewer }.let { it.name to it.accent })
+        assertEquals(30, phone.guides.all().single().offsetMinutes)
+        listOf(tv, phone).forEach { assertHidden(it, "fictive") }
+    }
+
+    /** Of the same field, the last write stays, even if it is the first to be told. */
+    @Test
+    fun theLastWriteOfAFieldStaysWhicheverIsToldFirst() = shared {
+        var round = 0
+        for ((first, last) in listOf(tv to phone, phone to tv)) {
+            for (order in listOf(listOf(tv, phone), listOf(phone, tv))) {
+                round++
+                clock.instant += 1.minutes
+                change(first, "early$round", 10 + round)
+                clock.instant += 1.minutes
+                change(last, "late$round", 20 + round)
+                clock.instant += 1.minutes
+                converge(*order.toTypedArray())
+                assertEquals("late$round", tv.registry.open(source)!!.source.name)
+                assertEquals(listOf("late$round", "fictive-late$round"), secretsOf(tv))
+                assertEquals("late$round", tv.profiles.all().first { it.id == viewer }.name)
+                assertEquals("https://example.invalid/late$round.xml", tv.guides.all().single().url)
+                assertEquals(20 + round, tv.guides.all().single().offsetMinutes)
+                assertEquals(OverlayValue.Text("late$round"), tv.overlay.read("channel_meta/$source/one")["name"]?.value)
+                assertEquals(20L + round, tv.movies.read(viewer, source, "m/1")?.positionMs)
+            }
+        }
+    }
+
+    private suspend fun change(device: JournalBench, to: String, number: Int) {
+        device.registry.update(source, to, SourceAddress("$to.invalid"), null, SourceSecrets.Xtream(to, "fictive-$to"))
+        device.profiles.rename(viewer, to)
+        device.guides.update(guide, number, 86_400_000, newUrl = "https://example.invalid/$to.xml")
+        device.overlay.write("channel_meta/$source/one", mapOf("name" to OverlayValue.Text(to))).issued()
+        device.history.add(viewer, one, number.seconds)
+        device.movies.write(viewer, source, "m/1", number.toLong(), 60_000)
+    }
+
+    @Test
+    fun setsAreMergedAdditionByAddition() = shared {
+        val channels = List(3) { Delivered(Channel(source, "new$it"), "New $it") }
+        tv.editor.profile(viewer).addFavourites(channels.take(2)).issued()
+        phone.editor.profile(viewer).addFavourites(channels.drop(1)).issued()
+        phone.editor.profile(viewer).removeFavourite(one).issued()
+        tv.guides.unlink(source, guide)
+        val added = phone.guides.add("https://other.invalid/guide.xml")
+        phone.guides.link(source, added, GuideOrigin.MANUAL)
+        converge(phone, tv)
+        assertEquals(channels.map { it.item }.toSet(), tv.editor.profile(viewer).favourites())
+        assertEquals(listOf(added), tv.guides.guidesOf(source).map { it.guideId })
+        // Taken away here, added again there.
+        tv.editor.profile(viewer).removeFavourite(channels[0].item).issued()
+        phone.editor.profile(viewer).addFavourite(channels[0]).issued()
+        converge(tv, phone)
+    }
+
+    @Test
+    fun aDeletionStandsWhateverTheOtherDeviceChanged() = shared {
+        tv.registry.delete(source)
+        tv.guides.delete(guide)
+        assertEquals(ProfileChange.DONE, tv.profiles.delete(other))
+        clock.instant += 1.minutes
+        phone.registry.update(source, "Late", SourceAddress("late.invalid"), null, SourceSecrets.Xtream("late", "late"))
+        phone.profiles.rename(other, "Late")
+        phone.history.add(other, one, 1.minutes)
+        phone.editor.profile(other).addFavourite(delivered).issued()
+        converge(phone, tv)
+        for (device in listOf(tv, phone)) {
+            assertEquals(emptyList(), device.registry.all())
+            assertEquals(listOf(viewer), device.profiles.all().map { it.id })
+            assertEquals(emptyList(), device.texts("SELECT source_id FROM source_secret WHERE source_id = '$source'"))
+        }
+        val told = storage.entries.size
+        exchange()
+        assertEquals(told, storage.entries.size, "nobody is told again of what was heard")
+    }
+
+    @Test
+    fun whatWasWatchedIsForgottenEverywhereButWhatCameAfter() = shared {
+        val late = Channel(source, "late")
+        phone.history.add(viewer, Channel(source, "early"), 1.minutes)
+        clock.instant += 1.minutes
+        tv.history.clear(viewer)
+        clock.instant += 1.minutes
+        phone.history.add(viewer, late, 1.minutes)
+        converge(phone, tv)
+        listOf(tv, phone).forEach { assertEquals(listOf(late), it.history.latest(viewer).first()) }
+        clock.instant += 1.minutes
+        listOf(tv, phone).forEach { it.history.clear(viewer) }
+        converge(tv, phone)
+        listOf(tv, phone).forEach { assertEquals(emptyList(), it.history.latest(viewer).first()) }
+    }
+
+    @Test
+    fun aMovieEndedOnOneDeviceIsNotResumedOnTheOther() = shared {
+        phone.movies.clear(viewer, source, "m/1")
+        converge(phone, tv)
+        assertNull(tv.movies.read(viewer, source, "m/1"))
+    }
+
+    @Test
+    fun aPinGoesWithItsProfile() = shared {
+        val secret = tv.pins.secretOf(Pin.of("1234")!!)
+        assertEquals(ProfileChange.DONE, tv.profiles.setPin(viewer, secret))
+        val child = tv.profiles.createChild("Kid", secret)
+        converge(tv, phone)
+        assertTrue(phone.pins.isSet(viewer))
+        assertTrue(phone.profiles.all().first { it.id == child }.let { it.isChild && it.hasPin })
+    }
+
+    /** Each allowed, neither knowing of the other. */
+    @Test
+    fun twoDevicesThatDeleteTheAdultOfOneAnotherKeepTheSameNewOne() = shared {
+        val child = tv.profiles.createChild("Kid", tv.pins.secretOf(Pin.of("1234")!!))!!
+        converge(tv, phone)
+        assertEquals(ProfileChange.DONE, tv.profiles.delete(viewer))
+        assertEquals(ProfileChange.DONE, phone.profiles.delete(other))
+        converge(tv, phone)
+        val adult = tv.profiles.all().single { !it.isChild }
+        assertEquals(DEFAULT_PROFILE_NAME, adult.name)
+        assertFalse(adult.hasPin || adult.id in setOf(viewer, other))
+        for (device in listOf(tv, phone)) assertEquals(setOf(adult.id, child), device.profiles.all().map { it.id }.toSet())
+        // It is a profile like another.
+        assertEquals(ProfileChange.DONE, phone.profiles.rename(adult.id, "Zoé", PinPass(child)))
+        converge(phone, tv)
+        assertEquals("Zoé", tv.profiles.all().single { !it.isChild }.name)
+    }
+
+    /** They heard of both deletions at once, a third device having told them: still one. */
+    @Test
+    fun aDeviceThatHeardOfBothDeletionsAddsTheSameAdult() = shared {
+        phone.profiles.create("Third")
+        converge(phone, tv)
+        val third = tv.profiles.all().single { it.name == "Third" }.id
+        tv.profiles.delete(viewer)
+        tv.profiles.delete(other)
+        phone.profiles.delete(third)
+        converge(tv, phone)
+        assertEquals(1, tv.profiles.all().size)
+    }
+
+    @Test
+    fun theGuideThatBothAddedForOneSourceIsOne() = shared {
+        val address = "https://example.invalid/announced.xml?username=fictive-user"
+        phone.sql("UPDATE source SET last_refreshed_at = 1")
+        listOf(tv, phone).forEach { it.guides.link(source, it.guides.addAnnounced(source, address)!!, GuideOrigin.ANNOUNCED) }
+        converge(tv, phone)
+        for (device in listOf(tv, phone)) assertEquals(1, device.guides.all().count { it.url == address })
+        assertEquals(GuideOrigin.ANNOUNCED, phone.guides.guidesOf(source).single { it.guideId != guide }.origin)
+    }
+
+    /** The app was stopped once the rows were in, before the source was given its secrets. */
+    @Test
+    fun aSourceLeftHalfwayIsFinishedAtTheNextStart() = shared {
+        tv.registry.update(source, "Panel", SourceAddress("new.invalid"), null, SourceSecrets.Xtream("fictive-new", "fictive-new"))
+        open(tv)
+        phone.sql("CREATE TRIGGER fail_here BEFORE INSERT ON source_secret WHEN (SELECT host FROM source) = 'new.invalid' BEGIN SELECT RAISE(ABORT, 'fictive'); END")
+        open(phone, 1.seconds)
+        assertNull(secretsOf(phone), "the former account is not for the new address")
+        phone.sql("DROP TRIGGER fail_here")
+        open(phone)
+        assertEquals(listOf("fictive-new", "fictive-new"), secretsOf(phone))
+        exchange()
+        assertSame()
+    }
+
+    @Test
+    fun theListsOfTheProfilesAreMadeAgain() = shared {
+        val channels = listOf("one", "two").map { ReadChannel(it, "Name $it", stream = StreamRef.ProviderId(it)) }
+        ChannelStore(phone.database, phone.secrets, io).replaceCache(source, channels = channels)
+        suspend fun list() = phone.lists.read(viewer, ListGrouping.PROVIDER)!!
+        phone.lists.compute(viewer)
+        assertTrue(list().isCurrent)
+        open(phone)
+        assertTrue(list().isCurrent, "nothing new, nothing to make again")
+        tv.editor.profile(viewer).correctChannel(delivered, GroupCorrection.Name("Renamed"))!!.issued()
+        tv.editor.profile(viewer).hide(Delivered(Channel(source, "two"), "Two")).issued()
+        open(tv)
+        open(phone)
+        assertFalse(list().isCurrent)
+        phone.lists.compute(viewer)
+        assertEquals(listOf("Renamed"), list().channels.values.map { it.name })
+    }
+
+    /** A database read or written elsewhere would hold the screens, or what plays. */
+    @Test
+    fun theDatabaseIsOnlyUsedWhereItShouldBe() {
+        val recorded = RecordingDriver(inMemoryDriver())
+        try {
+            test(::furnish) {
+                open(tv)
+                val third = JournalBench.launch(recorded, clock, WatchedDispatcher(io), "11111111-2222-4333-8444-555555555555", "Third")
+                third.join(tv)
+                storage.version = 3
+                val elsewhere = mutableListOf<String>()
+                val check = { sql: String -> if (!WatchedDispatcher.isIn.get()) elsewhere += sql }
+                recorded.beforeRead = check
+                recorded.beforeExecute = check
+                recorded.beforeTransaction = { check("transaction") }
+                open(third)
+                recorded.beforeRead = null
+                recorded.beforeExecute = null
+                recorded.beforeTransaction = null
+                assertEquals(emptyList(), elsewhere)
+                assertEquals(1, third.registry.all().size)
+            }
+        } finally {
+            recorded.close()
+        }
+    }
+}
