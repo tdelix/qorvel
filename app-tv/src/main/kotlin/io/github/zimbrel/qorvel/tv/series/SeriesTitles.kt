@@ -1,0 +1,34 @@
+package io.github.zimbrel.qorvel.tv.series
+
+import io.github.zimbrel.qorvel.core.db.BegunMovie
+import io.github.zimbrel.qorvel.core.db.MoviePage
+import io.github.zimbrel.qorvel.core.db.MovieResume
+import io.github.zimbrel.qorvel.core.series.SeriesEpisodes
+import io.github.zimbrel.qorvel.core.sources.MovieEntry
+import io.github.zimbrel.qorvel.tv.movies.CatalogueState
+import io.github.zimbrel.qorvel.tv.movies.MovieCategory
+import io.github.zimbrel.qorvel.tv.movies.MoviePlayerSource
+import io.github.zimbrel.qorvel.tv.movies.MoviePosters
+import io.github.zimbrel.qorvel.tv.movies.TitlesSource
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * What the screen of the series asks of the app.
+ *
+ * @param begun with where the last episode of each stopped: at its start for one that was seen to its end.
+ * @param episodes those of a series, asked of its provider if they are due as this is collected.
+ * @param resumes where the profile in use stopped them, by their keys, then each time that changes.
+ * @param last the key of the one it watched last, null when it watched none.
+ * @param player what plays an episode of a series, given as a movie.
+ */
+class SeriesTitles(
+    override val catalogue: Flow<CatalogueState>,
+    override val categories: suspend () -> List<MovieCategory>,
+    override val inCategory: (key: String?, onlyFirst: Boolean) -> Flow<MoviePage>,
+    override val begun: Flow<List<BegunMovie>>,
+    override val posters: MoviePosters,
+    val episodes: (series: MovieEntry) -> Flow<SeriesEpisodes.Known>,
+    val resumes: (series: MovieEntry) -> Flow<Map<String, MovieResume>>,
+    val last: suspend (series: MovieEntry) -> String?,
+    val player: (series: MovieEntry) -> MoviePlayerSource,
+) : TitlesSource
