@@ -1,0 +1,252 @@
+{
+  "version": 1,
+  "hmacSha256": [
+    {
+      "name": "RFC 4231 test case 1",
+      "key": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+      "data": "4869205468657265",
+      "mac": "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+    },
+    {
+      "name": "RFC 4231 test case 2",
+      "key": "4a656665",
+      "data": "7768617420646f2079612077616e7420666f72206e6f7468696e673f",
+      "mac": "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+    },
+    {
+      "name": "RFC 4231 test case 3",
+      "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "data": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "mac": "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe"
+    },
+    {
+      "name": "RFC 4231 test case 4",
+      "key": "0102030405060708090a0b0c0d0e0f10111213141516171819",
+      "data": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "mac": "82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b"
+    },
+    {
+      "name": "RFC 4231 test case 5",
+      "key": "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
+      "data": "546573742057697468205472756e636174696f6e",
+      "mac": "a3b6167473100ee06e0c796c2955552b"
+    },
+    {
+      "name": "RFC 4231 test case 6",
+      "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "data": "54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a65204b6579202d2048617368204b6579204669727374",
+      "mac": "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
+    },
+    {
+      "name": "RFC 4231 test case 7",
+      "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "data": "5468697320697320612074657374207573696e672061206c6172676572207468616e20626c6f636b2d73697a65206b657920616e642061206c6172676572207468616e20626c6f636b2d73697a6520646174612e20546865206b6579206e6565647320746f20626520686173686564206265666f7265206265696e6720757365642062792074686520484d414320616c676f726974686d2e",
+      "mac": "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2"
+    }
+  ],
+  "hkdfSha256": [
+    {
+      "name": "RFC 5869 test case 1",
+      "ikm": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+      "salt": "000102030405060708090a0b0c",
+      "info": "f0f1f2f3f4f5f6f7f8f9",
+      "length": 42,
+      "prk": "077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5",
+      "okm": "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
+    },
+    {
+      "name": "RFC 5869 test case 2",
+      "ikm": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+      "salt": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+      "info": "b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "length": 82,
+      "prk": "06a6b88c5853361a06104c9ceb35b45cef760014904671014a193f40c15fc244",
+      "okm": "b11e398dc80327a1c8e7f78c596a49344f012eda2d4efad8a050cc4c19afa97c59045a99cac7827271cb41c65e590e09da3275600c2f09b8367793a9aca3db71cc30c58179ec3e87c14c01d5c1f3434f1d87"
+    },
+    {
+      "name": "RFC 5869 test case 3",
+      "ikm": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+      "salt": "",
+      "info": "",
+      "length": 42,
+      "prk": "19ef24a32c717b167f33a91d6f648bdf96596776afdb6377ac434c1c293ccb04",
+      "okm": "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"
+    }
+  ],
+  "bip39": [
+    {
+      "name": "Reference vector 1",
+      "entropy": "00000000000000000000000000000000",
+      "words": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+    },
+    {
+      "name": "Reference vector 2",
+      "entropy": "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f",
+      "words": "legal winner thank year wave sausage worth useful legal winner thank yellow"
+    },
+    {
+      "name": "Reference vector 3",
+      "entropy": "80808080808080808080808080808080",
+      "words": "letter advice cage absurd amount doctor acoustic avoid letter advice cage above"
+    },
+    {
+      "name": "Reference vector 4",
+      "entropy": "ffffffffffffffffffffffffffffffff",
+      "words": "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong"
+    },
+    {
+      "name": "Reference vector 5",
+      "entropy": "000000000000000000000000000000000000000000000000",
+      "words": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon agent"
+    },
+    {
+      "name": "Reference vector 6",
+      "entropy": "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f",
+      "words": "legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal will"
+    },
+    {
+      "name": "Reference vector 7",
+      "entropy": "808080808080808080808080808080808080808080808080",
+      "words": "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter always"
+    },
+    {
+      "name": "Reference vector 8",
+      "entropy": "ffffffffffffffffffffffffffffffffffffffffffffffff",
+      "words": "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo when"
+    },
+    {
+      "name": "Reference vector 9",
+      "entropy": "0000000000000000000000000000000000000000000000000000000000000000",
+      "words": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art"
+    },
+    {
+      "name": "Reference vector 10",
+      "entropy": "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f",
+      "words": "legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth title"
+    },
+    {
+      "name": "Reference vector 11",
+      "entropy": "8080808080808080808080808080808080808080808080808080808080808080",
+      "words": "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless"
+    },
+    {
+      "name": "Reference vector 12",
+      "entropy": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "words": "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo vote"
+    },
+    {
+      "name": "Reference vector 13",
+      "entropy": "9e885d952ad362caeb4efe34a8e91bd2",
+      "words": "ozone drill grab fiber curtain grace pudding thank cruise elder eight picnic"
+    },
+    {
+      "name": "Reference vector 14",
+      "entropy": "6610b25967cdcca9d59875f5cb50b0ea75433311869e930b",
+      "words": "gravity machine north sort system female filter attitude volume fold club stay feature office ecology stable narrow fog"
+    },
+    {
+      "name": "Reference vector 15",
+      "entropy": "68a79eaca2324873eacc50cb9c6eca8cc68ea5d936f98787c60c7ebc74e6ce7c",
+      "words": "hamster diagram private dutch cause delay private meat slide toddler razor book happy fancy gospel tennis maple dilemma loan word shrug inflict delay length"
+    },
+    {
+      "name": "Reference vector 16",
+      "entropy": "c0ba5a8e914111210f2bd131f3d5e08d",
+      "words": "scheme spot photo card baby mountain device kick cradle pact join borrow"
+    },
+    {
+      "name": "Reference vector 17",
+      "entropy": "6d9be1ee6ebd27a258115aad99b7317b9c8d28b6d76431c3",
+      "words": "horn tenant knee talent sponsor spell gate clip pulse soap slush warm silver nephew swap uncle crack brave"
+    },
+    {
+      "name": "Reference vector 18",
+      "entropy": "9f6a2878b2520799a44ef18bc7df394e7061a224d2c33cd015b157d746869863",
+      "words": "panda eyebrow bullet gorilla call smoke muffin taste mesh discover soft ostrich alcohol speed nation flash devote level hobby quick inner drive ghost inside"
+    },
+    {
+      "name": "Reference vector 19",
+      "entropy": "23db8160a31d3e0dca3688ed941adbf3",
+      "words": "cat swing flag economy stadium alone churn speed unique patch report train"
+    },
+    {
+      "name": "Reference vector 20",
+      "entropy": "8197a4a47f0425faeaa69deebc05ca29c0a5b5cc76ceacc0",
+      "words": "light rule cinnamon wrap drastic word pride squirrel upgrade then income fatal apart sustain crack supply proud access"
+    },
+    {
+      "name": "Reference vector 21",
+      "entropy": "066dca1a2bb7e8a1db2832148ce9933eea0f3ac9548d793112d9a95c9407efad",
+      "words": "all hour make first leader extend hole alien behind guard gospel lava path output census museum junior mass reopen famous sing advance salt reform"
+    },
+    {
+      "name": "Reference vector 22",
+      "entropy": "f30f8c1da665478f49b001d94c5fc452",
+      "words": "vessel ladder alter error federal sibling chat ability sun glass valve picture"
+    },
+    {
+      "name": "Reference vector 23",
+      "entropy": "c10ec20dc3cd9f652c7fac2f1230f7a3c828389a14392f05",
+      "words": "scissors invite lock maple supreme raw rapid void congress muscle digital elegant little brisk hair mango congress clump"
+    },
+    {
+      "name": "Reference vector 24",
+      "entropy": "f585c11aec520db57dd353c69554b21a89b20fb0650966fa0a9d6f74fd989d8f",
+      "words": "void come effort suffer camp survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve unfold"
+    }
+  ],
+  "bip39Tolerated": [
+    {
+      "name": "Capitals",
+      "typed": "VOID COME EFFORT SUFFER CAMP SURVEY WARRIOR HEAVY SHOOT PRIMARY CLUTCH CRUSH OPEN AMAZING SCREEN PATROL GROUP SPACE POINT TEN EXIST SLUSH INVOLVE UNFOLD",
+      "entropy": "f585c11aec520db57dd353c69554b21a89b20fb0650966fa0a9d6f74fd989d8f"
+    },
+    {
+      "name": "White space around and between",
+      "typed": " \tvoid  come  effort  suffer  camp  survey  warrior  heavy  shoot  primary  clutch  crush\r\nopen\u00a0amazing\u00a0screen\u00a0patrol\u00a0group\u00a0space\u0085point\u2003ten\u2003exist\u2003slush\u2003involve\u2003unfold\n",
+      "entropy": "f585c11aec520db57dd353c69554b21a89b20fb0650966fa0a9d6f74fd989d8f"
+    }
+  ],
+  "bip39Refused": [
+    {
+      "name": "Nothing typed",
+      "typed": "  ",
+      "error": "wordCount",
+      "count": 0
+    },
+    {
+      "name": "23 words",
+      "typed": "void come effort suffer camp survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve",
+      "error": "wordCount",
+      "count": 23
+    },
+    {
+      "name": "25 words",
+      "typed": "void come effort suffer camp survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve unfold void",
+      "error": "wordCount",
+      "count": 25
+    },
+    {
+      "name": "A word outside the list",
+      "typed": "void come effort suffer qorvel survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve unfold",
+      "error": "unknownWord",
+      "position": 5
+    },
+    {
+      "name": "A word shortened to its first four letters",
+      "typed": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon aban art",
+      "error": "unknownWord",
+      "position": 23
+    },
+    {
+      "name": "Last word of another code",
+      "typed": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon",
+      "error": "checksum"
+    },
+    {
+      "name": "Two words swapped",
+      "typed": "come void effort suffer camp survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve unfold",
+      "error": "checksum"
+    }
+  ]
+}
