@@ -1,0 +1,16 @@
+:player:jvmTest
+--tests
+*NeighbourTest
+:ui-app:compileAndroidMain
+:ui-app:jvmTest
+--tests
+*TouchReducerTest
+--tests
+*LiveSessionTest
+--tests
+*MainFrameTest
+--tests
+*UiAppHardcodedTextTest
+--tests
+*ResourcesParityTest
+:app-tv:compileGithubDebugKotlin
