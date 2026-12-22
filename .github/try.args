@@ -1,0 +1,13 @@
+:core:jvmTest
+--tests
+*Series*
+--tests
+*EpisodeTitles*
+--tests
+*JsonMembers*
+--tests
+*JsonArrayStream*
+--tests
+*Xtream*
+--tests
+*HostPacer*
