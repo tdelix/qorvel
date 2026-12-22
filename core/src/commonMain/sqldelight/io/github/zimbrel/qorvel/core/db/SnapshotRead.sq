@@ -1,0 +1,29 @@
+import kotlin.Boolean;
+
+-- The last snapshot of each storage that this device took or made, and what it read of the journal since: when it is time for another one.
+CREATE TABLE snapshot_read (
+    storage_id TEXT NOT NULL PRIMARY KEY,
+    -- Of its header; null when there was none yet.
+    header_sha256 BLOB,
+    epoch INTEGER NOT NULL,
+    entry_count INTEGER NOT NULL,
+    byte_count INTEGER NOT NULL,
+    -- 0 when the journal may have begun before what this device read of it.
+    is_whole INTEGER AS Boolean NOT NULL
+);
+
+selectOne:
+SELECT * FROM snapshot_read WHERE storage_id = ?;
+
+replace:
+INSERT OR REPLACE INTO snapshot_read (storage_id, header_sha256, epoch, entry_count, byte_count, is_whole) VALUES (?, ?, ?, 0, 0, 1);
+
+-- Before any snapshot.
+insertNone:
+INSERT OR IGNORE INTO snapshot_read (storage_id, header_sha256, epoch, entry_count, byte_count, is_whole) VALUES (?, NULL, 1, 0, 0, 1);
+
+count:
+UPDATE snapshot_read SET entry_count = entry_count + :entries, byte_count = byte_count + :bytes WHERE storage_id = :storage_id;
+
+markPartial:
+UPDATE snapshot_read SET is_whole = 0 WHERE storage_id = ?;

@@ -1,0 +1,10 @@
+:app-tv:compileGithubDebugAndroidTestKotlin
+:core:jvmTest
+--tests
+*core.crypto*
+--tests
+*DriverFactoryTest*
+:app-tv:testGithubDebugUnitTest
+--tests
+*VaultPackageTest*
+:core:verifyCommonMainQorvelDatabaseMigration
