@@ -1,0 +1,64 @@
+-- qorvel:profile-scoped
+-- What each profile watched, a row per channel. Of this device: it is neither a setting nor a change of the list.
+CREATE TABLE history (
+    profile_id TEXT NOT NULL REFERENCES profile(id),
+    source_id TEXT NOT NULL REFERENCES source(id),
+    channel_key TEXT NOT NULL,
+    -- When it was last watched, always after what the profile watched before, whatever the clock says.
+    watched_at INTEGER NOT NULL,
+    -- For how long in all.
+    watched_ms INTEGER NOT NULL,
+    PRIMARY KEY (profile_id, source_id, channel_key)
+) WITHOUT ROWID;
+
+CREATE INDEX history_by_date ON history(profile_id, watched_at);
+
+insertMissing:
+INSERT OR IGNORE INTO history (profile_id, source_id, channel_key, watched_at, watched_ms)
+VALUES (?, ?, ?, 0, 0);
+
+addWatched:
+UPDATE history SET watched_at = :watchedAt, watched_ms = watched_ms + :addedMs
+WHERE profile_id = :profileId AND source_id = :sourceId AND channel_key = :channelKey;
+
+-- The latest first.
+selectLatest:
+SELECT * FROM history WHERE profile_id = ? ORDER BY watched_at DESC LIMIT ?;
+
+-- Adds what every profile watched of a channel to what it watched of another one.
+addWatchedOf:
+UPDATE history SET
+    watched_at = max(watched_at, (SELECT former.watched_at FROM history AS former WHERE former.profile_id = history.profile_id AND former.source_id = history.source_id AND former.channel_key = :old_key)),
+    watched_ms = watched_ms + (SELECT former.watched_ms FROM history AS former WHERE former.profile_id = history.profile_id AND former.source_id = history.source_id AND former.channel_key = :old_key)
+WHERE source_id = :source_id AND channel_key = :new_key
+    AND profile_id IN (SELECT former.profile_id FROM history AS former WHERE former.source_id = :source_id AND former.channel_key = :old_key);
+
+-- What every profile watched of a channel is that of another one from then on, but where it watched that one too.
+moveToChannel:
+UPDATE OR IGNORE history SET channel_key = :new_key
+WHERE source_id = :source_id AND channel_key = :old_key AND profile_id IN (SELECT id FROM profile);
+
+-- Of every profile.
+deleteByChannel:
+DELETE FROM history WHERE source_id = ? AND channel_key = ? AND profile_id IN (SELECT id FROM profile);
+
+-- Of every profile.
+deleteBySource:
+DELETE FROM history WHERE source_id = ? AND profile_id IN (SELECT id FROM profile);
+
+deleteByProfile:
+DELETE FROM history WHERE profile_id = ?;
+
+selectRow:
+SELECT * FROM history WHERE profile_id = ? AND source_id = ? AND channel_key = ?;
+
+-- Who watched the channel.
+selectProfilesOf:
+SELECT profile_id FROM history WHERE source_id = ? AND channel_key = ? AND profile_id IN (SELECT id FROM profile);
+
+-- As another device tells it. INSERT OR REPLACE: no UPSERT on Android 7 (SQLite 3.9).
+write:
+INSERT OR REPLACE INTO history (profile_id, source_id, channel_key, watched_at, watched_ms) VALUES (?, ?, ?, ?, ?);
+
+deleteOne:
+DELETE FROM history WHERE profile_id = ? AND source_id = ? AND channel_key = ?;
