@@ -1,0 +1,16 @@
+-- An author gives a number to one entry alone: the hash of what it signed there tells the same entry, sent again, from another one.
+CREATE TABLE entry_seen (
+    author BLOB NOT NULL CHECK (length(author) = 16),
+    counter INTEGER NOT NULL CHECK (counter > 0),
+    body_sha256 BLOB NOT NULL CHECK (length(body_sha256) = 32),
+    PRIMARY KEY (author, counter)
+) WITHOUT ROWID;
+
+insert:
+INSERT INTO entry_seen (author, counter, body_sha256) VALUES (?, ?, ?);
+
+selectHash:
+SELECT body_sha256 FROM entry_seen WHERE author = ? AND counter = ?;
+
+selectCounters:
+SELECT counter FROM entry_seen WHERE author = ? ORDER BY counter;
