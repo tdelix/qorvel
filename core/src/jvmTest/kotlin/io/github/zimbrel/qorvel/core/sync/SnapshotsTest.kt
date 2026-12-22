@@ -1,0 +1,359 @@
+package io.github.zimbrel.qorvel.core.sync
+
+import io.github.zimbrel.qorvel.core.crypto.Identifier
+import io.github.zimbrel.qorvel.core.crypto.KeyringSigner
+import io.github.zimbrel.qorvel.core.crypto.SeenCounters
+import io.github.zimbrel.qorvel.core.crypto.next
+import io.github.zimbrel.qorvel.core.crypto.signedEpoch
+import io.github.zimbrel.qorvel.core.db.GuideOrigin
+import io.github.zimbrel.qorvel.core.model.SourceAddress
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.core.overlay.Delivered
+import io.github.zimbrel.qorvel.core.overlay.OverlayValue
+import io.github.zimbrel.qorvel.core.overlay.issued
+import io.github.zimbrel.qorvel.core.sources.SourceSecrets
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+/** What stands for a journal that is not whole any more. Fictive values only. */
+class SnapshotsTest : SyncBench() {
+    private lateinit var viewer: String
+    private lateinit var source: String
+    private val asked = mutableListOf<String>()
+
+    private fun item(number: Int) = Delivered(Channel(source, "c$number"), "Channel $number")
+
+    private suspend fun JournalBench.favourites() = editor.profile(viewer).favourites().map { it.key }.toSet()
+
+    private suspend fun JournalBench.name(name: String) = overlay.write("channel_meta/$source/one", mapOf("name" to OverlayValue.Text(name))).issued()
+
+    private suspend fun JournalBench.name() = (overlay.read("channel_meta/$source/one")["name"]?.value as? OverlayValue.Text)?.value
+
+    private suspend fun furnish() {
+        tv.profiles.ensureDefault()
+        viewer = tv.profiles.current().id
+        source = tv.registry.add("Panel", SourceAddress("example.invalid"), SourceSecrets.Xtream("fictive-user", "fictive-pass"))
+        tv.sql("UPDATE source SET last_refreshed_at = 1")
+        val guide = tv.guides.add("https://example.invalid/fictive-guide.xml")
+        tv.guides.link(source, guide, GuideOrigin.MANUAL)
+        tv.history.add(viewer, Channel(source, "one"), 1.minutes)
+        tv.editor.profile(viewer).addFavourites(listOf(item(1), item(2))).issued()
+        storage.before = { asked += it }
+    }
+
+    private fun shared(body: suspend () -> Unit) = test(::furnish) { body() }
+
+    /** [device] publishes one, as after a long time; the storage then deletes what it stands for. */
+    private suspend fun publish(device: JournalBench = tv, isPurged: Boolean = true) {
+        device.sql("UPDATE snapshot_read SET entry_count = 2001")
+        val before = storage.snapshots.size
+        open(device)
+        assertEquals(before + 1, storage.snapshots.size)
+        if (isPurged) storage.purged = storage.snapshots.last().position.toInt()
+    }
+
+    @Test
+    fun aSnapshotIsMadeOnceMuchWasWritten() = shared {
+        exchange()
+        assertEquals(0, storage.snapshots.size)
+        tv.sql("UPDATE snapshot_read SET entry_count = 1999")
+        tv.name("One")
+        open(tv)
+        open(tv)
+        assertEquals(0, storage.snapshots.size)
+        publish(isPurged = false)
+        open(tv)
+        phone.sql("UPDATE snapshot_read SET byte_count = 5000000")
+        asked.clear()
+        open(phone)
+        assertEquals(1, storage.snapshots.size, "that of the television counts for the phone too")
+        assertFalse(FakeStorage.ATTACHMENT in asked, "it tells nothing new")
+        assertEquals(listOf("0 0 1"), phone.texts("SELECT entry_count || ' ' || byte_count || ' ' || is_whole FROM snapshot_read"))
+        assertTrue(storage.attachments.values.none { "fictive" in it.decodeToString() })
+    }
+
+    @Test
+    fun aDeviceThatJoinsStartsFromTheSnapshotAndGoesOn() = shared {
+        open(tv)
+        publish()
+        tv.editor.profile(viewer).removeFavourite(item(1).item).issued()
+        tv.name("Later")
+        open(tv)
+        open(phone)
+        assertEquals(setOf("c2"), phone.favourites())
+        assertEquals("Later", phone.name())
+        assertEquals(1, asked.count { it == FakeStorage.ATTACHMENT })
+        exchange()
+        assertSame()
+        assertHidden(phone, "fictive")
+        assertEquals(1, asked.count { it == FakeStorage.ATTACHMENT }, "it is taken once")
+        // The phone publishes the next one: its counters are those of the snapshot and its own.
+        phone.name("Last")
+        open(phone)
+        publish(phone)
+        exchange()
+        assertSame()
+    }
+
+    /** What this device had not read yet is gone from the journal. */
+    @Test
+    fun whatWasDeletedMeanwhileComesWithTheSnapshot() = shared {
+        exchange()
+        clock.instant += 40.days
+        tv.name("One")
+        tv.editor.profile(viewer).removeFavourite(item(1).item).issued()
+        open(tv)
+        open(tv)
+        publish()
+        tv.editor.profile(viewer).addFavourite(item(3)).issued()
+        phone.editor.profile(viewer).addFavourite(item(4)).issued()
+        open(tv)
+        val engine = open(phone)
+        assertEquals("One", phone.name())
+        assertEquals(setOf("c2", "c3", "c4"), phone.favourites())
+        assertEquals(emptySet(), engine.warnings.value)
+        exchange()
+        assertSame()
+    }
+
+    /** Nobody remembers the removal any more. */
+    @Test
+    fun aDeviceAwayForLongDropsWhatWasRemovedAndTellsWhatItChanged() = shared {
+        exchange()
+        phone.editor.profile(viewer).addFavourite(item(5)).issued()
+        phone.name("Phone")
+        clock.instant += 1.days
+        tv.editor.profile(viewer).removeFavourite(item(1).item).issued()
+        tv.guides.guidesOf(source).forEach { tv.guides.unlink(source, it.guideId) }
+        open(tv)
+        open(tv)
+        publish()
+        assertEquals(2, tv.tombstones())
+        clock.instant += 181.days
+        publish()
+        assertEquals(0, tv.tombstones())
+        val engine = open(phone)
+        assertEquals(setOf(JournalWarning.AWAY_TOO_LONG), engine.warnings.value)
+        assertEquals(setOf("c2", "c5"), phone.favourites())
+        assertEquals(emptyList(), phone.guides.guidesOf(source))
+        open(tv)
+        assertEquals(setOf("c2", "c5"), tv.favourites())
+        assertEquals("Phone", tv.name())
+        assertEquals(emptySet(), phone.waiting())
+        assertEquals(emptySet(), open(phone).warnings.value)
+    }
+
+    /** Unlike a removal, the deletion of a source is never forgotten. */
+    @Test
+    fun aDeletedSourceIsGoneForWhoeverComesBack() = shared {
+        exchange()
+        tv.registry.delete(source)
+        open(tv)
+        open(tv)
+        clock.instant += 400.days
+        publish()
+        open(phone)
+        assertEquals(emptyList(), phone.registry.all())
+        phone.sql("DELETE FROM sync_cursor")
+        open(phone)
+        assertEquals(emptyList(), phone.registry.all())
+        assertSame()
+    }
+
+    private fun JournalBench.tombstones() = texts("SELECT element FROM overlay_set WHERE removed_at IS NOT NULL").size
+
+    /** Sealed, but the storage never got it: the snapshot leaves it out, and nobody removed it. */
+    @Test
+    fun anAdditionThatNeverLeftIsNotTakenForARemoval() = shared {
+        exchange()
+        phone.editor.profile(viewer).addFavourite(item(5)).issued()
+        storage.before = { if (it == FakeStorage.APPEND) error("cut") }
+        open(phone)
+        assertEquals(1, phone.journal.sealed(10).size)
+        storage.before = {}
+        clock.instant += 200.days
+        tv.name("One")
+        open(tv)
+        open(tv)
+        publish()
+        open(phone)
+        assertEquals(setOf("c1", "c2", "c5"), phone.favourites())
+        exchange()
+        assertSame()
+    }
+
+    @Test
+    fun whoeverChangesTheKeyOfTheVaultPublishesAtOnce() = shared {
+        exchange()
+        val sealed = tv.household.open()!!.use { vault ->
+            val author = Identifier.parse(PHONE.replace("-", ""))!!
+            val devices = vault.keyring.body.devices.map { if (it.identifier == author) it.revoked(SeenCounters(0)) else it }
+            vault.keyring.next(KeyringSigner(vault.author, vault.pairs.signing.privateKey), devices)
+        }
+        tv.accept(sealed, epoch = 2)
+        storage.learnFrom(tv)
+        open(tv)
+        assertEquals(1, storage.snapshots.size)
+        assertEquals(listOf("2"), tv.texts("SELECT epoch || '' FROM snapshot_read"))
+        open(tv)
+        assertEquals(1, storage.snapshots.size)
+        assertEquals(SyncState.KEYRING_BEHIND, stateOf(phone))
+    }
+
+    private suspend fun stateOf(device: JournalBench): SyncState = coroutineScope {
+        val engine = device.engine(storage)
+        val app = launch { engine.run() }
+        delay(1.seconds)
+        engine.state.value.also { app.cancelAndJoin() }
+    }
+
+    /** A device that only read what is left does not publish its half as if it were all; one that has everything does. */
+    @Test
+    fun aSnapshotThatCannotBeReadIsReplacedByWhoeverHasEverything() = shared {
+        exchange()
+        tv.name("One")
+        open(tv)
+        publish()
+        val good = storage.snapshots.last()
+        val attachments = storage.attachments.toMap()
+        listOf<() -> Unit>(
+            { storage.attachments.clear() },
+            { storage.attachments.replaceAll { _, bytes -> bytes.copyOf().also { it[100] = (it[100] + 1).toByte() } } },
+            { storage.snapshots[0] = StoredSnapshot(good.header.copyOf().also { it[100] = (it[100] + 1).toByte() }, good.position) },
+        ).forEach { damage ->
+            storage.snapshots.clear()
+            storage.snapshots += good
+            storage.attachments.clear()
+            storage.attachments += attachments
+            damage()
+            val third = JournalBench.launch(driver(), clock, io, "11111111-2222-4333-8444-555555555555", "Third")
+            val engine = open(join(third))
+            assertEquals(setOf(JournalWarning.REFUSED_SNAPSHOT), engine.warnings.value)
+            assertEquals(1, storage.snapshots.size)
+            assertEquals(listOf("0"), third.texts("SELECT is_whole || '' FROM snapshot_read"))
+            assertEquals(null, third.name())
+        }
+        val engine = open(tv)
+        assertEquals(emptySet(), engine.warnings.value)
+        assertEquals(2, storage.snapshots.size)
+        assertFalse(storage.snapshots[0].header.contentEquals(storage.snapshots[1].header))
+        open(phone)
+        assertEquals("One", phone.name())
+        assertSame()
+    }
+
+    /** As one that already has the keyring in force, which this one is added to. */
+    private suspend fun join(device: JournalBench): JournalBench = device.also {
+        tv.sql("DELETE FROM keyring WHERE version = 3")
+        tv.admit(it)
+        storage.learnFrom(tv)
+    }
+
+    @Test
+    fun aPublicationThatFailsBreaksNothingAndWaitsForTheNextTime() = shared {
+        exchange()
+        tv.sql("UPDATE snapshot_read SET entry_count = 2001")
+        var tries = 0
+        storage.before = { if (it == FakeStorage.PUBLISH) error("cut ${++tries}") }
+        val engine = tv.engine(storage)
+        coroutineScope {
+            val app = launch { engine.run() }
+            delay(2.seconds)
+            assertEquals(SyncState.UP_TO_DATE, engine.state.value)
+            tv.name("One")
+            delay(2.seconds)
+            assertEquals(SyncState.UP_TO_DATE, engine.state.value)
+            app.cancelAndJoin()
+        }
+        assertEquals(1, tries)
+        storage.before = {}
+        open(tv)
+        assertEquals(1, storage.snapshots.size)
+        open(phone)
+        assertEquals("One", phone.name())
+    }
+
+    @Test
+    fun aSnapshotWhosePositionIsUnknownIsNotAskedWithoutEnd() = shared {
+        exchange()
+        publish(isPurged = false)
+        storage.snapshots[0] = StoredSnapshot(storage.snapshots[0].header, "999")
+        phone.sql("DELETE FROM sync_cursor")
+        asked.clear()
+        assertEquals(SyncState.WAITING, stateOf(phone))
+        assertTrue(asked.count { it != FakeStorage.KEYRING } <= 4, "$asked")
+    }
+
+    /** The other one published while this one was making its own. */
+    @Test
+    fun twoDevicesDoNotPublishTheSame() = shared {
+        exchange()
+        tv.sql("UPDATE snapshot_read SET entry_count = 2001")
+        phone.sql("UPDATE snapshot_read SET entry_count = 2001")
+        var reads = 0
+        storage.before = { if (it == FakeStorage.READ && ++reads == 2) open(phone) }
+        open(tv)
+        assertEquals(1, storage.snapshots.size)
+        assertNotEquals(0, reads)
+    }
+
+    @Test
+    fun countersAreAddedAndCompared() {
+        val all = SeenCounters(9, listOf(3L..4L, 7L..7L))
+        assertEquals(all, all + all)
+        assertEquals(all, SeenCounters(0) + all)
+        assertEquals(SeenCounters(9), all + SeenCounters(7, listOf(1L..2L)))
+        assertEquals(SeenCounters(12, listOf(3L..4L, 7L..7L, 10L..10L)), all + SeenCounters(12, listOf(1L..10L)))
+        val (one, other) = List(2) { Identifier(ByteArray(16) { _ -> (it + 1).toByte() }) }
+        assertTrue(mapOf(one to SeenCounters(9)) covers mapOf(one to all, other to SeenCounters(0)))
+        assertFalse(mapOf(one to all) covers mapOf(one to SeenCounters(3)))
+        assertFalse(mapOf(one to all) covers mapOf(other to SeenCounters(1)))
+        assertEquals(listOf(true, false, false), listOf(9L in all, 3L in all, 10L in all))
+    }
+
+    /** The user gave up the words because somebody saw them: that one is not to open what is published from then on. */
+    @Test
+    fun aKeyThatChangesDuringAnExchangeOpensNoSnapshotMadeAfterIt() = shared {
+        exchange()
+        // The reading, the sending of what waits, then the look at the latest snapshot.
+        repeat(3) { step ->
+            storage.snapshots.clear()
+            tv.sql("UPDATE snapshot_read SET entry_count = 2001, header_sha256 = NULL")
+            tv.name("Step $step")
+            var requests = 0
+            storage.before = {
+                if (it != FakeStorage.KEYRING && requests++ == step) {
+                    words = tv.changeCode(words)
+                    storage.learnFrom(tv)
+                }
+            }
+            open(tv)
+            storage.before = {}
+            assertTrue(storage.snapshots.isNotEmpty(), "$step")
+            assertEquals(List(storage.snapshots.size) { step + 2L }, storage.snapshots.map { signedEpoch(it.header) }, "$step")
+        }
+    }
+
+    /** The same, the storage not being told of it yet. */
+    @Test
+    fun noSnapshotLeavesOnceTheKeyChangedHere() = shared {
+        exchange()
+        tv.sql("UPDATE snapshot_read SET entry_count = 2001")
+        var reads = 0
+        // The state is read and sealed: what remains is to look at the latest snapshot.
+        storage.before = { if (it == FakeStorage.READ && ++reads == 2) words = tv.changeCode(words) }
+        open(tv)
+        assertEquals(2, reads)
+        assertEquals(emptyList(), storage.snapshots)
+    }
+}
