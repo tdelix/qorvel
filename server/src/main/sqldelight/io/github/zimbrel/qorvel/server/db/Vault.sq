@@ -1,0 +1,25 @@
+-- A vault is its identifier and the SHA-256 of its recovery token, the pointer from the 24 words. Nothing readable is kept.
+CREATE TABLE vault (
+    id TEXT NOT NULL PRIMARY KEY,
+    recovery_hash BLOB NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL
+);
+
+insertVault:
+INSERT INTO vault (id, recovery_hash, created_at) VALUES (?, ?, ?);
+
+vaultByRecoveryHash:
+SELECT id FROM vault WHERE recovery_hash = ?;
+
+vaultExists:
+SELECT COUNT(*) FROM vault WHERE id = ?;
+
+recoveryHashOf:
+SELECT recovery_hash FROM vault WHERE id = ?;
+
+-- The new code's hash takes the place of the old one: the old token is unknown from then on.
+replaceRecoveryHash:
+UPDATE vault SET recovery_hash = ? WHERE id = ?;
+
+deleteVault:
+DELETE FROM vault WHERE id = ?;
