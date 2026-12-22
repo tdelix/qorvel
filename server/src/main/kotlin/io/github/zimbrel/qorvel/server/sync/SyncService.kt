@@ -1,0 +1,38 @@
+package io.github.zimbrel.qorvel.server.sync
+
+import java.security.SecureRandom
+
+/** What the sync routes need: the store, the creation code, the limits. */
+class SyncService(
+    val store: SyncStore,
+    val creationCodeHash: ByteArray,
+    /** Wrong creation codes and unknown tokens, by address. */
+    val limiter: FailureLimiter,
+    val random: SecureRandom = SecureRandom(),
+    /** Requests of one device token. */
+    val deviceRate: RequestLimiter = RequestLimiter(DEFAULT_DEVICE_PER_MINUTE, 60_000),
+    /** Requests of one recovery token: it is used rarely. */
+    val recoveryRate: RequestLimiter = RequestLimiter(DEFAULT_RECOVERY_PER_MINUTE, 60_000),
+    /** What a vault may keep, in bytes. */
+    val quotaBytes: Long = DEFAULT_QUOTA_BYTES,
+    /** Between two heartbeats of a change stream. */
+    val heartbeatMillis: Long = HEARTBEAT_MILLIS,
+    val mailboxes: Mailboxes = Mailboxes(),
+    /** Unknown mailboxes and wrong enrolment tokens, by address. */
+    val pairingFailures: FailureLimiter = FailureLimiter(20, 60_000),
+    /** Requests on one mailbox: a device polls a slot every second at most. */
+    val pairingRate: RequestLimiter = RequestLimiter(120, 60_000),
+) {
+    /** Attachments being received: each is held in memory whole, up to 50 MiB, so only a few at once. */
+    /** The open change streams. */
+    val changes = ChangeHub()
+
+    val uploads = java.util.concurrent.Semaphore(MAX_UPLOADS)
+
+    companion object {
+        const val MAX_UPLOADS = 4
+        const val DEFAULT_DEVICE_PER_MINUTE = 600
+        const val DEFAULT_RECOVERY_PER_MINUTE = 60
+        const val DEFAULT_QUOTA_BYTES = 1L shl 30
+    }
+}
