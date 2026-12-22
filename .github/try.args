@@ -1,0 +1,9 @@
+:core:jvmTest
+--tests
+*HostPacer*
+:app-tv:testGithubDebugUnitTest
+--tests
+*MoviesAppTest*
+--tests
+*SeriesScreenTest*
+:app-tv:compileGithubDebugAndroidTestKotlin
