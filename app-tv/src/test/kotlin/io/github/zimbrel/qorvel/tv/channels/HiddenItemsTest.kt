@@ -1,0 +1,202 @@
+package io.github.zimbrel.qorvel.tv.channels
+
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import io.github.zimbrel.qorvel.core.db.HiddenItem
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.core.overlay.Country
+import io.github.zimbrel.qorvel.core.overlay.CountryTheme
+import io.github.zimbrel.qorvel.core.overlay.PersonalGroup
+import io.github.zimbrel.qorvel.core.overlay.ProviderGroup
+import io.github.zimbrel.qorvel.core.overlay.Theme
+import io.github.zimbrel.qorvel.tv.organize.GestureEnd
+import io.github.zimbrel.qorvel.tv.organize.HIDDEN_ITEMS_TAG
+import io.github.zimbrel.qorvel.tv.organize.OrganizeGesture
+import io.github.zimbrel.qorvel.tv.organize.PANEL_CURSOR_TAG
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The hidden items over the list of the channels. */
+@OptIn(ExperimentalTestApi::class)
+internal class HiddenItemsTest : OrganizedListTest() {
+
+    private val ofEachKind = listOf(
+        HiddenItem(channel(2), "Arena"), HiddenItem(ProviderGroup("s", "g"), "Hiver"), HiddenItem(CountryTheme("BE", "sport")),
+        HiddenItem(Country("FR")), HiddenItem(Theme(null)),
+    )
+
+    private fun open() {
+        holdOk()
+        choose("Éléments masqués…")
+    }
+
+    private fun selected() = textsOf(PANEL_CURSOR_TAG).single()
+
+    @Test
+    fun eachHiddenItemIsListedWithItsKindAndShownAgainWithOk() {
+        hidden.value = ofEachKind
+        show()
+        open()
+        compose.onNode(hasText("Éléments masqués") and hasAnyAncestor(hasTestTag(HIDDEN_ITEMS_TAG))).assertIsDisplayed()
+        compose.onNodeWithText("Haut et bas : choisir · Retour : fermer").assertIsDisplayed()
+        val told = listOf("Chaîne Arena", "Groupe Hiver", "Groupe Belgique · Sport", "Pays France", "Thème Autres")
+        told.forEachIndexed { index, text ->
+            if (index > 0) press(Key.DirectionDown)
+            assertEquals("$text OK : réafficher", selected())
+        }
+        press(Key.DirectionDown)
+        assertEquals("the last one", "Thème Autres OK : réafficher", selected())
+        assertEquals("on one line only", 1, compose.onAllNodesWithText("OK : réafficher").fetchSemanticsNodes().size)
+        press(Key.DirectionCenter)
+        assertEquals(listOf<OrganizeGesture<Channel>>(OrganizeGesture.Show(Theme(null))), gestures)
+    }
+
+    @Test
+    fun oneShownAgainIsToldAndTheNextTakesItsPlace() {
+        hidden.value = ofEachKind
+        show()
+        open()
+        press(Key.DirectionDown, Key.DirectionCenter)
+        hidden.value = ofEachKind - ofEachKind[1]
+        compose.waitForIdle()
+        assertTold("Réaffiché : Hiver", offersUndo = false)
+        assertEquals("Groupe Belgique · Sport OK : réafficher", selected())
+        press(Key.DirectionUp, Key.DirectionCenter)
+        assertTold("Réaffiché : Arena", offersUndo = false)
+        press(Key.Back)
+        compose.onNodeWithTag(HIDDEN_ITEMS_TAG).assertDoesNotExist()
+        assertEquals("the list was closed", emptyList<String>(), events)
+        assertTrue("11 Hexa" in textsOf(LIST_CURSOR_TAG).single())
+    }
+
+    /** It is no longer there to be shown: what is deleted is what is kept of it. */
+    @Test
+    fun aChannelGoneForLongIsMarkedAndDeletedByHand() {
+        hidden.value = listOf(HiddenItem(channel(99), "Neige TV", isGone = true), HiddenItem(Country("FR")))
+        show()
+        open()
+        assertEquals("Chaîne Neige TV Absente depuis plus de 90 jours OK : supprimer", selected())
+        compose.onNode(hasContentDescription("Chaîne : Neige TV, Absente depuis plus de 90 jours, OK : supprimer")).assertExists()
+        press(Key.DirectionCenter)
+        assertTold("Supprimé : Neige TV", offersUndo = false)
+        assertEquals(listOf<OrganizeGesture<Channel>>(OrganizeGesture.Show(channel(99))), gestures)
+    }
+
+    @Test
+    fun oneNotShownAgainIsSaidAndStays() {
+        hidden.value = ofEachKind
+        end = CompletableDeferred<GestureEnd>(GestureEnd.WrongTime)
+        show()
+        open()
+        press(Key.DirectionCenter)
+        assertTold("Rien n’a été modifié", offersUndo = false)
+        assertEquals("Chaîne Arena OK : réafficher", selected())
+    }
+
+    @Test
+    fun withNothingHiddenThePanelSaysSo() {
+        show()
+        open()
+        compose.onNode(hasText("Rien n’est masqué.") and hasAnyAncestor(hasTestTag(HIDDEN_ITEMS_TAG))).assertIsDisplayed()
+        compose.onNode(hasContentDescription("Rien n’est masqué.")).assertExists()
+        press(Key.DirectionCenter, Key.Back)
+        compose.onNodeWithTag(HIDDEN_ITEMS_TAG).assertDoesNotExist()
+        assertEquals(emptyList<OrganizeGesture<Channel>>(), gestures)
+        assertEquals(emptyList<String>(), events)
+    }
+
+    @Test
+    fun whatTheRemoteReachesIsReadAloud() {
+        hidden.value = ofEachKind
+        show()
+        open()
+        compose.onNode(hasContentDescription("Chaîne : Arena, OK : réafficher")).assertExists()
+        press(Key.DirectionDown)
+        compose.onNode(hasContentDescription("Groupe : Hiver, OK : réafficher")).assertExists()
+    }
+
+    @Test
+    fun aLongListFollowsItsCursor() {
+        hidden.value = (1..60).map { HiddenItem(channel(it), "Chaîne $it") }
+        show()
+        open()
+        repeat(59) { press(Key.DirectionDown) }
+        assertTrue(selected().startsWith("Chaîne Chaîne 60"))
+        compose.onNodeWithTag(PANEL_CURSOR_TAG).assertIsDisplayed()
+    }
+
+    /** No row to hold OK on: without this, nothing would bring the list back. */
+    @Test
+    fun onceEverythingIsHiddenTheMenuKeyLeadsToTheHiddenItems() {
+        hidden.value = listOf(HiddenItem(Country("BE")), HiddenItem(Country("FR")))
+        val whole = lists
+        lists = listsOf(emptyList())
+        show()
+        compose.onNodeWithText("Tout est masqué · OK long : éléments masqués").assertIsDisplayed()
+        holdOk()
+        assertEquals("Pays Belgique OK : réafficher", selected())
+        press(Key.DirectionCenter)
+        hidden.value = listOf(HiddenItem(Country("FR")))
+        lists = whole
+        compose.waitForIdle()
+        press(Key.Back)
+        assertTrue(textsOf(LIST_CURSOR_TAG).isNotEmpty())
+        assertEquals(emptyList<String>(), events)
+    }
+
+    /** It still searches the guide, and says so. */
+    @Test
+    fun theSearchStaysNamedOnceEverythingIsHidden() {
+        hidden.value = listOf(HiddenItem(Country("BE")))
+        lists = listsOf(emptyList())
+        show()
+        press(Key.DirectionLeft)
+        press(Key.DirectionUp)
+        press(Key.DirectionUp)
+        compose.onNodeWithText("OK : rechercher · Bas : classer").assertIsDisplayed()
+        compose.onNode(hasContentDescription("Rechercher")).assertExists()
+        press(Key.DirectionDown)
+        compose.onNodeWithText("Tout est masqué · OK long : éléments masqués").assertIsDisplayed()
+    }
+
+    /** The group is there still, but no channel to hold OK on, nor a way to the group from where the remote was. */
+    @Test
+    fun anEmptyGroupOfTheUserLeavesTheWayToTheHiddenItems() {
+        hidden.value = listOf(HiddenItem(Country("BE")), HiddenItem(Country("FR")))
+        lists = listsOf(emptyList(), personal = mapOf("Nuit" to emptyList()))
+        val night = PersonalGroup("Nuit").encode()
+        for (group in listOf(null, night)) {
+            show(group = group)
+            compose.onNodeWithText("Tout est masqué · OK long : éléments masqués").assertIsDisplayed()
+            compose.onNode(hasContentDescription("Tout est masqué · OK long : éléments masqués")).assertExists()
+            holdOk()
+            assertEquals("from $group", "Pays Belgique OK : réafficher", selected())
+            press(Key.Back)
+            if (group == null) activity.destroy()
+        }
+        press(Key.DirectionLeft)
+        compose.onNodeWithText("Tout est masqué", substring = true).assertDoesNotExist()
+        holdOk()
+        assertTrue("the group has its own menu", isMenuShown())
+    }
+
+    /** Nothing was hidden: the sources just have no channel. */
+    @Test
+    fun anEmptyListWithNothingHiddenHasNoMenu() {
+        lists = listsOf(emptyList())
+        show()
+        compose.onNodeWithText("Tout est masqué", substring = true).assertDoesNotExist()
+        holdOk()
+        compose.onNodeWithTag(HIDDEN_ITEMS_TAG).assertDoesNotExist()
+    }
+}
