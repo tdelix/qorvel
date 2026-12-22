@@ -1,0 +1,15 @@
+:ui-app:compileAndroidMain
+:ui-app:jvmTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*LoadFailureTextTest
+--tests
+*SourcesAppTest
+--tests
+*SourceFlowTest
+--tests
+*FirstLaunch*
+--tests
+*ResourcesParityTest
+--tests
+*HardcodedTextTest
