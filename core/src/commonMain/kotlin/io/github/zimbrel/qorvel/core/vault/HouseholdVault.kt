@@ -1,0 +1,294 @@
+package io.github.zimbrel.qorvel.core.vault
+
+import io.github.zimbrel.qorvel.core.crypto.DevicePairStore
+import io.github.zimbrel.qorvel.core.crypto.DevicePairs
+import io.github.zimbrel.qorvel.core.crypto.Identifier
+import io.github.zimbrel.qorvel.core.crypto.KEY_BYTES
+import io.github.zimbrel.qorvel.core.crypto.Keyring
+import io.github.zimbrel.qorvel.core.crypto.KeyringDevice
+import io.github.zimbrel.qorvel.core.crypto.KeyringReader
+import io.github.zimbrel.qorvel.core.crypto.KeyringSigner
+import io.github.zimbrel.qorvel.core.crypto.Libsodium
+import io.github.zimbrel.qorvel.core.crypto.RecoveryCode
+import io.github.zimbrel.qorvel.core.crypto.RecoveryKeys
+import io.github.zimbrel.qorvel.core.crypto.RefusedBytesException
+import io.github.zimbrel.qorvel.core.crypto.SecretBytes
+import io.github.zimbrel.qorvel.core.crypto.SeenCounters
+import io.github.zimbrel.qorvel.core.crypto.firstKeyring
+import io.github.zimbrel.qorvel.core.crypto.next
+import io.github.zimbrel.qorvel.core.crypto.publicKeys
+import io.github.zimbrel.qorvel.core.crypto.randomBytes
+import io.github.zimbrel.qorvel.core.crypto.sha256
+import io.github.zimbrel.qorvel.core.db.QorvelDatabase
+import io.github.zimbrel.qorvel.core.secret.CipherSecretVault
+import io.github.zimbrel.qorvel.core.secret.VaultStorage
+import io.github.zimbrel.qorvel.core.sync.Outbox
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
+import kotlin.time.Clock
+import kotlin.uuid.Uuid
+
+/** The vault of the household, as this device finds it. */
+enum class VaultState {
+    /** There is none, and one can be made. */
+    NONE,
+
+    /**
+     * The Keystore does not keep the keys of this device: they would go with the process. No vault is made with such keys, and the one there may be
+     * is not opened with them.
+     */
+    KEYS_NOT_KEPT,
+
+    /** There is one, whose keyring this device opens. */
+    OPEN,
+
+    /** There is one, but this device lost the keys that open it. Nothing of it is erased. */
+    UNREADABLE,
+}
+
+/**
+ * The vault this device made or joined. It is made on demand alone, never by itself, and nothing is written of it before the user showed that the 24
+ * words are kept: until then the database is that of a device without a vault.
+ *
+ * What it keeps in the tables `vault` and `keyring` says nothing without the keys of the device, which the vault of its secrets, [secrets], holds.
+ *
+ * @param deviceId the identifier of this device, author of its records: that of [io.github.zimbrel.qorvel.core.overlay.DeviceIdStore].
+ */
+class HouseholdVault(
+    private val database: QorvelDatabase,
+    private val secrets: CipherSecretVault,
+    deviceId: String,
+    private val clock: Clock,
+    private val ioContext: CoroutineContext,
+) {
+    // The very bytes of the identifier that the clock values carry: one device has one name.
+    private val device = Identifier(Uuid.parse(deviceId).toByteArray())
+    private val pairStore = DevicePairStore(secrets, ioContext)
+
+    /** What the vault and its storage call this device: 32 lowercase hexadecimal digits. */
+    internal val deviceName: String = "$device"
+    private val making = Mutex()
+
+    suspend fun state(): VaultState {
+        val exists = withContext(ioContext) { exists() }
+        if (secrets.storage != VaultStorage.ENCRYPTED_ROWS) return VaultState.KEYS_NOT_KEPT
+        if (!exists) return VaultState.NONE
+        return open()?.use { VaultState.OPEN } ?: VaultState.UNREADABLE
+    }
+
+    /**
+     * New words for a vault to be made by [NewVault.confirm], or null unless [state] is [VaultState.NONE]. Nothing is written yet, and closing them leaves
+     * no trace. [device] is what the other devices will call this one.
+     */
+    suspend fun prepare(device: DeviceDescription): NewVault? {
+        if (state() != VaultState.NONE) return null
+        return withContext(ioContext) {
+            Libsodium.load()
+            NewVault(SecretBytes(randomBytes(KEY_BYTES))) { make(it, device) }
+        }
+    }
+
+    /** Makes the vault of [entropy]: all of it is written, or nothing. False when there is one already, or when the keys of this device are not kept. */
+    private suspend fun make(entropy: SecretBytes, description: DeviceDescription): Boolean = making.withLock {
+        untilDone(ioContext) {
+            if (exists()) return@untilDone false
+            pairStore.loadOrCreate().use { pairs ->
+                if (!pairs.kept) return@untilDone false
+                RecoveryKeys.of(entropy).use { words ->
+                    val vaultId = words.newVaultId()
+                    val sealed = firstKeyring(vaultId, words, listOf(self(description, pairs)))
+                    // Read as the next launch will: a keyring this device cannot open is not one to keep.
+                    reopen(sealed, sha256(sealed), vaultId, pairs).use { it.keepAsFirst() }
+                }
+            }
+        }
+    }
+
+    /** All this device holds waits from then on to be told to the others. */
+    private fun Keyring.keepAsFirst(): Boolean {
+        val now = clock.now().toEpochMilliseconds()
+        return database.transactionWithResult {
+            if (exists()) return@transactionWithResult false
+            keep(listOf(this@keepAsFirst), now)
+            true
+        }
+    }
+
+    /** Writes down the vault, whose last keyring is that in force, and that all this device holds waits to be told. In a transaction. */
+    private fun keep(keyrings: List<Keyring>, now: Long) {
+        val inForce = keyrings.last()
+        database.vaultQueries.insert(inForce.vault.toByteArray(), inForce.body.recovery.sealingKey, inForce.body.recovery.signingKey, now)
+        keyrings.forEach { it.keepAccepted(now) }
+        Outbox(database).noteEverything(now)
+    }
+
+    private fun Keyring.keepAccepted(now: Long) = database.keyringQueries.insert(version, epoch, hash, bytes, now)
+
+    /** This device as its [words] add it to a vault. */
+    private fun self(description: DeviceDescription, pairs: DevicePairs) =
+        KeyringDevice(device, description.name, description.platform, pairs.sealing.publicKey, pairs.signing.publicKey, addedBy = Identifier.RECOVERY)
+
+    /**
+     * Makes this device, which has no vault, one of that of [found], the last keyring known of it. Its [words] add it, and revoke the devices of [revoked],
+     * whose counters seen these are. [publish] gets the keyring that does so, before anything is kept, and tells whether the storage took it. [write] is given what writes the vault down, to run in the transaction of all that comes with it; it tells whether it did.
+     */
+    internal suspend fun restore(
+        found: Keyring,
+        words: RecoveryKeys,
+        description: DeviceDescription,
+        revoked: Map<Identifier, SeenCounters>,
+        write: suspend (keep: () -> Unit) -> Boolean,
+        publish: suspend (next: ByteArray) -> Boolean = { true },
+    ): RestoreOutcome = making.withLock {
+        untilDone(ioContext) {
+            if (exists()) return@untilDone RestoreOutcome.HAS_VAULT
+            // It would be taken for the one of before, whose keys are gone.
+            if (found.body.devices.any { it.identifier == device }) return@untilDone RestoreOutcome.KNOWN_DEVICE
+            pairStore.loadOrCreate().use { pairs ->
+                if (!pairs.kept) return@untilDone RestoreOutcome.KEYS_NOT_KEPT
+                val devices = found.body.devices.map { device -> revoked[device.identifier]?.let(device::revoked) ?: device } + self(description, pairs)
+                val sealed = words.signingPair().use { found.next(KeyringSigner(Identifier.RECOVERY, it.privateKey), devices) }
+                // Read as any device will.
+                found.openNext(sealed, KeyringReader(device, pairs.sealing.privateKey))!!.use { next ->
+                    val now = clock.now().toEpochMilliseconds()
+                    // Before anything is kept: a keyring that the storage did not take is not the vault of this device.
+                    if (!publish(sealed)) return@untilDone RestoreOutcome.NOT_PUBLISHED
+                    if (write { keep(listOf(found, next), now) }) RestoreOutcome.RESTORED else RestoreOutcome.CLOCK_REFUSED
+                }
+            }
+        }
+    }
+
+    /**
+     * New words for the vault, to take the place of the [current] ones, as typed, once [NewVault.confirm] is told that they are kept. Without the current
+     * ones there is no way to it, whatever this device holds. Nothing is written yet, and closing them leaves the code as it is.
+     *
+     * Every device keeps its place: one that is to lose it is to be revoked before. No storage is told of the new code here: that it is, before the words
+     * of before are given up and their keys wiped, is left to whoever has one.
+     */
+    suspend fun prepareNewCode(current: String): NewCodeReading {
+        withContext(ioContext) { Libsodium.load() }
+        val typed = RecoveryCode.read(current)
+        if (typed !is RecoveryCode.Reading.Valid) return NewCodeReading.WrongWords(checkNotNull(typed.fault()))
+        return typed.entropy.use { entropy ->
+            val vault = open() ?: return NewCodeReading.NoVault
+            vault.use {
+                untilDone(ioContext) {
+                    if (!RecoveryKeys.of(entropy).use { it.publicKeys() }.sameAs(vault.keyring.body.recovery)) return@untilDone NewCodeReading.OtherWords
+                    val words = RecoveryKeys.of(entropy)
+                    val known = vault.keyring.hash
+                    NewCodeReading.Ready(NewVault(SecretBytes(randomBytes(KEY_BYTES)), with = words) { changeCode(known, words, it) })
+                }
+            }
+        }
+    }
+
+    /**
+     * Gives the vault the words of [entropy] and a new key, signed by [former] and by themselves. False when the keyring in force is not [known] any more:
+     * whatever changed it, the user is to see it first.
+     */
+    private suspend fun changeCode(known: ByteArray, former: RecoveryKeys, entropy: SecretBytes): Boolean = making.withLock {
+        untilDone(ioContext) {
+            val vault = open() ?: return@untilDone false
+            vault.use {
+                if (!vault.keyring.hash.contentEquals(known)) return@untilDone false
+                val sealed = RecoveryKeys.of(entropy).use { words ->
+                    former.signingPair().use { vault.keyring.next(KeyringSigner(Identifier.RECOVERY, it.privateKey), newWords = words) }
+                }
+                // Read as any device will.
+                vault.keyring.openNext(sealed, KeyringReader(device, vault.pairs.sealing.privateKey))!!.use { next ->
+                    database.transactionWithResult {
+                        if (!database.keyringQueries.selectLatest().executeAsOne().sha256.contentEquals(known)) return@transactionWithResult false
+                        next.keepAccepted(clock.now().toEpochMilliseconds())
+                        database.vaultQueries.updateRecovery(next.body.recovery.sealingKey, next.body.recovery.signingKey)
+                        true
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Runs [write] with the vault, whose words and keys do not change meanwhile: nothing is to be written under those that were just given up. Null, and
+     * nothing run, when [open] gives none. Neither this nor a change of the vault is to be called from [write].
+     */
+    internal suspend fun <T : Any> writing(write: suspend (OpenedVault) -> T): T? = making.withLock { open()?.use { write(it) } }
+
+    /** The vault with the keys of this device, which the caller closes; null when there is none, or when this device has not the keys to open it. */
+    internal suspend fun open(): OpenedVault? = untilDone(ioContext) {
+        val row = database.vaultQueries.selectOne().executeAsOneOrNull()
+        val kept = database.keyringQueries.selectLatest().executeAsOneOrNull()
+        // Asked before the pairs are: new ones would be drawn in the place of those missing, and open nothing.
+        if (row == null || kept == null || !pairStore.areKept()) return@untilDone null
+        val pairs = pairStore.loadOrCreate()
+        try {
+            OpenedVault(device, reopen(kept.sealed_, kept.sha256, Identifier(row.vault_id), pairs), pairs)
+        } catch (_: RefusedBytesException) {
+            pairs.close()
+            null
+        }
+    }
+
+    private fun reopen(sealed: ByteArray, hash: ByteArray, vaultId: Identifier, pairs: DevicePairs) =
+        Keyring.reopen(sealed, hash, vaultId, KeyringReader(device, pairs.sealing.privateKey))
+
+    private fun exists() = database.vaultQueries.selectOne().executeAsOneOrNull() != null
+}
+
+/**
+ * Runs [block] to its end and gives its result, even to a caller cancelled meanwhile: what it wrote is not to pass for undone, nor the keys it gives to be
+ * lost before anybody can wipe them. A change of dispatcher alone drops the result of a cancelled caller, whatever its job is.
+ */
+internal suspend fun <T> untilDone(context: CoroutineContext, block: suspend CoroutineScope.() -> T): T = withContext(NonCancellable) { withContext(context, block) }
+
+/** What the words in force, as typed, give when new ones are asked for. */
+sealed interface NewCodeReading {
+    /** The caller closes [code]. */
+    class Ready(val code: NewVault) : NewCodeReading
+
+    data class WrongWords(val fault: WordsFault) : NewCodeReading
+
+    /** They are 24 words that go together, but not those of the vault. */
+    data object OtherWords : NewCodeReading
+
+    /** There is no vault, or this device cannot open it. */
+    data object NoVault : NewCodeReading
+}
+
+/** What became of a vault to restore. But for [RESTORED], nothing is written of it. */
+enum class RestoreOutcome {
+    RESTORED,
+
+    /** This device has a vault already, be it one it cannot open any more. */
+    HAS_VAULT,
+
+    /** The vault knows a device of this identifier, with other keys: this one has to take another. */
+    KNOWN_DEVICE,
+
+    /** The Keystore does not keep the keys of this device. */
+    KEYS_NOT_KEPT,
+    CLOCK_REFUSED,
+
+    /** The storage did not take the keyring that adds this device, or did not answer. */
+    NOT_PUBLISHED,
+
+    /** What the file holds is not what a device writes. */
+    DAMAGED,
+}
+
+/** What the other devices of the household see of this one, in their list: its [name], and the [platform] it runs. The storage never reads them. */
+data class DeviceDescription(val name: String, val platform: String)
+
+/** The vault opened by this device, [author] of what it writes there. */
+internal class OpenedVault(val author: Identifier, val keyring: Keyring, val pairs: DevicePairs) : AutoCloseable {
+    override fun close() {
+        keyring.close()
+        pairs.close()
+    }
+
+    override fun toString(): String = "OpenedVault(hidden)"
+}
