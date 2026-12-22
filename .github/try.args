@@ -1,0 +1,12 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*LogoLoader*Test
+--tests
+*LogoFetcher*Test
+--tests
+*MovieCataloguesTest
+--tests
+*MovieConnectionsTest
+--tests
+*LiveShortGuideTest
+--continue
