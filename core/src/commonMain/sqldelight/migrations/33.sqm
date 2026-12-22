@@ -1,0 +1,9 @@
+-- Version 33 to 34: the entries of the journal this device read..
+
+-- An author gives a number to one entry alone: the hash of what it signed there tells the same entry, sent again, from another one.
+CREATE TABLE entry_seen (
+    author BLOB NOT NULL CHECK (length(author) = 16),
+    counter INTEGER NOT NULL CHECK (counter > 0),
+    body_sha256 BLOB NOT NULL CHECK (length(body_sha256) = 32),
+    PRIMARY KEY (author, counter)
+) WITHOUT ROWID;
