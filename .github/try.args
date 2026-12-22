@@ -1,0 +1,9 @@
+:core:jvmTest
+--tests
+*VaultRestoreTest
+--tests
+*NewCodeTest
+--tests
+*SyncRigTest
+--tests
+*HouseholdVault*
