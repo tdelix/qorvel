@@ -1,0 +1,15 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+io.github.zimbrel.qorvel.tv.sources.*
+--tests
+io.github.zimbrel.qorvel.tv.startup.*
+--tests
+io.github.zimbrel.qorvel.tv.work.*
+--tests
+io.github.zimbrel.qorvel.tv.update.*
+--tests
+io.github.zimbrel.qorvel.tv.UpdateAtStartupTest
+--tests
+io.github.zimbrel.qorvel.tv.UpdateSearchTest
+--tests
+io.github.zimbrel.qorvel.tv.LongBackToLiveTest
