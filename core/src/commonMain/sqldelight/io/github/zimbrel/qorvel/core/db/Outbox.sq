@@ -1,0 +1,23 @@
+import kotlin.Boolean;
+
+-- What the storage is to receive, in the order of [id], in one of two states. A change that waits names what changed, never its value: it is read
+-- when the entry is sealed. A sealed entry is sent again as it is until the storage has it. No [id] is given twice: a change made
+-- while the former one is being sealed takes another, and so is not lost.
+CREATE TABLE outbox (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    -- A change: the field [item] of the record, or the element [item] of its set.
+    record_id TEXT,
+    item TEXT,
+    is_element INTEGER AS Boolean,
+    -- An entry: its number among those of this device, its identifier and its bytes, encrypted.
+    counter INTEGER UNIQUE,
+    entry_id BLOB UNIQUE,
+    sealed BLOB,
+    -- In milliseconds UTC.
+    created_at INTEGER NOT NULL,
+    UNIQUE (record_id, is_element, item),
+    CHECK (
+        (record_id IS NOT NULL AND item IS NOT NULL AND is_element IS NOT NULL AND counter IS NULL AND entry_id IS NULL AND sealed IS NULL) OR
+        (record_id IS NULL AND item IS NULL AND is_element IS NULL AND counter IS NOT NULL AND entry_id IS NOT NULL AND length(entry_id) = 16 AND sealed IS NOT NULL)
+    )
+);
