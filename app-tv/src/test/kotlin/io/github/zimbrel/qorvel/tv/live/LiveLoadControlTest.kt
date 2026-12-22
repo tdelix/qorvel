@@ -1,0 +1,67 @@
+package io.github.zimbrel.qorvel.tv.live
+
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.LoadControl
+import androidx.media3.exoplayer.analytics.PlayerId
+import androidx.media3.exoplayer.source.MediaSource.MediaPeriodId
+import androidx.media3.exoplayer.source.SinglePeriodTimeline
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** When a live channel starts on what was loaded of it, and how much of it is loaded. */
+@OptIn(UnstableApi::class)
+@RunWith(RobolectricTestRunner::class)
+class LiveLoadControlTest {
+
+    private val loadControl = liveLoadControl()
+
+    @Test
+    fun aChannelStartsAsSoonAsHalfASecondOfItIsLoaded() {
+        assertEquals(500, LIVE_START_MS)
+        assertFalse(loadControl.starts(loadedMs = LIVE_START_MS - 1))
+        assertTrue(loadControl.starts(loadedMs = LIVE_START_MS))
+    }
+
+    /** Started again on as little, a stream that does not keep up would stop at every moment. */
+    @Test
+    fun aChannelThatRanOutWaitsForMore() {
+        assertFalse(loadControl.starts(loadedMs = 1_999, rebuffering = true))
+        assertTrue(loadControl.starts(loadedMs = 2_000, rebuffering = true))
+    }
+
+    /** Only the start is earlier: once it plays, as much as ever is kept ahead. */
+    @Test
+    fun asMuchAsEverIsLoadedAhead() {
+        loadControl.onPrepared(PLAYER)
+        assertTrue(loadControl.shouldContinueLoading(parameters(loadedMs = 49_999)))
+        assertFalse(loadControl.shouldContinueLoading(parameters(loadedMs = 50_000)))
+        assertFalse("not again before some of it played", loadControl.shouldContinueLoading(parameters(loadedMs = 50_000)))
+    }
+}
+
+/** Whether it lets a stream of a server start, or start again after it ran out, with [loadedMs] of it loaded. */
+@OptIn(UnstableApi::class)
+internal fun LoadControl.starts(loadedMs: Int, rebuffering: Boolean = false): Boolean {
+    onPrepared(PLAYER)
+    return shouldStartPlayback(parameters(loadedMs, rebuffering))
+}
+
+@OptIn(UnstableApi::class)
+private val PLAYER = PlayerId("live")
+
+@OptIn(UnstableApi::class)
+private fun parameters(loadedMs: Int, rebuffering: Boolean = false): LoadControl.Parameters {
+    // The address tells a stream from a file of the device, which has thresholds of its own.
+    val timeline = SinglePeriodTimeline(C.TIME_UNSET, false, true, true, null, MediaItem.fromUri("http://stream.invalid/live"))
+    return LoadControl.Parameters(
+        PLAYER, timeline, MediaPeriodId(timeline.getUidOfPeriod(0)), /* playbackPositionUs = */ 0, loadedMs * 1_000L,
+        /* playbackSpeed = */ 1f, /* playWhenReady = */ true, rebuffering, /* targetLiveOffsetUs = */ C.TIME_UNSET, /* lastRebufferRealtimeMs = */ C.TIME_UNSET,
+    )
+}
