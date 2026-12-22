@@ -1,0 +1,8 @@
+:ui-app:jvmTest
+--tests
+*UiAppHardcodedTextTest
+--tests
+*ResourcesParityTest
+--tests
+*AppDataPlaybackTest
+:app-tv:compileGithubDebugKotlin
