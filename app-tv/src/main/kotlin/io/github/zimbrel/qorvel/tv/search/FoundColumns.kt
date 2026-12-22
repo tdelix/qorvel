@@ -1,0 +1,307 @@
+package io.github.zimbrel.qorvel.tv.search
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import io.github.zimbrel.qorvel.core.db.FoundProgrammes
+import io.github.zimbrel.qorvel.core.db.ListedProgramme
+import io.github.zimbrel.qorvel.core.device.RenderLevel
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.core.overlay.EffectiveChannel
+import io.github.zimbrel.qorvel.resources.Res
+import io.github.zimbrel.qorvel.resources.list_no_title
+import io.github.zimbrel.qorvel.resources.search_channels
+import io.github.zimbrel.qorvel.resources.search_coming
+import io.github.zimbrel.qorvel.resources.search_none
+import io.github.zimbrel.qorvel.resources.search_on_air
+import io.github.zimbrel.qorvel.resources.search_programmes
+import io.github.zimbrel.qorvel.resources.search_replay
+import io.github.zimbrel.qorvel.resources.search_tab
+import io.github.zimbrel.qorvel.resources.search_tab_none
+import io.github.zimbrel.qorvel.resources.search_tab_programmes
+import io.github.zimbrel.qorvel.tv.channels.ChannelLists
+import io.github.zimbrel.qorvel.tv.channels.LIST_CURSOR_TAG
+import io.github.zimbrel.qorvel.tv.channels.LineMark
+import io.github.zimbrel.qorvel.tv.channels.ListLine
+import io.github.zimbrel.qorvel.tv.channels.Message
+import io.github.zimbrel.qorvel.tv.channels.ProgrammeKind
+import io.github.zimbrel.qorvel.tv.channels.ProgrammeTag
+import io.github.zimbrel.qorvel.tv.channels.shownNumber
+import io.github.zimbrel.qorvel.tv.channels.shownTitle
+import io.github.zimbrel.qorvel.tv.channels.windowOf
+import io.github.zimbrel.qorvel.tv.guide.GuideContext
+import io.github.zimbrel.qorvel.tv.guide.SEPARATOR
+import io.github.zimbrel.qorvel.tv.guide.hours
+import io.github.zimbrel.qorvel.tv.guide.kindOf
+import io.github.zimbrel.qorvel.tv.logo.ChannelLogo
+import io.github.zimbrel.qorvel.tv.reminders.ScreenReminders
+import io.github.zimbrel.qorvel.tv.ui.language.LocalFormats
+import io.github.zimbrel.qorvel.tv.ui.theme.CadranColors
+import io.github.zimbrel.qorvel.tv.ui.theme.CadranRadius
+import io.github.zimbrel.qorvel.tv.ui.theme.cadranText
+import io.github.zimbrel.qorvel.tv.ui.theme.cadranTitle
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
+import kotlin.time.Instant
+
+@Immutable
+internal data class FoundChannel(val channel: Channel, val details: EffectiveChannel)
+
+/** A programme that was found, on the first channel of the list that shows it. */
+@Immutable
+internal data class FoundLine(val channel: Channel, val details: EffectiveChannel, val programme: ListedProgramme) {
+    fun kindAt(now: Instant): ProgrammeKind = kindOf(programme, details, now)
+}
+
+/** What was found for a text, or why nothing was looked for. The programmes go to their tabs as they are shown. */
+internal class Found(val programmes: List<FoundLine>, val channels: List<FoundChannel>, val isTooShort: Boolean = false)
+
+/** The [programmes] and the [channels] that were found, as [lists] has them: those that left it meanwhile are passed. */
+internal fun findsIn(lists: ChannelLists, programmes: FoundProgrammes, channels: List<Channel>) = Found(
+    (programmes.onAir + programmes.coming + programmes.past).mapNotNull { found ->
+        val shown = found.channels.mapNotNull { channel -> lists.channels[channel]?.let { FoundChannel(channel, it) } }.minByOrNull { it.details.number }
+        shown?.let { FoundLine(it.channel, it.details, ListedProgramme(found.start, found.stop, found.title)) }
+    }.distinct(),
+    channels.mapNotNull { channel -> lists.channels[channel]?.let { FoundChannel(channel, it) } },
+)
+
+/** The parts the programmes found are shown in, in this order. */
+internal enum class SearchPart(val title: StringResource) {
+    ON_AIR(Res.string.search_on_air),
+    REPLAY(Res.string.search_replay),
+    TO_COME(Res.string.search_coming),
+}
+
+@Immutable
+internal data class FoundPart(val part: SearchPart, val lines: List<FoundLine>)
+
+/** Where [this] is shown at [now]; null once it is over with nothing to see again. */
+internal fun FoundLine.partAt(now: Instant): SearchPart? = when (kindAt(now)) {
+    ProgrammeKind.ON_AIR -> SearchPart.ON_AIR
+    ProgrammeKind.REPLAYABLE -> SearchPart.REPLAY
+    ProgrammeKind.TO_COME -> SearchPart.TO_COME
+    ProgrammeKind.OVER -> null
+}
+
+/**
+ * [lines] in each part at [now], an empty part included: the first to start first, but what there is to see again, the last one first.
+ * Worked out as they are shown, not when they were found: the tab of a line never says otherwise than its tag.
+ */
+internal fun partsAt(lines: List<FoundLine>, now: Instant): List<FoundPart> {
+    val byPart = lines.groupBy { it.partAt(now) }
+    return SearchPart.entries.map { part ->
+        val of = byPart[part].orEmpty()
+        FoundPart(part, if (part == SearchPart.REPLAY) of.sortedByDescending { it.programme.start } else of.sortedBy { it.programme.start })
+    }
+}
+
+/** The programmes that were found, under the tabs of their [parts]: only those of the chosen one are shown. */
+@Composable
+internal fun FoundProgrammesColumn(
+    parts: List<FoundPart>,
+    finds: SearchFinds<FoundLine, FoundChannel>,
+    state: SearchState<FoundLine, FoundChannel>,
+    context: GuideContext,
+    reminders: ScreenReminders,
+    onOpen: (FoundLine) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focus = state.focusIn(finds)
+    val tab = state.tabIn(finds)
+    FoundColumn(
+        Res.string.search_programmes, tab?.let { parts[it].lines }.orEmpty(), state.programmeIn(finds), focus == SearchFocus.PROGRAMMES, PROGRAMME_HEIGHT, context, modifier,
+        above = { PartTabs(parts, tab, focus == SearchFocus.TABS, context) },
+    ) { line, mark, height -> ProgrammeLine(line, mark, height, context, reminders, onOpen) }
+}
+
+/** A tab for each part, an empty one dimmed in its place: the remote passes over it. */
+@Composable
+private fun PartTabs(parts: List<FoundPart>, chosen: Int?, isUnderRemote: Boolean, context: GuideContext) = Row(
+    Modifier.fillMaxWidth().height(TABS_HEIGHT * context.heightScale).padding(start = 8.dp, bottom = 6.dp),
+    Arrangement.spacedBy(6.dp),
+    Alignment.CenterVertically,
+) {
+    parts.forEachIndexed { index, found ->
+        PartTab(found, isChosen = index == chosen, isUnderRemote = isUnderRemote && index == chosen, context.level, Modifier.weight(1f, fill = false))
+    }
+}
+
+@Composable
+private fun PartTab(found: FoundPart, isChosen: Boolean, isUnderRemote: Boolean, level: RenderLevel, modifier: Modifier) {
+    val accent = MaterialTheme.colorScheme.primary
+    val shape = RoundedCornerShape(if (level == RenderLevel.LIGHT) 0.dp else CadranRadius.RowMin)
+    val name = stringResource(found.part.title)
+    val count = found.lines.size
+    val told = if (count == 0) stringResource(Res.string.search_tab_none) else pluralStringResource(Res.plurals.search_tab_programmes, count, count)
+    Box(
+        modifier
+            .then(if (isUnderRemote) Modifier.testTag(LIST_CURSOR_TAG) else Modifier)
+            .semantics(mergeDescendants = true) {
+                role = Role.Tab
+                selected = isChosen
+                contentDescription = "$name, $told"
+                if (count == 0) disabled()
+            }
+            .background(if (isUnderRemote) accent else Color.Transparent, shape)
+            .border(1.dp, if (isChosen) accent else CadranColors.Hairline, shape)
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+        Alignment.Center,
+    ) {
+        Text(
+            stringResource(Res.string.search_tab, name, count),
+            color = when {
+                isUnderRemote -> CadranColors.OnAccent
+                isChosen -> accent
+                count == 0 -> CadranColors.TextSecondary.copy(alpha = DIMMED)
+                else -> CadranColors.Text
+            },
+            style = cadranTitle(11.sp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun ProgrammeLine(line: FoundLine, mark: LineMark, height: Dp, context: GuideContext, reminders: ScreenReminders, onOpen: (FoundLine) -> Unit) {
+    ListLine(mark, context.level, height, Modifier.semantics { onClick { onOpen(line); true } }) {
+        Logo(line.channel, line.details, context, 28.dp)
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+            Text(line.title(), color = CadranColors.Text, style = cadranText(12.5.sp).copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // The name apart: right to left, its own digits would mix with the number.
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val style = cadranText(10.5.sp)
+                val number = line.details.shownNumber(context.showsNumbers)?.toString().orEmpty()
+                Text((LocalFormats.current.hours(line.programme, context.now) + SEPARATOR + number).trimEnd(), color = CadranColors.TextSecondary, style = style, maxLines = 1, softWrap = false)
+                Text(line.details.name, color = CadranColors.TextSecondary, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        val kind by remember(line, context.now) { derivedStateOf { line.kindAt(context.now.value) } }
+        ProgrammeTag(kind, reminders.stateOf(line.channel, line.programme.start), Modifier.padding(end = 10.dp))
+    }
+}
+
+@Composable
+internal fun FoundChannelsColumn(
+    finds: SearchFinds<FoundLine, FoundChannel>,
+    state: SearchState<FoundLine, FoundChannel>,
+    context: GuideContext,
+    onPlay: (FoundChannel) -> Unit,
+    modifier: Modifier = Modifier,
+) = FoundColumn(Res.string.search_channels, finds.channels, state.channelIn(finds), state.focusIn(finds) == SearchFocus.CHANNELS, CHANNEL_HEIGHT, context, modifier) { found, mark, height ->
+    ListLine(mark, context.level, height, Modifier.semantics { onClick { onPlay(found); true } }) {
+        Logo(found.channel, found.details, context, 22.dp)
+        found.details.shownNumber(context.showsNumbers)?.let { number ->
+            Text(
+                "$number",
+                Modifier.padding(start = 8.dp),
+                color = if (mark.isUnderRemote) MaterialTheme.colorScheme.primary else CadranColors.TextSecondary,
+                style = cadranTitle(11.sp),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        Text(
+            found.details.name,
+            Modifier.weight(1f).padding(horizontal = 8.dp),
+            color = CadranColors.Text,
+            style = cadranText(12.sp).copy(fontWeight = FontWeight.Bold),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun Logo(channel: Channel, details: EffectiveChannel, context: GuideContext, size: Dp) {
+    val logo by context.reads.logoUrl(channel, context.logos)
+    // Its name is told by the line.
+    ChannelLogo(logo, details.name, details.shownNumber(context.showsNumbers), context.loader, size, Modifier.padding(start = 8.dp).clearAndSetSemantics {})
+}
+
+/** A [title], what comes [above] the [items], then the items around the [selected] one when they do not all fit. */
+@Composable
+private fun <T : Any> FoundColumn(
+    title: StringResource,
+    items: List<T>,
+    selected: T?,
+    isUnderRemote: Boolean,
+    lineHeight: Dp,
+    context: GuideContext,
+    modifier: Modifier,
+    above: @Composable () -> Unit = {},
+    line: @Composable (item: T, LineMark, height: Dp) -> Unit,
+) = Column(modifier) {
+    Box(Modifier.height(TITLE_HEIGHT * context.heightScale).padding(start = 8.dp), Alignment.CenterStart) {
+        Text(stringResource(title), color = MaterialTheme.colorScheme.primary, style = cadranTitle(13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    if (items.isEmpty()) {
+        Message(stringResource(Res.string.search_none), Modifier.padding(start = 8.dp, top = 4.dp))
+        return@Column
+    }
+    above()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val height = lineHeight * context.heightScale
+        val size = ((maxHeight + GAP) / (height + GAP)).toInt().coerceAtLeast(1)
+        Column(verticalArrangement = Arrangement.spacedBy(GAP)) {
+            val window = windowOf(items.size, items.indexOf(selected).coerceAtLeast(0), size)
+            for (index in window) {
+                val item = items[index]
+                val mark = if (item == selected && isUnderRemote) LineMark.FOCUSED else LineMark.NONE
+                key(item) { line(item, mark, height) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FoundLine.title(): String = programme.title ?: stringResource(Res.string.list_no_title)
+
+/** What is read aloud of it. */
+@Composable
+internal fun FoundLine.spoken(now: State<Instant>, showsNumbers: Boolean): String = "${title()}, ${LocalFormats.current.hours(programme, now)}, ${details.shownTitle(showsNumbers, " ")}"
+
+private val TITLE_HEIGHT = 26.dp
+private val PROGRAMME_HEIGHT = 42.dp
+private val CHANNEL_HEIGHT = 32.dp
+private val TABS_HEIGHT = 30.dp
+
+/** An empty tab. */
+private const val DIMMED = 0.5f
+private val GAP = 2.dp
