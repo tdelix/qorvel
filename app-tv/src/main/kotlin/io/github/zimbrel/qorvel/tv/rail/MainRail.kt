@@ -1,0 +1,211 @@
+package io.github.zimbrel.qorvel.tv.rail
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import io.github.zimbrel.qorvel.core.device.RenderLevel
+import io.github.zimbrel.qorvel.core.remote.RemoteAction
+import io.github.zimbrel.qorvel.core.remote.RemoteContext
+import io.github.zimbrel.qorvel.resources.Res
+import io.github.zimbrel.qorvel.resources.rail_help
+import io.github.zimbrel.qorvel.resources.rail_place
+import io.github.zimbrel.qorvel.tv.channels.Brand
+import io.github.zimbrel.qorvel.tv.remote.RemoteBack
+import io.github.zimbrel.qorvel.tv.remote.rememberGestureDetector
+import io.github.zimbrel.qorvel.tv.remote.remoteKeys
+import io.github.zimbrel.qorvel.tv.ui.FilmSign
+import io.github.zimbrel.qorvel.tv.ui.LINES_TOP
+import io.github.zimbrel.qorvel.tv.ui.ProfileSign
+import io.github.zimbrel.qorvel.tv.ui.SearchSign
+import io.github.zimbrel.qorvel.tv.ui.SeriesSign
+import io.github.zimbrel.qorvel.tv.ui.SettingsSign
+import io.github.zimbrel.qorvel.tv.ui.TvSign
+import io.github.zimbrel.qorvel.tv.ui.helpWithArrows
+import io.github.zimbrel.qorvel.tv.ui.theme.CadranColors
+import io.github.zimbrel.qorvel.tv.ui.theme.CadranRadius
+import io.github.zimbrel.qorvel.tv.ui.theme.WithBoundedText
+import io.github.zimbrel.qorvel.tv.ui.theme.cadranFocusColors
+import io.github.zimbrel.qorvel.tv.ui.theme.cadranText
+import org.jetbrains.compose.resources.stringResource
+
+/**
+ * The main menu: the level above each screen, over its start; above the rail itself, there is only the question of leaving the app. The screen
+ * under it stays as it is and has none of the keys; the picture of what plays is never covered. It comes and goes at once, whatever the device.
+ *
+ * @param on the entry of the screen it was opened from, which is marked, and where the remote starts.
+ * @param entries what it leads to, from the top.
+ * @param profile the name of the one in use.
+ * @param onOpen OK on an entry.
+ * @param onScreen the remote goes back to the screen under the rail.
+ * @param onQuit the remote goes further up.
+ */
+@Composable
+internal fun MainRail(
+    on: RailEntry,
+    profile: String,
+    level: RenderLevel,
+    onOpen: (RailEntry) -> Unit,
+    onScreen: () -> Unit,
+    onQuit: () -> Unit,
+    modifier: Modifier = Modifier,
+    entries: List<RailEntry> = RailEntry.entries,
+) {
+    var entry by remember(entries) { mutableStateOf(if (on in entries) on else entries.first()) }
+    val focus = remember { RailEntry.entries.associateWith { FocusRequester() } }
+    LaunchedEffect(entry) { focus.getValue(entry).requestFocus() }
+    val currentOnOpen by rememberUpdatedState(onOpen)
+    val currentOnScreen by rememberUpdatedState(onScreen)
+    val currentOnQuit by rememberUpdatedState(onQuit)
+    // The arrows and OK come to [presses] first: a long OK, a menu elsewhere, opens the entry like any other.
+    val detector = rememberGestureDetector { action, _ -> if (action == RemoteAction.GO_BACK) currentOnQuit() }
+    RemoteBack(RemoteContext.BROWSE, detector)
+    val direction = LocalLayoutDirection.current
+    val shown by rememberUpdatedState(entries)
+    val presses = remember {
+        RailPresses(onMove = { offset, isHeld -> entry = entry.next(offset, isHeld, shown) }) { key ->
+            when (key) {
+                RailKey.OK -> currentOnOpen(entry)
+                RailKey.EDGE -> currentOnQuit()
+                RailKey.SCREEN -> currentOnScreen()
+                RailKey.UP, RailKey.DOWN -> Unit
+            }
+        }
+    }
+    Box(modifier.fillMaxSize().onPreviewKeyEvent { presses.onKey(it, direction) }.remoteKeys(RemoteContext.BROWSE, detector)) {
+        WithBoundedText { scale ->
+            // The longest of the names is not cut in large texts.
+            val width = RAIL_WIDTH * scale
+            Box(
+                Modifier
+                    .width(width)
+                    .fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.background)
+                    .drawBehind {
+                        val x = if (layoutDirection == LayoutDirection.Ltr) size.width - 1.dp.toPx() else 0f
+                        drawRect(CadranColors.HairlineStrong, Offset(x, 0f), Size(1.dp.toPx(), size.height))
+                    }
+                    .testTag(RAIL_TAG),
+            ) {
+                Brand(Modifier.padding(start = 32.dp, top = 22.dp))
+                Column(Modifier.padding(start = 12.dp, end = 12.dp, top = LINES_TOP), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    entries.forEach { its ->
+                        RailLine(
+                            its, profile.takeIf { _ -> its == RailEntry.PROFILE }, isFocused = its == entry, isCurrent = its == on, place = entries.indexOf(its) + 1, count = entries.size, level,
+                            onOpen = { currentOnOpen(its) },
+                            Modifier
+                                .height(LINE_HEIGHT * scale)
+                                .focusRequester(focus.getValue(its))
+                                // What reads the screen may move the focus by itself.
+                                .onFocusChanged { if (it.isFocused) entry = its },
+                        )
+                    }
+                }
+            }
+            Text(
+                helpWithArrows(Res.string.rail_help),
+                Modifier.align(Alignment.BottomStart).padding(start = width + 15.dp, end = 20.dp, bottom = 6.dp),
+                color = CadranColors.TextSecondary, style = cadranText(10.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** An entry: its sign, its name, and [about] under it; a bar on the side of the one of the screen under the rail ([isCurrent]). */
+@Composable
+private fun RailLine(entry: RailEntry, about: String?, isFocused: Boolean, isCurrent: Boolean, place: Int, count: Int, level: RenderLevel, onOpen: () -> Unit, modifier: Modifier) {
+    val colors = cadranFocusColors()
+    val accent = MaterialTheme.colorScheme.primary
+    val color = when {
+        isFocused -> colors.focusedContent
+        isCurrent -> accent
+        else -> CadranColors.TagText
+    }
+    val title = stringResource(entry.title)
+    val spoken = stringResource(Res.string.rail_place, listOfNotNull(title, about).joinToString(", "), place, count)
+    val shape = RoundedCornerShape(if (level == RenderLevel.LIGHT) 0.dp else CadranRadius.RowMin)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                contentDescription = spoken
+                selected = isCurrent
+                onClick { onOpen(); true }
+            }
+            .focusable()
+            .background(if (isFocused) colors.focusedContainer else Color.Transparent, shape)
+            .drawBehind {
+                if (!isCurrent || isFocused) return@drawBehind
+                val bar = Size(3.dp.toPx(), size.height * 0.5f)
+                val x = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - bar.width
+                drawRoundRect(accent, Offset(x, (size.height - bar.height) / 2), bar, CornerRadius(if (level == RenderLevel.LIGHT) 0f else bar.width / 2))
+            }
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Sign(entry, color)
+        Column {
+            Text(title, color = color, style = cadranText(14.sp).copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (about != null) {
+                Text(about, color = if (isFocused) color else CadranColors.TextSecondary, style = cadranText(10.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Sign(entry: RailEntry, color: Color) = when (entry) {
+    RailEntry.TV -> TvSign(color)
+    RailEntry.MOVIES -> FilmSign(color)
+    RailEntry.SERIES -> SeriesSign(color)
+    RailEntry.SEARCH -> SearchSign(color)
+    RailEntry.PROFILE -> ProfileSign(color)
+    RailEntry.SETTINGS -> SettingsSign(color)
+}
+
+/** That of the column of the groups, which it covers; wider in large texts. */
+private val RAIL_WIDTH = 180.dp
+private val LINE_HEIGHT = 42.dp
+
+internal const val RAIL_TAG = "main-rail"

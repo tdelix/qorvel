@@ -1,0 +1,289 @@
+package io.github.zimbrel.qorvel.tv.channels
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import io.github.zimbrel.qorvel.core.device.EngineChoice
+import io.github.zimbrel.qorvel.core.db.HiddenItem
+import io.github.zimbrel.qorvel.core.model.ChannelRanking
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.core.overlay.Country
+import io.github.zimbrel.qorvel.core.overlay.CountryTheme
+import io.github.zimbrel.qorvel.tv.organize.HiddenItems
+import io.github.zimbrel.qorvel.tv.organize.MenuAction
+import io.github.zimbrel.qorvel.tv.organize.MovePlace
+import io.github.zimbrel.qorvel.tv.organize.OrganizeGesture
+import io.github.zimbrel.qorvel.tv.organize.OrganizeMenu
+import io.github.zimbrel.qorvel.tv.organize.OrganizeMode
+import io.github.zimbrel.qorvel.tv.organize.OrganizeState
+import io.github.zimbrel.qorvel.tv.organize.OrganizeStep
+import io.github.zimbrel.qorvel.tv.organize.OrganizedList
+import io.github.zimbrel.qorvel.tv.organize.BatchAction
+import io.github.zimbrel.qorvel.tv.organize.Selection
+import io.github.zimbrel.qorvel.tv.organize.SelectionCount
+import io.github.zimbrel.qorvel.tv.organize.SelectionPanel
+import io.github.zimbrel.qorvel.tv.organize.answerLeaving
+import io.github.zimbrel.qorvel.tv.organize.Given
+import io.github.zimbrel.qorvel.tv.organize.batchActions
+import io.github.zimbrel.qorvel.tv.organize.blockIn
+import io.github.zimbrel.qorvel.tv.organize.selectionPanelIn
+import io.github.zimbrel.qorvel.tv.organize.indexIn
+import io.github.zimbrel.qorvel.tv.organize.isAllHidden
+import io.github.zimbrel.qorvel.tv.organize.menuIn
+import io.github.zimbrel.qorvel.tv.organize.moveIn
+import io.github.zimbrel.qorvel.tv.organize.on
+import io.github.zimbrel.qorvel.tv.organize.onGroupMade
+import io.github.zimbrel.qorvel.tv.organize.shown
+import io.github.zimbrel.qorvel.tv.organize.stepOrganize
+import kotlin.time.ComparableTimeMark
+import kotlin.time.TimeSource
+
+/**
+ * Where the remote is in the list, for the screen to read: each property changes only when what it says does, so that a
+ * key composes again nothing but the lines it leaves and reaches.
+ *
+ * @param lists the list on the screen, which may be replaced at any time: the cursor stays on its channel, or near its place.
+ * @param hidden what the profile hid.
+ * @param actions what the menus offer.
+ * @param engineOf what a line, given with its qualities, is read by.
+ */
+@Stable
+class ChannelListCursor(
+    initial: ChannelListState<Channel>,
+    private val lists: State<ChannelLists>,
+    private val hidden: State<List<HiddenItem>>,
+    private val actions: Set<MenuAction>,
+    private val engineOf: (line: List<Channel>) -> EngineChoice = { EngineChoice.AUTOMATIC },
+) : GroupsColumnState {
+    private var organizing: OrganizeState<Channel> by mutableStateOf(OrganizeState(initial))
+
+    /** Where the list stood before the last key, if that one took something back. */
+    private var undone: OrganizeState<Channel>? = null
+
+    /** The last gesture on what was ticked, with what was ticked, until it is written: a failure gives it back. */
+    private var inFlight: Pair<OrganizeGesture<Channel>, Selection<Channel>>? = null
+
+    val state: ChannelListState<Channel> by derivedStateOf { organizing.list }
+
+    override val focus: ChannelListFocus by derivedStateOf { state.focus }
+
+    override val ranking: ChannelRanking by derivedStateOf { state.ranking }
+
+    /** The moves the list is still to be made again with, in the order they were asked for. */
+    private var moves: List<AskedMove> by mutableStateOf(emptyList())
+
+    /** The list as it is kept, or is about to be. */
+    private val kept: RankedList by derivedStateOf {
+        val ranked = lists.value.of(state.ranking)
+        val groups = moves.filter { it.isAwaitedBy(lists.value) }.fold(ranked.groups) { groups, move -> move.gesture.on(groups) }
+        if (groups === ranked.groups) ranked else ranked.inOrderOf(groups)
+    }
+
+    /** The list as it shows: the channel being moved is where it would go. */
+    override val ranked: RankedList by derivedStateOf {
+        val groups = organizing.shown(kept.groups)
+        if (groups === kept.groups) kept else kept.inOrderOf(groups)
+    }
+
+    /** The selected row, null when the list has no channel. */
+    override val position: ChannelListPosition? by derivedStateOf { state.positionIn(ranked.groups) }
+
+    /** The country whose themes show, that of the theme or of the channel under the remote; null at the level of the countries. */
+    override val openCountry: Country? by derivedStateOf { ranked.openCountryAt(focus, position) }
+
+    override val isOnCountry: Boolean by derivedStateOf { ranked.isOnCountryAt(focus, position) }
+
+    /** The selected channel, null in a group that has none. */
+    val channel: Channel? by derivedStateOf { position?.let { at -> at.channel?.let { ranked.groups[at.group].channels[it] } } }
+
+    /** The column of the channels: the group of [position], the first one while the list has no channel; null without any group. */
+    val lines: ChannelLines? by derivedStateOf {
+        (position?.group ?: 0.takeIf { ranked.groups.isNotEmpty() })?.let { ranked.lines(it) }
+    }
+
+    /** The line of [position] in the column of the channels. */
+    val line: Int? by derivedStateOf { position?.let { at -> lines?.indexOf(at) } }
+
+    /** The menu over the list, null without one: the keys are its own. */
+    val menu: OrganizeMenu<Channel>? by derivedStateOf { organizing.menuIn(content { null }) }
+
+    /** Where the selected channel, or group in their column, would go while the keys move it rather than the remote; null the rest of the time. */
+    val move: MovePlace? by derivedStateOf { organizing.moveIn(kept.groups) ?: organizing.blockIn(kept.groups)?.place }
+
+    override val isMoving: Boolean by derivedStateOf { move != null }
+
+    /** What is ticked moves together. */
+    val isMovingTicked: Boolean by derivedStateOf { organizing.mode is OrganizeMode.MovingTicked }
+
+    /** The hidden items over the list, null when they are not asked for: the keys are their own. */
+    val hiddenItems: HiddenItems? by derivedStateOf {
+        (organizing.mode as? OrganizeMode.HiddenItems)?.let { HiddenItems(hidden.value, it.indexIn(hidden.value.map(HiddenItem::item))) }
+    }
+
+    /** The mode where OK ticks, null outside it: the keys stay in the columns of the groups and of the channels. */
+    val selecting: OrganizeMode.Selecting? by derivedStateOf { organizing.mode as? OrganizeMode.Selecting }
+
+    /** Whether OK ticks: the screen makes room for what is ticked. */
+    val isSelecting: Boolean by derivedStateOf { selecting != null }
+
+    /**
+     * What is ticked, null outside the mode and the move of what is ticked, whose block shows its ticks: each line reads its own tick from it, the
+     * same set as long as nothing is ticked.
+     */
+    override val ticked: Selection<Channel>? by derivedStateOf {
+        organizing.ticked.takeIf { organizing.mode is OrganizeMode.Selecting || organizing.mode is OrganizeMode.MovingTicked }
+    }
+
+    /** What is ticked while OK ticks, null the rest of the time. */
+    private val tickedInMode: Selection<Channel>? by derivedStateOf { organizing.ticked.takeIf { organizing.mode is OrganizeMode.Selecting } }
+
+    /** How much of it is in the list shown. */
+    val tickedCount: SelectionCount? by derivedStateOf { tickedInMode?.presentIn(kept.groups) { it in lists.value.channels } }
+
+    /** The panel of the actions over the list, null without one: the keys are its own. */
+    val selectionPanel: SelectionPanel? by derivedStateOf { organizing.selectionPanelIn(content { null }) }
+
+    /** The last actions worked out, with what they were worked out from: a key that changes none of it reads them again. */
+    private var offered: Offered? = null
+
+    /** What can be done to what is ticked, where the remote is; null outside the mode. */
+    val batchActions: List<BatchAction>? by derivedStateOf {
+        val ticked = tickedInMode ?: return@derivedStateOf null
+        val groups = kept.groups
+        val shown = lists.value
+        val here = position?.group?.let { groups.getOrNull(it) }
+        val last = offered
+        if (last != null && last.ticked === ticked && last.groups === groups && last.here == here?.key && last.lists === shown) return@derivedStateOf last.actions
+        batchActions(ticked, groups, here) { it in shown.channels }.also { offered = Offered(ticked, groups, here?.key, shown, it) }
+    }
+
+    /** Whether the list can be left with nothing to lose: nothing is over it, moved or ticked, and Back would take nothing back. */
+    val closesAtOnce: Boolean get() = organizing.mode == OrganizeMode.Browsing && organizing.undo == null
+
+    /** Whether a number typed leads somewhere: the list has a channel, and the keys are its own or tick in it. */
+    val takesNumbers: Boolean by derivedStateOf {
+        val mode = organizing.mode
+        val free = mode == OrganizeMode.Browsing || (mode is OrganizeMode.Selecting && mode.panel == null && !mode.isLeaving)
+        free && lists.value.channels.isNotEmpty()
+    }
+
+    /** Whether nothing is left to show but the hidden items, which the menu key opens. */
+    val isAllHidden: Boolean by derivedStateOf { organizing.isAllHidden(content { null }) }
+
+    /** Takes a key as [stepOrganize] does, [shown] being what the window shows, and says what it leads to. */
+    fun press(key: ChannelListKey, now: Long, shown: InsetShows<Channel>?, programmesOf: (Channel) -> ChannelProgrammes?): OrganizeStep<Channel> =
+        stepOrganize(content(shown, programmesOf), organizing, key, now).also { step ->
+            val gesture = step.gesture
+            undone = organizing.takeIf { gesture is OrganizeGesture.Undo }
+            if (gesture is OrganizeGesture.Batch) inFlight = gesture to organizing.ticked
+            organizing = step.state
+            // Taken back, a move no longer shows.
+            val takenBack = (gesture as? OrganizeGesture.Undo)?.gesture
+            moves = moves.filter { it.isAwaitedBy(lists.value) && it.gesture != takenBack } + listOfNotNull((gesture as? OrganizeGesture.Move)?.let { AskedMove(it) })
+        }
+
+    /** A number typed leads to [channel], in the group with the key [group]: the remote goes there, as a key would, and nothing plays. */
+    fun goTo(channel: Channel, group: String) {
+        organizing = organizing.copy(list = organizing.list.toNumbered(ranked.groups, channel, group), undo = null)
+    }
+
+    /**
+     * The menu of [channel] opens as from its line in the list, in the group it goes with when it comes without one: for a screen that shows it
+     * out of its group. False without any entry, or once the list has it no more.
+     */
+    fun openMenuOn(channel: Channel): Boolean {
+        val groups = ranked.groups
+        val position = groups.rowOf(channel, group = null) ?: return false
+        val on = state.at(groups, position).copy(focus = ChannelListFocus.CHANNELS, programmeStart = null)
+        organizing = stepOrganize(content { null }, OrganizeState(on), ChannelListKey.MENU, now = 0).state
+        return menu != null
+    }
+
+    /** The remote is elsewhere again: a menu whose channel is gone is closed, and nothing is taken back any more. */
+    fun backToTheList() {
+        organizing = OrganizeState(state)
+    }
+
+    /** Whether Back takes something back. */
+    val offersUndo: Boolean get() = organizing.undo != null
+
+    /** Whether Back takes back [gesture], or what it was to take back itself. */
+    fun offersUndoOf(gesture: OrganizeGesture<Channel>): Boolean =
+        organizing.undo?.gesture.let { it != null && it == ((gesture as? OrganizeGesture.Undo)?.gesture ?: gesture.asked()) }
+
+    /** Back is for the list again: nothing says any more that it would take something back. */
+    fun dropUndo() {
+        organizing = organizing.copy(undo = null)
+    }
+
+    /** [gesture], not written for want of a PIN, is about to be: the list is where it takes it back to, as when Back asked for it. */
+    fun onAskedAgain(gesture: OrganizeGesture<Channel>) {
+        val offered = organizing.undo?.takeIf { it.gesture == (gesture as? OrganizeGesture.Undo)?.gesture } ?: return
+        undone = organizing
+        organizing = offered.before
+    }
+
+    /** [gesture] is written: the list is to be made again with it. */
+    fun onWritten(gesture: OrganizeGesture<Channel>) {
+        moves = moves.map { if (it.gesture === gesture) it.copy(writtenAt = TimeSource.Monotonic.markNow()) else it }
+        if (inFlight?.first == gesture.asked()) inFlight = null
+    }
+
+    /** The answer to whether to give up what is ticked. */
+    fun answerLeaving(abandon: Boolean) {
+        organizing = organizing.answerLeaving(abandon)
+    }
+
+    /** The personal group with that [key] was just made from the column of the groups: the remote goes to it. */
+    fun onGroupMade(key: String) {
+        organizing = organizing.onGroupMade(key)
+    }
+
+    /** [gesture] changed nothing: the list is as before it, and so is what Back takes back, unless another key was pressed since. */
+    fun onNotWritten(gesture: OrganizeGesture<Channel>) {
+        moves = moves.filter { it.gesture !== gesture }
+        if (gesture is OrganizeGesture.Undo) undone?.let { organizing = it }
+        val asked = gesture.asked()
+        val ticked = inFlight?.takeIf { it.first == asked }?.second
+        inFlight = null
+        val offered = organizing.undo?.takeIf { it.gesture == asked }
+        when {
+            offered != null -> organizing = offered.before
+            // Keys pressed since on the list alone: what was ticked comes back, the remote staying where it is.
+            ticked != null && organizing.mode == OrganizeMode.Browsing -> organizing = organizing.copy(mode = OrganizeMode.Selecting(), ticked = ticked, undo = null)
+        }
+    }
+
+    /** The gesture asked for, without the text it was given. */
+    private fun OrganizeGesture<Channel>.asked(): OrganizeGesture<Channel> = (this as? Given)?.gesture ?: this
+
+    private fun content(shown: InsetShows<Channel>? = null, programmesOf: (Channel) -> ChannelProgrammes?) = OrganizedList(
+        kept.groups,
+        hidden.value.map { it.item },
+        placeOf = { lists.value.channels[it]?.place ?: CountryTheme(null, null) },
+        programmesOf,
+        actions,
+        shown,
+        isListed = { it in lists.value.channels },
+        variantsOf = { channel -> lists.value.channels[channel]?.variants.orEmpty().map { it.channel } },
+        isAlone = { lists.value.channels[it]?.isAlone == true },
+        engineOf = { channel -> engineOf(listOf(channel) + lists.value.channels[channel]?.variants.orEmpty().map { it.channel }) },
+    )
+
+    private class Offered(
+        val ticked: Selection<Channel>,
+        val groups: List<ChannelGroup<Channel>>,
+        val here: String?,
+        val lists: ChannelLists,
+        val actions: List<BatchAction>,
+    )
+
+    /** [gesture] itself, which another one may equal; [writtenAt] is null until it is written. */
+    private data class AskedMove(val gesture: OrganizeGesture.Move<Channel>, val writtenAt: ComparableTimeMark? = null) {
+        /** Whether [shown] may not have it: it was read before, or is about to be made again. */
+        fun isAwaitedBy(shown: ChannelLists) = writtenAt == null || shown.readAt < writtenAt || !shown.isCurrent
+    }
+}
