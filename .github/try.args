@@ -1,0 +1,8 @@
+:desktop:test
+:ui-app:compileKotlinJvm
+:ui-app:jvmTest
+--tests
+*UiAppHardcodedTextTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*ResourcesParityTest
