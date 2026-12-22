@@ -1,0 +1,15 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+io.github.zimbrel.qorvel.tv.vault.VaultPackageTest
+--tests
+io.github.zimbrel.qorvel.tv.vault.VaultScreenTest
+--tests
+io.github.zimbrel.qorvel.tv.secret.*
+--tests
+io.github.zimbrel.qorvel.tv.sources.*
+--tests
+io.github.zimbrel.qorvel.tv.settings.*
+--tests
+io.github.zimbrel.qorvel.tv.work.*
+--tests
+io.github.zimbrel.qorvel.tv.ui.text.*
