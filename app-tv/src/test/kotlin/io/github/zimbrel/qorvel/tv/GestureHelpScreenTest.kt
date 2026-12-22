@@ -1,0 +1,199 @@
+package io.github.zimbrel.qorvel.tv
+
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.waitUntilExactlyOneExists
+import io.github.zimbrel.qorvel.core.remote.Gesture
+import io.github.zimbrel.qorvel.core.remote.KeyBinding
+import io.github.zimbrel.qorvel.core.remote.RemoteAction
+import io.github.zimbrel.qorvel.core.remote.RemoteContext
+import io.github.zimbrel.qorvel.core.remote.RemoteKeys
+import io.github.zimbrel.qorvel.core.remote.RemoteMapping
+import io.github.zimbrel.qorvel.tv.channels.LIST_GROUPS_TAG
+import io.github.zimbrel.qorvel.tv.profiles.PIN_FIELD_TAG
+import io.github.zimbrel.qorvel.tv.remote.RemoteControls
+import io.github.zimbrel.qorvel.tv.settings.GESTURE_HELP_TAG
+import io.github.zimbrel.qorvel.tv.settings.SettingEnd
+import io.github.zimbrel.qorvel.tv.sources.SourceTestApp.Companion.TIMEOUT_MS
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** What the remote does, read from the settings: nothing there is a setting, and it follows what was set. */
+@OptIn(ExperimentalTestApi::class)
+class GestureHelpScreenTest : ProfilesAppTest() {
+
+    private fun says(text: String) = compose.onAllNodes(hasContentDescription(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun awaitSaid(text: String) = compose.waitUntil(TIMEOUT_MS) { says(text) }
+
+    /** The whole of what is read aloud, not a part of it. */
+    private fun awaitSaidAlone(text: String) = compose.waitUntilExactlyOneExists(hasContentDescription(text), TIMEOUT_MS)
+
+    /** Two presses from the settings as they open. */
+    private fun openHelp() {
+        openSettings("Aide")
+        press(Remote.OK, Remote.OK)
+        compose.waitUntilExactlyOneExists(hasTestTag(GESTURE_HELP_TAG), TIMEOUT_MS)
+        awaitSaid("Direct. ")
+    }
+
+    private fun closeHelp() {
+        back()
+        awaitFocus("Gestes de la télécommande")
+        compose.onNode(hasTestTag(GESTURE_HELP_TAG)).assertDoesNotExist()
+        leaveSettings("Aide")
+        awaitCursor("Delta")
+    }
+
+    private fun set(vararg changes: Pair<KeyBinding, RemoteAction>) {
+        val mapping = changes.fold(graph.remote.value.mapping) { mapping, (key, action) -> mapping.with(key, action) }
+        assertEquals(SettingEnd.DONE, runBlocking { graph.changeRemote({ it.copy(mapping = mapping) }).await() })
+    }
+
+    /** All that is read aloud from the first line of the tab to the last. */
+    private fun linesOfTheTab(): List<String> {
+        val read = mutableListOf(spoken())
+        repeat(60) {
+            press(Remote.DOWN)
+            spoken().let { if (it != read.last()) read += it }
+        }
+        return read
+    }
+
+    private fun spoken() = compose.onNode(hasContentDescription(" : ", substring = true)).fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
+
+    @Test
+    fun theHelpIsTwoPressesFromTheSettingsWithATabForEachScreen() {
+        graph = app.start()
+        showPortal()
+        openHelp()
+        awaitSaid("Réglages : 4 appuis (Retour, Retour, Haut, OK). Quitter QorveL : 2 appuis (Retour tenu, OK). Revenir au direct depuis un autre écran : 1 appui (Retour tenu). Haut, 1 appui : Chaîne précédente")
+
+        // Nothing is before the first tab nor after the last one.
+        press(Remote.LEFT)
+        awaitSaid("Direct. ")
+        for (tab in listOf("Liste des chaînes", "Guide", "Films", "Recherche", "Réglages")) {
+            press(Remote.RIGHT)
+            awaitSaid("$tab. Retour : remonte d’un niveau, jusqu’au menu principal · Retour tenu : revenir au direct. ")
+            compose.onNode(hasTestTag(GESTURE_HELP_TAG)).assertIsFocused()
+        }
+        press(Remote.RIGHT)
+        awaitSaid("Réglages. ")
+        press(Remote.LEFT)
+        awaitSaid("Recherche. ")
+        closeHelp()
+    }
+
+    /** A line is read alone, the tab having been; OK sets nothing. */
+    @Test
+    fun theLinesAreReadOneByOneAndNothingIsSet() {
+        graph = app.start()
+        showPortal()
+        openHelp()
+        press(Remote.DOWN, Remote.UP)
+        awaitSaidAlone("Haut, 1 appui : Chaîne précédente")
+        press(Remote.OK)
+        awaitSaidAlone("Haut, 1 appui : Chaîne précédente")
+        compose.onNode(hasTestTag(GESTURE_HELP_TAG)).assertIsFocused()
+
+        val lines = linesOfTheTab()
+        for (line in listOf(
+            "OK, 1 appui : Bandeau affiché : l’ouvrir en grand", "OK, tenu : Choisir la qualité", "Retour, tenu : Quitter QorveL, fixe", "Retour, 2 appuis rapides : Quitter la chaîne",
+        )) assertTrue("$line in $lines", line in lines)
+        assertEquals("0 à 9, 1 appui : Numéro de chaîne", lines.last())
+        assertEquals(RemoteControls(), graph.remote.value)
+    }
+
+    /** The list has one column: its arrows are named after what they show, the groups over the channels on one side. */
+    @Test
+    fun theArrowsOfTheListAreSaidToLeadWhereTheyDo() {
+        graph = app.start()
+        showPortal()
+        openHelp()
+        press(Remote.RIGHT)
+        awaitSaid("Liste des chaînes. ")
+        val lines = linesOfTheTab()
+        assertTrue("$lines", lines.containsAll(listOf("Gauche, 1 appui : Vers les groupes, fixe", "Droite, 1 appui : Vers les programmes, fixe")))
+        closeHelp()
+
+        press(Remote.LEFT)
+        compose.waitUntilExactlyOneExists(hasTestTag(LIST_GROUPS_TAG), TIMEOUT_MS)
+        press(Remote.RIGHT)
+        compose.waitUntilDoesNotExist(hasTestTag(LIST_GROUPS_TAG), TIMEOUT_MS)
+    }
+
+    @Test
+    fun theMoviesHaveTheirTab() {
+        graph = app.start()
+        showPortal()
+        openHelp()
+        press(Remote.RIGHT, Remote.RIGHT, Remote.RIGHT)
+        awaitSaid("Films. ")
+        val lines = linesOfTheTab()
+        for (line in listOf(
+            "Haut, 1 appui : Liste et fiche : Naviguer, fixe", "OK, 1 appui : Pendant un film : Pause ou lecture, fixe", "Retour, 1 appui : Pendant un film : Arrêter, fixe",
+            "Retour, tenu : Revenir au direct, fixe", "Lecture/Pause, 1 appui : Pendant un film : Pause ou lecture, fixe",
+        )) assertTrue("$line in $lines", line in lines)
+    }
+
+    @Test
+    fun whatIsSetIsSaidAsTheHelpOpensAgainUntilItIsTakenBack() {
+        graph = app.start()
+        showPortal()
+        openHelp()
+        closeHelp()
+
+        set(
+            KeyBinding(RemoteContext.LIVE, RemoteKeys.DPAD_UP, Gesture.SHORT) to RemoteAction.SEARCH,
+            KeyBinding(RemoteContext.LIVE_OVERLAY, RemoteKeys.DPAD_DOWN, Gesture.SHORT) to RemoteAction.NONE,
+            KeyBinding(RemoteContext.LIVE, RemoteKeys.GUIDE, Gesture.SHORT) to RemoteAction.NONE,
+        )
+        openHelp()
+        awaitSaid("Haut, 1 appui : Recherche")
+        val lines = linesOfTheTab()
+        assertTrue("$lines", "Bas, 1 appui : Bandeau masqué : Chaîne suivante" in lines)
+        assertTrue("silenced: $lines", lines.none { it.startsWith("Guide, 1 appui") })
+        closeHelp()
+
+        assertEquals(SettingEnd.DONE, runBlocking { graph.changeRemote({ RemoteControls(RemoteMapping()) }).await() })
+        openHelp()
+        awaitSaid("Haut, 1 appui : Chaîne précédente")
+        assertTrue(linesOfTheTab().any { it.startsWith("Guide, 1 appui") })
+    }
+
+    /** Whatever Back leads to on the live screen, the ways that start by it are said while they are right alone. */
+    @Test
+    fun theWaysAreNotSaidOnceBackLeadsElsewhere() {
+        graph = app.start()
+        showPortal()
+        set(KeyBinding(RemoteContext.LIVE, RemoteKeys.BACK, Gesture.SHORT) to RemoteAction.GUIDE)
+        openHelp()
+        assertFalse(says("4 appuis"))
+    }
+
+    @Test
+    fun aChildReadsItWithoutAPin() {
+        graph = app.start()
+        showPortal()
+        val child = child()
+        runBlocking { assertTrue(graph.useProfile(child).await()) }
+        awaitCursor("Delta")
+        openHelp()
+        press(Remote.OK, Remote.RIGHT, Remote.OK)
+        awaitSaid("Liste des chaînes. ")
+        // No movie in its main menu, nor here.
+        for (tab in listOf("Guide", "Recherche", "Réglages")) {
+            press(Remote.RIGHT)
+            awaitSaid("$tab. ")
+        }
+        compose.onNode(hasTestTag(PIN_FIELD_TAG)).assertDoesNotExist()
+        compose.onNode(hasText("Boutons")).assertDoesNotExist()
+    }
+}

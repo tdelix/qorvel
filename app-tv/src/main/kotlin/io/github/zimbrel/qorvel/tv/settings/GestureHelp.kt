@@ -1,0 +1,154 @@
+package io.github.zimbrel.qorvel.tv.settings
+
+import io.github.zimbrel.qorvel.core.remote.DefaultRemoteTable
+import io.github.zimbrel.qorvel.core.remote.Gesture
+import io.github.zimbrel.qorvel.core.remote.KeyBinding
+import io.github.zimbrel.qorvel.core.remote.KeyPress
+import io.github.zimbrel.qorvel.core.remote.NavigationGuard
+import io.github.zimbrel.qorvel.core.remote.RemoteAction
+import io.github.zimbrel.qorvel.core.remote.RemoteContext
+import io.github.zimbrel.qorvel.core.remote.RemoteKeys
+import io.github.zimbrel.qorvel.core.remote.RemoteMapping
+import io.github.zimbrel.qorvel.tv.remote.DefaultMapping
+import io.github.zimbrel.qorvel.tv.remote.GestureDetector
+
+/**
+ * A screen of the help, in the order they show: what the keys do on [context], and on [banner] where they may do something else once the
+ * banner shows. Every screen that reads the mapping has its own; that of the movies does not read it, and what its keys do is that of the
+ * default table, fixed.
+ */
+internal enum class HelpTab(val context: RemoteContext, val banner: RemoteContext? = null) {
+    LIVE(RemoteContext.LIVE, banner = RemoteContext.LIVE_OVERLAY),
+    LIST(RemoteContext.LIVE_CHANNELS),
+    GUIDE(RemoteContext.GUIDE),
+    MOVIES(RemoteContext.VOD_BROWSE),
+    SEARCH(RemoteContext.BROWSE),
+    SETTINGS(RemoteContext.SETTINGS),
+}
+
+/** When a line of the help holds. */
+internal enum class HelpWhen {
+    ON_THE_SCREEN,
+
+    /** Until the banner shows: the press does nothing then. */
+    BANNER_HIDDEN,
+
+    /** Once the banner shows, where the press does something else. */
+    BANNER_SHOWN,
+
+    /** Once the banner shows: the press that calls it then opens it in full. */
+    BANNER_OPENS,
+
+    /** Among the movies, until one plays. */
+    MOVIES_SHOWN,
+
+    /** While a movie plays or is paused. */
+    MOVIE_PLAYS,
+}
+
+/** What a [gesture] on any of [keys] does; [isFixed] when no setting changes it. [RemoteAction.NAVIGATE] is the screen's own navigation. */
+internal data class HelpLine(val keys: List<Int>, val gesture: Gesture, val action: RemoteAction, val isFixed: Boolean, val holds: HelpWhen = HelpWhen.ON_THE_SCREEN)
+
+/** Where a [HelpPath] leads: from the live screen, or back to it from any other. */
+internal enum class HelpGoal { SETTINGS, QUIT, LIVE }
+
+/** The [presses] that lead to [goal], to be counted. */
+internal data class HelpPath(val goal: HelpGoal, val presses: List<KeyPress>)
+
+/**
+ * What the help says of [tab]; [goesUp] when a short Back goes up one level there, and a long one back to live, [opensBanner] when the arrows
+ * and OK are those of the banner once it is open in full.
+ */
+internal data class HelpPage(val tab: HelpTab, val lines: List<HelpLine>, val goesUp: Boolean, val paths: List<HelpPath>, val opensBanner: Boolean)
+
+/**
+ * What every gesture does on every screen under [mapping]. It is read from [GestureDetector.felt], as the table that sets the keys is:
+ * what does nothing is left out, and nothing is said that the remote does not do.
+ *
+ * @param hasMovies whether the profile in use is shown the movies.
+ */
+internal fun gestureHelp(mapping: RemoteMapping, hasMovies: Boolean): List<HelpPage> {
+    val keys = openRemoteTable(mapping).keys.filter { it !in RemoteKeys.DIGITS }.map(::listOf)
+    return HelpTab.entries.filter { it != HelpTab.MOVIES || hasMovies }.map { tab ->
+        if (tab == HelpTab.MOVIES) return@map HelpPage(tab, keys.flatMap { linesOfTheMovies(it.single()) }, goesUp = true, paths = emptyList(), opensBanner = false)
+        val digits = if (mapping.isSameForDigits(tab)) listOf(RemoteKeys.DIGITS) else RemoteKeys.DIGITS.map(::listOf)
+        HelpPage(tab, (keys + digits).flatMap { mapping.lines(tab, it) }, mapping.goesUp(tab), if (tab == HelpTab.LIVE) mapping.paths() else emptyList(), mapping.leadsInTheBanner(tab))
+    }
+}
+
+private fun RemoteMapping.isSameForDigits(tab: HelpTab): Boolean =
+    RemoteKeys.DIGITS.map { digit -> lines(tab, listOf(digit)).map { it.copy(keys = RemoteKeys.DIGITS) } }.distinct().size == 1
+
+/** The lines of [keys], which all do the same. */
+private fun RemoteMapping.lines(tab: HelpTab, keys: List<Int>): List<HelpLine> = Gesture.entries.flatMap { gesture ->
+    val press = KeyPress(keys.first(), gesture)
+    fun line(context: RemoteContext, action: RemoteAction, holds: HelpWhen) =
+        HelpLine(keys, gesture, action, NavigationGuard.isProtected(press.on(context)), holds)
+
+    val onScreen = said(tab.context, press)
+    val onBanner = tab.banner?.let { said(it, press) }
+    val underBanner = tab.banner?.let { banner ->
+        when (val action = onBanner) {
+            null -> null
+            // The live screen makes another use of it once the banner shows.
+            RemoteAction.INFO_BANNER -> line(banner, action, HelpWhen.BANNER_OPENS)
+            else -> line(banner, action, HelpWhen.BANNER_SHOWN).takeIf { action != onScreen }
+        }
+    }
+    val whenOnScreen = if (tab.banner != null && onBanner == null) HelpWhen.BANNER_HIDDEN else HelpWhen.ON_THE_SCREEN
+    listOfNotNull(onScreen?.let { line(tab.context, it, whenOnScreen) }, underBanner)
+}
+
+/** The lines of [key] on the movies: what the default table gives it there, but for what they do not do, such as moving in a movie. */
+private fun linesOfTheMovies(key: Int): List<HelpLine> = Gesture.entries.flatMap { gesture ->
+    val press = KeyPress(key, gesture)
+    fun line(context: RemoteContext, does: Set<RemoteAction>, holds: HelpWhen) =
+        DefaultMapping.actionFor(context, key, gesture)?.takeIf { it in does && (it != RemoteAction.NAVIGATE || navigates(context, press)) }
+            ?.let { HelpLine(listOf(key), gesture, it, isFixed = true, holds) }
+
+    listOfNotNull(
+        // The app's own, over a movie too.
+        line(RemoteContext.VOD_BROWSE, setOf(RemoteAction.BACK_TO_LIVE), HelpWhen.ON_THE_SCREEN),
+        line(RemoteContext.VOD_BROWSE, setOf(RemoteAction.NAVIGATE, RemoteAction.GO_BACK), HelpWhen.MOVIES_SHOWN),
+        line(RemoteContext.VOD_PLAYER, setOf(RemoteAction.PLAY_PAUSE, RemoteAction.STOP), HelpWhen.MOVIE_PLAYS),
+    )
+}
+
+/** What [press] is said to do on [context], null when there is nothing to say. */
+private fun RemoteMapping.said(context: RemoteContext, press: KeyPress): RemoteAction? =
+    when (val action = GestureDetector.felt(this, context, press.keyCode, press.gesture)) {
+        RemoteAction.NONE -> null
+        // Also what any key that keeps its role resolves to: only those the screen does navigate with are said to.
+        RemoteAction.NAVIGATE -> action.takeIf { navigates(context, press) }
+        else -> action
+    }
+
+private fun navigates(context: RemoteContext, press: KeyPress): Boolean =
+    generateSequence(context) { it.parent }.firstNotNullOfOrNull { DefaultRemoteTable.bindings[press.on(it)] } == RemoteAction.NAVIGATE
+
+/** The arrows are the banner's own once it is open in full, unless silenced or set to open it, which then act as OK; OK acts there as long as it opens it. */
+private fun RemoteMapping.leadsInTheBanner(tab: HelpTab): Boolean {
+    val banner = tab.banner ?: return false
+    return said(banner, OK) == RemoteAction.INFO_BANNER && RemoteKeys.ARROWS.none { said(banner, KeyPress(it, Gesture.SHORT)) in setOf(null, RemoteAction.INFO_BANNER) }
+}
+
+private fun RemoteMapping.goesUp(tab: HelpTab): Boolean =
+    said(tab.context, BACK) == RemoteAction.GO_BACK && said(tab.context, LONG_BACK) == RemoteAction.BACK_TO_LIVE
+
+/** None once a short Back does something else on the live screen: they would lead elsewhere. */
+private fun RemoteMapping.paths(): List<HelpPath> =
+    if (listOf(RemoteContext.LIVE, RemoteContext.LIVE_OVERLAY).all { said(it, BACK) == RemoteAction.HIDE_OVERLAY_OR_CHANNEL_LIST }) PATHS else emptyList()
+
+private fun KeyPress.on(context: RemoteContext) = KeyBinding(context, keyCode, gesture)
+
+private val BACK = KeyPress(RemoteKeys.BACK, Gesture.SHORT)
+private val LONG_BACK = KeyPress(RemoteKeys.BACK, Gesture.LONG)
+private val OK = KeyPress(RemoteKeys.DPAD_CENTER, Gesture.SHORT)
+
+private val PATHS = listOf(
+    // The list, the main menu above it, then its last entry, which Up reaches from the first.
+    HelpPath(HelpGoal.SETTINGS, listOf(BACK, BACK, KeyPress(RemoteKeys.DPAD_UP, Gesture.SHORT), OK)),
+    // Asked by a long Back, the question opens on the answer that quits.
+    HelpPath(HelpGoal.QUIT, listOf(LONG_BACK, OK)),
+    HelpPath(HelpGoal.LIVE, listOf(LONG_BACK)),
+)
