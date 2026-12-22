@@ -1,0 +1,306 @@
+package io.github.zimbrel.qorvel.tv
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onNodeWithTag
+import io.github.zimbrel.qorvel.core.db.ListedProgramme
+import io.github.zimbrel.qorvel.core.sources.SourceEntry
+import io.github.zimbrel.qorvel.teststreams.WatchedConnections
+import io.github.zimbrel.qorvel.tv.channels.CHANNEL_LIST_TAG
+import io.github.zimbrel.qorvel.tv.live.INSET_TAG
+import io.github.zimbrel.qorvel.tv.movies.MOVIES_CARD_TAG
+import io.github.zimbrel.qorvel.tv.movies.MOVIES_LIST_TAG
+import io.github.zimbrel.qorvel.tv.movies.MOVIES_PLAY_TAG
+import io.github.zimbrel.qorvel.tv.movies.MOVIES_TAG
+import io.github.zimbrel.qorvel.tv.movies.MOVIE_SIGN_TAG
+import io.github.zimbrel.qorvel.tv.reminders.REMINDER_TAG
+import io.github.zimbrel.qorvel.tv.rail.RAIL_TAG
+import io.github.zimbrel.qorvel.tv.search.SEARCH_TAG
+import io.github.zimbrel.qorvel.tv.settings.SETTINGS_TAG
+import io.github.zimbrel.qorvel.tv.sources.SourceTestApp.Companion.PASSWORD
+import io.github.zimbrel.qorvel.tv.sources.SourceTestApp.Companion.TIMEOUT_MS
+import io.github.zimbrel.qorvel.tv.sources.SourceTestApp.Companion.USER
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * From a channel to a movie and back, over the whole app: its panel sends each stream on through a relay that sees its connections as a
+ * provider would, and never sees two at once. Fictive values only.
+ */
+@OptIn(ExperimentalTestApi::class)
+class MovieConnectionsTest : ProfilesAppTest() {
+
+    private var connections: WatchedConnections? = null
+    private val relay get() = checkNotNull(connections)
+
+    @After
+    fun closeRelay() {
+        connections?.close()
+    }
+
+    /** Gamma plays in the window above the list. */
+    private fun openAndPlay() {
+        openTheList()
+        press(Remote.OK)
+        awaitStream(1, LIVE)
+        awaitTag(INSET_TAG)
+    }
+
+    /** @param isWatched its panel is behind the relay too, the requests for its lists seen as its streams are. */
+    private fun openTheList(isWatched: Boolean = false) {
+        graph = app.start()
+        connections = WatchedConnections(app.server.port)
+        app.serveXtream()
+        app.answer("/panel/player_api.php#get_vod_categories", """[{"category_id":"21","category_name":"Action"}]""")
+        app.answer("/panel/player_api.php#get_vod_streams", """[{"stream_id":2001,"name":"Fictive Film","category_id":"21","container_extension":"mkv"}]""")
+        sendOn("/panel/live/$USER/$PASSWORD/7.ts", LIVE)
+        sendOn("/panel/movie/$USER/$PASSWORD/2001.mkv", MOVIE)
+        runBlocking {
+            val resolved = SourceEntry.Xtream(if (isWatched) relay.url("/panel") else app.address("/panel"), USER, PASSWORD).resolve()
+            graph.importer.await().import(graph.sources.await().add("Fictive", resolved.addresses.single(), resolved.secrets))
+        }
+        show()
+        awaitCursor("Gamma")
+    }
+
+    private fun sendOn(route: String, to: String) {
+        app.answer(route) { MockResponse.Builder().code(302).addHeader("Location", relay.url(to)).build() }
+        app.answer(to) { app.heldStream() }
+    }
+
+    private fun has(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun awaitTag(tag: String) = compose.waitUntil(TIMEOUT_MS) { has(tag) }
+
+    private fun awaitOnTheRail(entry: String) = compose.waitUntilExactlyOneExists(isFocused() and hasText(entry) and hasAnyAncestor(hasTestTag(RAIL_TAG)), TIMEOUT_MS)
+
+    private val streams = mutableListOf<String>()
+
+    /** The [count]th stream since the start is open, alone, and is [path]. */
+    private fun awaitStream(count: Int, path: String) {
+        compose.waitUntil(TIMEOUT_MS) {
+            streams += app.routes().filter { it == LIVE || it == MOVIE }
+            relay.openedSoFar() == count && relay.openNow() == 1 && streams.size == count
+        }
+        assertEquals(path, streams.last())
+        assertEquals("streams open at once, as the provider saw them", 1, relay.most())
+    }
+
+    private fun toTheMovies() {
+        toTheRail()
+        press(Remote.DOWN)
+        awaitOnTheRail("Films")
+        press(Remote.OK)
+        awaitTag(MOVIES_TAG)
+        awaitFocus("Action")
+    }
+
+    /** From the channel in its window to the movie on the whole screen. */
+    private fun playTheMovie() {
+        toTheMovies()
+        // Gone before any movie is asked for.
+        compose.waitUntil(TIMEOUT_MS) { relay.openNow() == 0 }
+        press(Remote.OK)
+        awaitTag(MOVIES_LIST_TAG)
+        awaitFocus("Fictive Film")
+        press(Remote.OK)
+        compose.waitUntilExactlyOneExists(isFocused() and hasTestTag(MOVIES_PLAY_TAG), TIMEOUT_MS)
+        press(Remote.OK)
+        awaitTag(MOVIE_SIGN_TAG)
+        awaitStream(2, MOVIE)
+        awaitRefreshesHeldBack()
+    }
+
+    /** A refresh is one more connection to the provider of what plays. */
+    private fun awaitRefreshesHeldBack() {
+        compose.waitUntil(TIMEOUT_MS) { graph.priority.isPlaying }
+        compose.waitForIdle()
+        assertTrue("the refreshes run beside what plays", graph.priority.isPlaying)
+    }
+
+    @Test
+    fun backOutOfTheMoviesOneLevelAtATimeTheChannelPlaysAgain() {
+        openAndPlay()
+        playTheMovie()
+        back()
+        awaitTag(MOVIES_CARD_TAG)
+        compose.waitUntil(TIMEOUT_MS) { relay.openNow() == 0 }
+        back()
+        awaitTag(MOVIES_LIST_TAG)
+        back()
+        awaitFocus("Action")
+        assertEquals("nothing plays over the movies", 2, relay.openedSoFar())
+        back()
+        awaitOnTheRail("Films")
+        assertEquals("nothing plays over the movies", 2, relay.openedSoFar())
+        fromTheRailToTheList()
+        awaitCursor("Gamma")
+        assertTrue(has(INSET_TAG))
+        assertFalse(has(MOVIES_TAG))
+        awaitStream(3, LIVE)
+        awaitRefreshesHeldBack()
+    }
+
+    /** The screen that takes the place of the movies has the channel in its window again, opened once. */
+    @Test
+    fun eachEntryOfTheRailGivesTheChannelBackInItsWindow() {
+        openAndPlay()
+        toTheMovies()
+        var opened = 1
+        for ((downs, tag) in listOf(2 to SEARCH_TAG, 4 to SETTINGS_TAG)) {
+            compose.waitUntil(TIMEOUT_MS) { relay.openNow() == 0 }
+            back()
+            awaitOnTheRail("Films")
+            repeat(downs) { press(Remote.DOWN) }
+            press(Remote.OK)
+            awaitTag(tag)
+            awaitTag(INSET_TAG)
+            awaitStream(++opened, LIVE)
+            awaitRefreshesHeldBack()
+            back()
+            compose.waitUntilExactlyOneExists(hasTestTag(RAIL_TAG), TIMEOUT_MS)
+            repeat(downs) { press(Remote.UP) }
+            awaitOnTheRail("Films")
+            press(Remote.OK)
+            awaitTag(MOVIES_TAG)
+            awaitFocus("Action")
+        }
+    }
+
+    /** From the rail above the movies, as from any other screen. */
+    @Test
+    fun aLongBackFromTheRailOverTheMoviesLeadsToTheChannel() {
+        openAndPlay()
+        toTheMovies()
+        compose.waitUntil(TIMEOUT_MS) { relay.openNow() == 0 }
+        back()
+        awaitOnTheRail("Films")
+        holdBack()
+        compose.waitUntil(TIMEOUT_MS) { has(PLAYER_TAG) && !has(RAIL_TAG) }
+        awaitStream(2, LIVE)
+        listOf(MOVIES_TAG, CHANNEL_LIST_TAG, QUIT_DIALOG_TAG).forEach { assertFalse(it, has(it)) }
+        awaitRefreshesHeldBack()
+    }
+
+    @Test
+    fun aLongBackFromTheMovieLeadsToTheChannel() {
+        openAndPlay()
+        playTheMovie()
+        holdBack()
+        compose.waitUntil(TIMEOUT_MS) { has(PLAYER_TAG) && !has(MOVIE_SIGN_TAG) }
+        awaitStream(3, LIVE)
+        listOf(MOVIES_TAG, CHANNEL_LIST_TAG).forEach { assertFalse(it, has(it)) }
+        awaitRefreshesHeldBack()
+    }
+
+    @Test
+    fun aChannelWatchedFromAReminderTakesThePlaceOfTheMovie() {
+        openAndPlay()
+        playTheMovie()
+        runBlocking {
+            val channel = graph.channelLists().filterNotNull().first().channels.keys.single()
+            val now = Clock.System.now()
+            graph.reminders(inUse()).set(channel, ListedProgramme(now - 10.minutes, now + 50.minutes, "Magazine")).await()
+        }
+        compose.waitUntilExactlyOneExists(isFocused() and hasAnyAncestor(hasTestTag(REMINDER_TAG)), TIMEOUT_MS)
+        // A key pressed just as it comes is no answer.
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.waitForIdle()
+        press(Remote.OK)
+        compose.waitUntil(TIMEOUT_MS) { has(PLAYER_TAG) && !has(MOVIE_SIGN_TAG) }
+        awaitStream(3, LIVE)
+        compose.onNodeWithTag(PLAYER_TAG).assertIsFocused()
+        awaitRefreshesHeldBack()
+    }
+
+    /** The catalogue is long to read, and a movie may be opened before its end: it lets go of its connection first, and is read again after. */
+    @Test
+    fun aMovieOpenedWhileTheCatalogueIsReadHasTheOnlyConnectionAndTheListKeepsItsPlace() {
+        openTheList(isWatched = true)
+        val movies = (3_000..3_999).joinToString(",") { """{"stream_id":$it,"name":"Film $it","category_id":"21","container_extension":"mkv"}""" }
+        app.answer(CATALOGUE) { app.heldStream(start = "[$movies,") }
+        sendOn("/panel/movie/$USER/$PASSWORD/3002.mkv", MOVIE)
+        toTheMovies()
+        await("Film 3000")
+        press(Remote.OK)
+        awaitFocus("Film 3000")
+        press(Remote.RIGHT, Remote.RIGHT)
+        awaitFocus("Film 3002")
+        press(Remote.OK)
+        compose.waitUntilExactlyOneExists(isFocused() and hasTestTag(MOVIES_PLAY_TAG), TIMEOUT_MS)
+        assertEquals("the catalogue is still on its way", 1, relay.openNow())
+        app.routes()
+        press(Remote.OK)
+        awaitRoutes(MOVIE)
+        assertEquals(1, relay.openNow())
+        assertEquals("the catalogue beside the movie, as the provider saw them", 1, relay.most())
+        awaitRefreshesHeldBack()
+
+        app.answer(CATALOGUE, "[$movies]")
+        back()
+        awaitTag(MOVIES_CARD_TAG)
+        awaitRoutes(CATALOGUE)
+        assertEquals("the movie beside the catalogue, as the provider saw them", 1, relay.most())
+        back()
+        awaitFocus("Film 3002")
+    }
+
+    /** The movie goes first: the poster on its way lets go of its connection, and none is asked for while it plays. */
+    @Test
+    fun aMovieOpenedWhileThePostersComeHasTheOnlyConnection() {
+        openTheList()
+        app.answer(
+            CATALOGUE,
+            (1..4).joinToString(",", "[", "]") { """{"stream_id":200$it,"name":"Film $it","category_id":"21","container_extension":"mkv","stream_icon":"${relay.url("/poster/$it.jpg")}"}""" },
+        )
+        (1..4).forEach { app.answer("/poster/$it.jpg") { app.heldStream(start = "x") } }
+        toTheMovies()
+        awaitTag(MOVIES_LIST_TAG)
+        val posters = mutableListOf<String>()
+        fun asked() = app.routes().let { routes -> posters += routes.filter { "/poster/" in it }; routes }
+        compose.waitUntil(TIMEOUT_MS) { asked(); posters.isNotEmpty() && relay.openNow() == 1 }
+        press(Remote.OK)
+        awaitFocus("Film 1")
+        press(Remote.OK)
+        compose.waitUntilExactlyOneExists(isFocused() and hasTestTag(MOVIES_PLAY_TAG), TIMEOUT_MS)
+        compose.waitUntil(TIMEOUT_MS) { asked(); posters.size > 1 && relay.openNow() == 1 }
+        posters.clear()
+        press(Remote.OK)
+        val streams = mutableListOf<String>()
+        compose.waitUntil(TIMEOUT_MS) { streams += asked().filter { it == MOVIE }; streams.isNotEmpty() && relay.openNow() == 1 }
+        awaitRefreshesHeldBack()
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals("a poster beside the movie, as the provider saw them", 1, relay.most())
+        asked()
+        assertEquals(emptyList<String>(), posters)
+    }
+
+    /** [last] is asked for, and the catalogue is not before it. */
+    private fun awaitRoutes(last: String) {
+        val asked = mutableListOf<String>()
+        compose.waitUntil(TIMEOUT_MS) {
+            asked += app.routes()
+            last in asked
+        }
+        assertEquals(listOf(last), asked.filter { it == CATALOGUE || it == MOVIE })
+    }
+
+    private companion object {
+        const val CATALOGUE = "/panel/player_api.php#get_vod_streams"
+        const val LIVE = "/sent-on/live.ts"
+        const val MOVIE = "/sent-on/movie.mkv"
+    }
+}
