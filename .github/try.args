@@ -1,0 +1,7 @@
+:core:jvmTest
+:sync-client:test
+:app-tv:testGithubDebugUnitTest
+--tests
+*VaultPackageTest
+:server:test
+:spec-store:test
