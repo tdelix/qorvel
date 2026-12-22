@@ -1,0 +1,10 @@
+:ui-app:jvmTest
+--tests
+*LiveSurfaceTest
+--tests
+*LiveSessionTest
+--tests
+*MainFrameTest
+--tests
+*UiAppHardcodedTextTest
+:ui-app:compileAndroidMain
