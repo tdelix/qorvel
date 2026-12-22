@@ -1,0 +1,5 @@
+-- Version 18 to 19: how many wrong PINs a profile was given, and until when it takes no other.
+-- The CREATE TABLE of Profile.sq repeats the text these statements leave in sqlite_master.
+
+ALTER TABLE profile ADD COLUMN pin_failures INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE profile ADD COLUMN pin_wait_until INTEGER;
