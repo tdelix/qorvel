@@ -1,0 +1,5 @@
+:app-tv:compileGithubDebugAndroidTestKotlin
+:app-tv:testGithubDebugUnitTest
+--tests
+*VaultPackageTest*
+:sync-client:test
