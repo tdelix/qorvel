@@ -1,0 +1,100 @@
+package io.github.zimbrel.qorvel.ui.live
+
+import io.github.zimbrel.qorvel.core.catchup.ReplaySlot
+import io.github.zimbrel.qorvel.tv.live.LivePlayback
+import io.github.zimbrel.qorvel.tv.live.LiveReplay
+import io.github.zimbrel.qorvel.tv.live.ReplayItem
+import io.github.zimbrel.qorvel.tv.live.openReplay
+import kotlin.time.Duration
+import io.github.zimbrel.qorvel.tv.live.LivePlayer
+import io.github.zimbrel.qorvel.tv.live.LiveState
+import io.github.zimbrel.qorvel.tv.live.neighbour
+import io.github.zimbrel.qorvel.tv.live.openLive
+import io.github.zimbrel.qorvel.tv.live.pause
+import io.github.zimbrel.qorvel.tv.player.PlaybackEngine
+import io.github.zimbrel.qorvel.tv.player.PlaybackItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * What the live screen of the phone, the tablet and the desktop app lives on: one engine, created by the caller and kept while the screen
+ * is, the channel asked for, and what the touches changed of the controls. One stream at a time: [LivePlayer] closes what plays before it
+ * asks the address of the next, and a zap that comes while another waits for its address abandons that one.
+ *
+ * [channels] are those of the group the channel plays in, in the order of the list; [itemOf] composes the address, for each try, and waits
+ * for what must not be open beside it. Nothing runs once [close]d, and nothing before [start]: no task outlives the window.
+ */
+class LiveSession<C : Any>(
+    private val scope: CoroutineScope,
+    private val engine: PlaybackEngine<*>,
+    private val channels: StateFlow<List<C>>,
+    first: C,
+    private val itemOf: suspend (C) -> PlaybackItem,
+    private val replayOf: suspend (C, ReplaySlot, Duration) -> ReplayItem? = { _, _, _ -> null },
+) {
+    private val wanted = MutableStateFlow(openLive(first))
+    private val mutableTouch = MutableStateFlow(TouchState())
+    private var job: Job? = null
+    private var closed = false
+
+    private val player = LivePlayer(engine, wanted, replayOf = replayOf, itemOf = { channel -> itemOf(channel) })
+
+    /** The channel asked for and whether it is paused. */
+    val state: StateFlow<LiveState<C>> = wanted.asStateFlow()
+
+    /** What the screen says of the channel. */
+    val playback: StateFlow<LivePlayback> get() = player.playback
+
+    /** The controls and the fullscreen. */
+    val touch: StateFlow<TouchState> = mutableTouch.asStateFlow()
+
+    /** Starts playing the channel; once only, and never after [close]. */
+    fun start() {
+        if (closed || job != null) return
+        job = scope.launch { player.run() }
+    }
+
+    /** What a touch asks for: the new state of the controls, and whether Back leaves the screen. */
+    fun touched(touch: Touch): Boolean {
+        val step = mutableTouch.value.after(touch)
+        mutableTouch.value = step.state
+        step.zap?.let(::zap)
+        return step.leaves
+    }
+
+    /** The next channel of the group, or the previous one, going round it. */
+    fun zap(forward: Boolean) {
+        if (closed) return
+        val current = wanted.value.channel
+        neighbour(channels.value, current, forward)?.let { wanted.value = openLive(it) }
+    }
+
+    /** The channel asked for by the list or the guide. */
+    fun tune(channel: C) {
+        if (!closed) wanted.value = openLive(channel)
+    }
+
+    /** A programme [replay] of [channel] that the viewer chose to see again, from its beginning; the live comes after it. */
+    fun tuneReplay(channel: C, replay: LiveReplay) {
+        if (!closed) wanted.value = openReplay(channel, replay)
+    }
+
+    fun togglePause() {
+        wanted.value = wanted.value.let { if (it.paused) it.copy(paused = false) else it.pause() }
+    }
+
+    /** Tries again a channel that failed, without waiting. */
+    fun retry() = player.retry()
+
+    /** The window is closing, or the app leaves: the stream stops, nothing asks for another. */
+    fun close() {
+        closed = true
+        job?.cancel()
+        job = null
+        engine.stop()
+    }
+}

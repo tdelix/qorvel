@@ -1,0 +1,247 @@
+package io.github.zimbrel.qorvel.ui.live
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import io.github.zimbrel.qorvel.core.catchup.ReplaySlot
+import io.github.zimbrel.qorvel.core.db.ListedProgramme
+import io.github.zimbrel.qorvel.core.model.ChannelRanking
+import io.github.zimbrel.qorvel.core.model.grouping
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.core.overlay.OrderContainer
+import io.github.zimbrel.qorvel.resources.Res
+import io.github.zimbrel.qorvel.resources.app_back
+import io.github.zimbrel.qorvel.resources.hidden_items_title
+import io.github.zimbrel.qorvel.resources.list_country_unknown
+import io.github.zimbrel.qorvel.resources.list_empty
+import io.github.zimbrel.qorvel.resources.list_favourites
+import io.github.zimbrel.qorvel.resources.list_no_guide
+import io.github.zimbrel.qorvel.resources.list_no_replay
+import io.github.zimbrel.qorvel.resources.list_no_title
+import io.github.zimbrel.qorvel.resources.list_on_air
+import io.github.zimbrel.qorvel.resources.list_preparing
+import io.github.zimbrel.qorvel.resources.list_rank_country
+import io.github.zimbrel.qorvel.resources.list_rank_country_theme
+import io.github.zimbrel.qorvel.resources.list_rank_theme
+import io.github.zimbrel.qorvel.resources.list_watch_again
+import io.github.zimbrel.qorvel.resources.search_programmes
+import io.github.zimbrel.qorvel.tv.live.LiveReplay
+import io.github.zimbrel.qorvel.tv.ui.theme.CadranColors
+import io.github.zimbrel.qorvel.ui.AppData
+import io.github.zimbrel.qorvel.ui.LiveGroup
+import io.github.zimbrel.qorvel.ui.LocalUiAppColors
+import io.github.zimbrel.qorvel.ui.LocalUiFormats
+import io.github.zimbrel.qorvel.ui.WidthClass
+import io.github.zimbrel.qorvel.ui.rememberWindowSizeClass
+import java.util.Locale
+import kotlin.time.Clock
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+/** What the list of the channels reads: the groups in a ranking, what each channel shows now, and its programmes. */
+class ChannelListSource(
+    val groups: (ChannelRanking) -> Flow<List<LiveGroup>?>,
+    val now: (Channel) -> Flow<String?>,
+    val programmes: (Channel) -> Flow<List<ListedProgramme>>,
+    val clock: Clock = Clock.System,
+) {
+    constructor(data: AppData, language: String = Locale.getDefault().language) : this(
+        groups = { ranking -> data.liveGroups(ranking.grouping) },
+        now = { channel -> data.onAir(channel, language).map { it.current?.title } },
+        programmes = { channel -> data.programmes(channel, language) },
+        clock = data.clock,
+    )
+}
+
+private val RANKINGS = listOf(
+    ChannelRanking.COUNTRY to Res.string.list_rank_country,
+    ChannelRanking.THEME to Res.string.list_rank_theme,
+    ChannelRanking.COUNTRY_THEME to Res.string.list_rank_country_theme,
+)
+
+/**
+ * The channels in groups that open one at a time, each line with its name and what the channel shows now, in the ranking chosen of
+ * three. The programmes of a channel take the place of the list under 840 dp and stand beside it beyond: the past ones that the provider
+ * keeps are seen again from their beginning, the one on air too. Nothing to show says so and leads to the hidden items.
+ */
+@Composable
+fun ChannelListScreen(
+    source: ChannelListSource,
+    current: Channel?,
+    onWatch: (Channel) -> Unit,
+    onReplay: (Channel, LiveReplay) -> Unit,
+    onHidden: () -> Unit,
+    modifier: Modifier = Modifier,
+    start: ChannelListState<Channel> = ChannelListState(),
+) {
+    var state by remember { mutableStateOf(start) }
+    val groups by produceState<List<LiveGroup>?>(null, source, state.ranking) { source.groups(state.ranking).collect { value = it } }
+    val beside = rememberWindowSizeClass().width == WidthClass.EXPANDED
+    val shown = groups
+    Column(modifier.fillMaxSize()) {
+        if (state.programmesOf == null || beside) Rankings(state.ranking) { state = state.ranked(it) }
+        when {
+            shown == null -> Said(stringResource(Res.string.list_preparing))
+            shown.isEmpty() -> Empty(onHidden)
+            else -> {
+                val channel = state.programmesOf
+                val channelRow = shown.flatMap { it.channels }.firstOrNull { it.channel == channel }
+                val list: @Composable (Modifier) -> Unit = { m ->
+                    Groups(shown, state.open, current, source, { state = state.toggled(it) }, onWatch, { state = state.programmesFor(it) }, m)
+                }
+                val panel: @Composable (Modifier) -> Unit = { m ->
+                    channelRow?.let { Programmes(it.name, it.channel, it.hasReplay, source, { state = state.programmesFor(null) }, onWatch, onReplay, m) }
+                }
+                when {
+                    channel == null -> list(Modifier.weight(1f))
+                    beside -> Row(Modifier.weight(1f)) { list(Modifier.weight(1f)); panel(Modifier.weight(1f)) }
+                    else -> panel(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Rankings(selected: ChannelRanking, onChoose: (ChannelRanking) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        RANKINGS.forEach { (ranking, label) ->
+            val on = ranking == selected
+            Box(
+                Modifier.heightIn(min = 48.dp).background(if (on) LocalUiAppColors.current.accent else CadranColors.Surface, RoundedCornerShape(10.dp))
+                    .selectable(on, role = Role.Tab) { onChoose(ranking) }.padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) { BasicText(stringResource(label), style = text(13, if (on) CadranColors.OnAccent else CadranColors.Text, FontWeight.Bold), maxLines = 1) }
+        }
+    }
+}
+
+@Composable
+private fun Said(message: String) =
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) { BasicText(message, style = text(15, CadranColors.TextSecondary)) }
+
+/** Everything is hidden, or nothing came in: the list says so and leads to what was hidden. */
+@Composable
+private fun Empty(onHidden: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+        BasicText(stringResource(Res.string.list_empty), style = text(15, CadranColors.TextSecondary))
+        Box(
+            Modifier.heightIn(min = 48.dp).background(LocalUiAppColors.current.accent, RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onHidden).padding(horizontal = 18.dp),
+            contentAlignment = Alignment.Center,
+        ) { BasicText(stringResource(Res.string.hidden_items_title), style = text(15, CadranColors.OnAccent, FontWeight.Bold)) }
+    }
+}
+
+@Composable
+private fun Groups(
+    groups: List<LiveGroup>, open: String?, current: Channel?, source: ChannelListSource,
+    onToggle: (String) -> Unit, onWatch: (Channel) -> Unit, onProgrammes: (Channel) -> Unit, modifier: Modifier,
+) {
+    LazyColumn(modifier.fillMaxWidth()) {
+        groups.forEach { group ->
+            item(group.key) {
+                val isOpen = group.key == open
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).background(CadranColors.Surface).selectable(isOpen, role = Role.Button) { onToggle(group.key) }.padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BasicText(group.title(), style = text(15, CadranColors.Text, FontWeight.Bold), maxLines = 1, modifier = Modifier.weight(1f))
+                    BasicText(if (isOpen) "⌃" else "⌄", style = text(15, CadranColors.TextSecondary))
+                }
+            }
+            if (group.key == open) items(group.channels, key = { "${group.key}/${it.channel.sourceId}/${it.channel.key}" }) { row ->
+                val now by produceState<String?>(null, row.channel) { source.now(row.channel).collect { value = it } }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).background(if (row.channel == current) CadranColors.SurfaceActive else Color.Transparent)
+                        .clickable(role = Role.Button) { onWatch(row.channel) }.padding(start = 24.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                        BasicText(row.name, style = text(15, if (row.channel == current) LocalUiAppColors.current.accent else CadranColors.Text, FontWeight.Bold), maxLines = 1)
+                        // What the channel shows now, under its name; a line that says so when no guide covers it.
+                        BasicText(now ?: stringResource(Res.string.list_no_guide), style = text(13, CadranColors.TextSecondary), maxLines = 1)
+                    }
+                    Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { onProgrammes(row.channel) }.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                        BasicText(stringResource(Res.string.search_programmes), style = text(13, LocalUiAppColors.current.accent, FontWeight.Bold), maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun io.github.zimbrel.qorvel.ui.LiveGroup.title(): String = name ?: stringResource(
+    if (key == OrderContainer.Favourites.encode()) Res.string.list_favourites else Res.string.list_country_unknown,
+)
+
+@Composable
+private fun Programmes(
+    name: String, channel: Channel, hasReplay: Boolean, source: ChannelListSource,
+    onBack: () -> Unit, onWatch: (Channel) -> Unit, onReplay: (Channel, LiveReplay) -> Unit, modifier: Modifier,
+) {
+    val list by produceState<List<ListedProgramme>>(emptyList(), channel) { source.programmes(channel).collect { value = it } }
+    val formats = LocalUiFormats.current
+    val now = source.clock.now()
+    Column(modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicText("‹ " + stringResource(Res.string.app_back), style = text(15, LocalUiAppColors.current.accent, FontWeight.Bold), modifier = Modifier.clickable(role = Role.Button, onClick = onBack).heightIn(min = 48.dp).padding(end = 12.dp))
+            BasicText(name, style = text(15, CadranColors.Text, FontWeight.Bold), maxLines = 1)
+        }
+        if (list.isEmpty()) Said(stringResource(Res.string.list_no_guide)) else LazyColumn(Modifier.fillMaxWidth()) {
+            items(list, key = { it.start.toEpochMilliseconds() }) { programme ->
+                val onAir = programme.start <= now && programme.stop > now
+                val past = programme.stop <= now
+                val slot = ReplaySlot(programme.start, programme.stop)
+                val replay = LiveReplay(slot, programme.title)
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                        .clickable(role = Role.Button, enabled = onAir || (past && hasReplay)) { if (onAir) onWatch(channel) else onReplay(channel, replay) }
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        BasicText(programme.title ?: stringResource(Res.string.list_no_title), style = text(15, if (past && !hasReplay) CadranColors.TextSecondary else CadranColors.Text, FontWeight.Bold), maxLines = 2)
+                        BasicText(formats.time(programme.start) + " – " + formats.time(programme.stop), style = text(13, CadranColors.TextSecondary))
+                    }
+                    when {
+                        onAir -> {
+                            BasicText(stringResource(Res.string.list_on_air), style = text(13, LocalUiAppColors.current.accent, FontWeight.Bold))
+                            // The one on air seen again from its beginning, where the provider keeps it.
+                            if (hasReplay) Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { onReplay(channel, replay) }.padding(start = 12.dp), contentAlignment = Alignment.Center) {
+                                BasicText(stringResource(Res.string.list_watch_again), style = text(13, LocalUiAppColors.current.accent, FontWeight.Bold))
+                            }
+                        }
+                        past -> BasicText(stringResource(if (hasReplay) Res.string.list_watch_again else Res.string.list_no_replay), style = text(13, if (hasReplay) LocalUiAppColors.current.accent else CadranColors.TextSecondary, FontWeight.Bold))
+                    }
+                }
+            }
+        }
+    }
+}

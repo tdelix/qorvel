@@ -1,0 +1,13 @@
+:ui-app:jvmTest
+--tests
+*ChannelListReducerTest
+--tests
+*LiveSessionTest
+--tests
+*AppDataPlaybackTest
+--tests
+*UiAppHardcodedTextTest
+--tests
+*ResourcesParityTest
+:ui-app:compileAndroidMain
+:app-mobile:testDebugUnitTest
