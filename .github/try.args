@@ -1,0 +1,6 @@
+:ui-app:jvmTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*ResourcesParityTest
+--tests
+*HardcodedTextTest
