@@ -1,0 +1,14 @@
+:ui-app:jvmTest
+--tests
+*SourcesScreenCaptureTest.deleting*
+--tests
+*SourcesScreenCaptureTest.anInterval*
+--tests
+*SourcesScreenCaptureTest.aGuide*
+--tests
+*UiAppHardcodedTextTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*ResourcesParityTest
+--tests
+*HardcodedTextTest
