@@ -1,0 +1,6 @@
+:app-tv:testAmazonDebugUnitTest
+--tests
+*VaultPackageTest*
+--tests
+*StoreStartupTest*
+:core:compileAndroidDeviceTest
