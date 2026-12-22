@@ -1,0 +1,6 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*.ShortMenuTest
+--tests
+*.RankingSettingTest
+--continue
