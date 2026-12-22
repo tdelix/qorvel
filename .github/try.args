@@ -1,0 +1,6 @@
+:app-tv:testAmazonReleaseUnitTest
+--tests
+*StoreStartupTest
+:app-tv:testFdroidReleaseUnitTest
+--tests
+*StoreStartupTest
