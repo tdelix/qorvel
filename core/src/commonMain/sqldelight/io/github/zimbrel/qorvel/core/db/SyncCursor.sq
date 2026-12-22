@@ -1,0 +1,7 @@
+-- How far this device read each storage. [position] is what the storage gave, opaque; no row until something was read.
+CREATE TABLE sync_cursor (
+    storage_id TEXT NOT NULL PRIMARY KEY,
+    position TEXT NOT NULL,
+    -- In milliseconds UTC.
+    updated_at INTEGER NOT NULL
+);

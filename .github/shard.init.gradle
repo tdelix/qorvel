@@ -1,0 +1,31 @@
+// Maven Central refuses these machines at times (429, many builds share their addresses): the same files from Google's mirror of it.
+def fromMirror = { repo ->
+    if (repo instanceof MavenArtifactRepository && repo.url.host == "repo.maven.apache.org") {
+        repo.url = URI.create("https://maven-central.storage-download.googleapis.com/maven2/")
+    }
+}
+beforeSettings { settings ->
+    settings.pluginManagement.repositories.all(fromMirror)
+    settings.dependencyResolutionManagement.repositories.all(fromMirror)
+}
+
+// Splits the test classes between the machines of a matrix: SHARD of SHARDS, by the name of the class.
+def shards = (System.getenv("SHARDS") ?: "1") as int
+def shard = (System.getenv("SHARD") ?: "0") as int
+allprojects {
+    tasks.withType(Test).configureEach {
+        maxParallelForks = 2
+        // Judged on the SER5 alone, never here: captures compared to a reference, which this machine draws otherwise, and the encrypted
+        // formats, whose labels the renaming of this copy changes.
+        exclude { e -> !e.directory && e.name ==~ /.*CaptureTest(\$.*)?\.class/ }
+        exclude { e -> !e.directory && e.path.contains("/core/crypto/") }
+        if (shards > 1) {
+            filter.failOnNoMatchingTests = false
+            exclude { e ->
+                if (e.directory || !e.name.endsWith(".class")) return false
+                def name = e.name.substring(0, e.name.length() - 6).split(/\$/)[0]
+                return Math.floorMod(name.hashCode(), shards) != shard
+            }
+        }
+    }
+}
