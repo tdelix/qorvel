@@ -1,0 +1,7 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*tv.movies.*
+--tests
+*MovieConnectionsTest
+--tests
+*MoviesAppTest
