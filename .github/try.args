@@ -1,0 +1,13 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+io.github.zimbrel.qorvel.tv.movies.*
+--tests
+io.github.zimbrel.qorvel.tv.channels.*
+--tests
+io.github.zimbrel.qorvel.tv.live.*
+--tests
+io.github.zimbrel.qorvel.tv.remote.*
+--tests
+io.github.zimbrel.qorvel.tv.Movie*
+--tests
+io.github.zimbrel.qorvel.tv.GestureHelp*
