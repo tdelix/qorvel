@@ -1,0 +1,12 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*.LiveShortGuideTest
+--tests
+*.ChildProfile*Test
+--tests
+*.ChannelListFluencyTest
+--tests
+*.ChannelListScreenTest
+--tests
+*.LiveBannerTest
+--continue
