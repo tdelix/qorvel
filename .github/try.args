@@ -1,0 +1,11 @@
+:app-tv:compileGithubDebugUnitTestKotlin
+:app-tv:compileGithubDebugAndroidTestKotlin
+:app-tv:testGithubDebugUnitTest
+--tests
+*tv.movies.*
+--tests
+*MovieConnectionsTest*
+--tests
+*MainRail*
+--tests
+*MoviesAppTest*
