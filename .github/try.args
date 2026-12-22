@@ -1,0 +1,10 @@
+:core:jvmTest
+--tests
+*core.overlay*
+--tests
+*core.db*
+--tests
+*core.search*
+:core:verifyCommonMainQorvelDatabaseMigration
+:app-tv:compileGithubDebugAndroidTestKotlin
+:app-tv:compileGithubDebugUnitTestKotlin
