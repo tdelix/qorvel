@@ -1,0 +1,69 @@
+import kotlin.Boolean;
+
+-- What the storage is to receive, in the order of [id], in one of two states. A change that waits names what changed, never its value: it is read
+-- when the entry is sealed. A sealed entry is sent again as it is until the storage has it. No [id] is given twice: a change made
+-- while the former one is being sealed takes another, and so is not lost.
+CREATE TABLE outbox (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    -- A change: the field [item] of the record, or the element [item] of its set.
+    record_id TEXT,
+    item TEXT,
+    is_element INTEGER AS Boolean,
+    -- An entry: its number among those of this device, its identifier and its bytes, encrypted.
+    counter INTEGER UNIQUE,
+    entry_id BLOB UNIQUE,
+    sealed BLOB,
+    -- In milliseconds UTC.
+    created_at INTEGER NOT NULL,
+    UNIQUE (record_id, is_element, item),
+    CHECK (
+        (record_id IS NOT NULL AND item IS NOT NULL AND is_element IS NOT NULL AND counter IS NULL AND entry_id IS NULL AND sealed IS NULL) OR
+        (record_id IS NULL AND item IS NULL AND is_element IS NULL AND counter IS NOT NULL AND entry_id IS NOT NULL AND length(entry_id) = 16 AND sealed IS NOT NULL)
+    )
+);
+
+-- A change of what already waits takes its place, with another [id]. INSERT OR REPLACE rather than UPSERT, which needs SQLite 3.24 (Android 7 has 3.9).
+note:
+INSERT OR REPLACE INTO outbox (record_id, item, is_element, created_at) VALUES (?, ?, ?, ?);
+
+-- Everything the overlay holds, for a vault just made: a field at the time it was written, a set at :at.
+noteOverlayFields:
+INSERT OR REPLACE INTO outbox (record_id, item, is_element, created_at) SELECT record_id, field, 0, hlc_time FROM overlay_field;
+
+noteOverlaySets:
+INSERT OR REPLACE INTO outbox (record_id, item, is_element, created_at) SELECT DISTINCT record_id, element, 1, :at FROM overlay_set;
+
+-- The changes that wait, in the order they were made.
+selectWaiting:
+SELECT id, record_id, item, is_element, created_at FROM outbox WHERE record_id IS NOT NULL AND id > ? ORDER BY id LIMIT ?;
+
+-- The same, but for those that have their clock value already (markDated).
+selectUndated:
+SELECT id, record_id, item, is_element, created_at FROM outbox WHERE record_id IS NOT NULL AND created_at >= 0 AND id > ? ORDER BY id LIMIT ?;
+
+-- What was changed has its clock value among the rows of the overlay from now on: the date of the change says nothing more. -1 tells so.
+markDated:
+UPDATE outbox SET created_at = -1 WHERE id IN :ids;
+
+selectWaitingOf:
+SELECT id, record_id, item, is_element, created_at FROM outbox WHERE record_id = ? ORDER BY id;
+
+selectWaitingItem:
+SELECT id, record_id, item, is_element, created_at FROM outbox WHERE record_id = ? AND is_element = ? AND item = ?;
+
+-- As in OverlayField.sq.
+selectWaitingMentioning:
+SELECT id, record_id, item FROM outbox WHERE record_id IS NOT NULL AND instr(record_id || ' ' || item, :text) > 0;
+
+countAmong:
+SELECT count(*) FROM outbox WHERE id IN :ids;
+
+deleteAmong:
+DELETE FROM outbox WHERE id IN :ids;
+
+insertSealed:
+INSERT INTO outbox (counter, entry_id, sealed, created_at) VALUES (?, ?, ?, ?);
+
+-- The entries to send, in the order of their numbers.
+selectSealed:
+SELECT id, counter, entry_id, sealed FROM outbox WHERE counter IS NOT NULL ORDER BY counter LIMIT ?;

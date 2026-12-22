@@ -1,0 +1,59 @@
+package io.github.zimbrel.qorvel.core.resume
+
+import kotlin.math.abs
+
+/** What made the rule be asked. */
+enum class ResumeTrigger {
+    /** Time went by while the movie plays. */
+    PLAYING,
+    PAUSE,
+    STOP,
+
+    /** Another movie, or none, replaces this one. */
+    CHANGE,
+}
+
+/** What to do with the resume point of a movie. */
+sealed interface ResumeDecision {
+    data object Write : ResumeDecision
+
+    /** Forget it: the movie is seen, or hardly begun. */
+    data object Clear : ResumeDecision
+
+    data object Nothing : ResumeDecision
+}
+
+/** When the position of a movie is kept to be resumed from, and when it is forgotten. */
+object ResumeRule {
+    /** While it plays, the position is written at most this often... */
+    const val WRITE_EVERY_MS = 30_000L
+
+    /** ...and only when it moved by more than this since the last one. */
+    const val MOVED_MS = 10_000L
+
+    /** Under this position, nothing is kept: a movie opened by mistake does not resume. */
+    const val FLOOR_MS = 30_000L
+
+    /** From this share of the duration, in percent, the movie is seen. */
+    const val SEEN_PERCENT = 95
+
+    /**
+     * [lastWrittenAt] and [now] are readings of the same clock in milliseconds; [lastWrittenPosition] is the position then. A null or
+     * zero [duration] is unknown: the position is kept, and never forgotten as seen.
+     */
+    fun decide(
+        position: Long,
+        duration: Long?,
+        lastWrittenAt: Long,
+        lastWrittenPosition: Long,
+        now: Long,
+        trigger: ResumeTrigger,
+    ): ResumeDecision = when {
+        duration != null && duration > 0 && position * 100 >= duration * SEEN_PERCENT -> ResumeDecision.Clear
+        // While it plays, a position under the floor is no news: it is forgotten as the movie is left.
+        position < FLOOR_MS -> if (trigger == ResumeTrigger.PLAYING) ResumeDecision.Nothing else ResumeDecision.Clear
+        trigger != ResumeTrigger.PLAYING -> ResumeDecision.Write
+        now - lastWrittenAt >= WRITE_EVERY_MS && abs(position - lastWrittenPosition) > MOVED_MS -> ResumeDecision.Write
+        else -> ResumeDecision.Nothing
+    }
+}
