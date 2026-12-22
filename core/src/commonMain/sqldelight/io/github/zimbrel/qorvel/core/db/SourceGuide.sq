@@ -1,0 +1,18 @@
+-- The guide addresses a list announces (M3U url-tvg, x-tvg-url), proposed with the source.
+-- Encrypted by the vault: they often carry the account (xmltv.php). An Xtream source has none here, its
+-- guide address is composed from the vault's secrets.
+CREATE TABLE source_guide (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    position INTEGER NOT NULL,
+    url_cipher BLOB NOT NULL,
+    PRIMARY KEY (source_id, position)
+);
+
+insert:
+INSERT INTO source_guide (source_id, position, url_cipher) VALUES (?, ?, ?);
+
+selectBySource:
+SELECT url_cipher FROM source_guide WHERE source_id = ? ORDER BY position;
+
+deleteBySource:
+DELETE FROM source_guide WHERE source_id = ?;
