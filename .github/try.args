@@ -1,0 +1,4 @@
+:app-tv:compileGithubDebugAndroidTestKotlin
+:app-tv:minifyFdroidReleaseWithR8
+:shared:webModule
+--continue
