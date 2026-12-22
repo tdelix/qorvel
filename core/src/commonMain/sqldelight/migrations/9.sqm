@@ -1,0 +1,4 @@
+-- Version 9 to 10: the imports of a guide that failed since the last good one, for the wait before the next to grow.
+-- The CREATE TABLE of EpgSource.sq repeats the text this statement leaves in sqlite_master.
+
+ALTER TABLE epg_source ADD COLUMN failures INTEGER NOT NULL DEFAULT 0;

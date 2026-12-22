@@ -1,0 +1,4 @@
+:player:compileAndroidMain
+:player:compileKotlinJvm
+:app-tv:compileGithubDebugKotlin
+:app-tv:compileGithubDebugUnitTestKotlin
