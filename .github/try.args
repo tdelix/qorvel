@@ -1,0 +1,11 @@
+:core:compileKotlinJvm
+:ui-app:compileKotlinJvm
+:ui-app:compileAndroidMain
+:app-mobile:testDebugUnitTest
+:ui-app:jvmTest
+--tests
+*AppDataPlaybackTest
+--tests
+*ResourcesParityTest
+--tests
+*UiAppHardcodedTextTest
