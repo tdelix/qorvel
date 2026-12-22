@@ -1,0 +1,23 @@
+-- A published snapshot: its sealed header, the attachment that holds the state, and the journal position it covers.
+-- What it covers and the snapshots before it are deleted once `purge_after` has passed.
+CREATE TABLE snapshot (
+    seq INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    vault TEXT NOT NULL REFERENCES vaults (id) ON DELETE CASCADE,
+    attachment TEXT NOT NULL,
+    header BLOB NOT NULL,
+    covers INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    purge_after INTEGER,
+    FOREIGN KEY (vault, attachment) REFERENCES attachment (vault, id)
+);
+
+CREATE INDEX snapshot_vault_covers ON snapshot (vault, covers);
+
+insertSnapshot:
+INSERT INTO snapshot (vault, attachment, header, covers, created_at) VALUES (?, ?, ?, ?, ?);
+
+latestSnapshot:
+SELECT attachment, header AS sealed, covers FROM snapshot WHERE vault = ? ORDER BY seq DESC LIMIT 1;
+
+snapshotBytes:
+SELECT COALESCE(SUM(LENGTH(header)), 0) FROM snapshot WHERE vault = ?;
