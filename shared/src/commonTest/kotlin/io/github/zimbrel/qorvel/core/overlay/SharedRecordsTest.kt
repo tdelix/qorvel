@@ -1,0 +1,166 @@
+package io.github.zimbrel.qorvel.core.overlay
+
+import io.github.zimbrel.qorvel.core.model.SourceType
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** What the devices share beside the lists: its names, its fields and what nothing prints. Fictive values only. */
+class SharedRecordsTest {
+    private val channel = Channel("S", "t:a/b")
+
+    @Test
+    fun everyRecordHasItsNameItsScopeAndItsSource() {
+        val records = listOf(
+            Named(SharedRecord.Source("S"), "source/S", profile = null, source = "S"),
+            Named(SharedRecord.Guide("G"), "epg_source/G", profile = null, source = null),
+            Named(SharedRecord.SourceIndex("S"), "source_index/S", profile = null, source = "S"),
+            Named(SharedRecord.SourceFile("S"), "source_file/S", profile = null, source = "S"),
+            Named(SharedRecord.Profile("P"), "profile/P", profile = null, source = null),
+            Named(SharedRecord.History("P", channel), "history/P/S/t:a%2Fb", profile = "P", source = "S"),
+            Named(SharedRecord.HistoryErasure("P"), "history_erasure/P", profile = "P", source = null),
+            Named(SharedRecord.Resume("P", ResumeTarget.Movie("S", "7")), "resume/P/movie/S/7", profile = "P", source = "S"),
+            Named(SharedRecord.Resume("P", ResumeTarget.Replay(channel, 12)), "resume/P/replay/S/t:a%2Fb/12", profile = "P", source = "S"),
+            Named(SharedRecord.Setting(null, "K"), "setting/K", profile = null, source = null),
+            Named(SharedRecord.Setting("P", "K"), "setting/P/K", profile = "P", source = null),
+            Named(SharedRecord.Variant("V"), "variant/V", profile = null, source = null),
+            Named(SharedRecord.Playlist("P", "L"), "playlist/P/L", profile = "P", source = null),
+        )
+
+        records.forEach { (record, text, profile, source) ->
+            assertEquals(text, record.encode())
+            assertEquals(record, OverlayRecord.decode(text))
+            assertEquals(profile, record.profileId, text)
+            assertEquals(listOfNotNull(source), sourcesOf(text, "name"), text)
+        }
+        assertEquals(records.size, records.map { it.text }.toSet().size)
+    }
+
+    private data class Named(val record: SharedRecord, val text: String, val profile: String?, val source: String?)
+
+    @Test
+    fun aMemberOfAVariantOrOfAPlaylistIsOfItsSource() = listOf(SharedRecord.Variant("V"), SharedRecord.Playlist("P", "L")).forEach { record ->
+        assertEquals(listOf("S"), sourcesOf(record.encode(), channel.encode()))
+    }
+
+    // --- fields
+
+    @Test
+    fun whatIsWrittenReadsBack() {
+        SECRETS_BY_TYPE.forEach { (type, secrets) ->
+            val source = source(type, secrets)
+            assertEquals(source, SourceContent.of(source.fields().written()))
+        }
+        val file = source(SourceType.M3U, emptyMap()).copy(host = null, streamFormat = null, maxConnections = 2)
+        assertEquals(file, SourceContent.of(file.fields().written()))
+        listOf(GuideContent(SECRET, -60, 9, 3, "S"), GuideContent(null, 0, 9, 3)).forEach { assertEquals(it, GuideContent.of(it.fields().written())) }
+        val child = ProfileContent("Zoé", true, PinDigest("aa$SECRET", "bb"), 12, "fr", "fr,nl", "", "#102030", "night", 3)
+        val plain = ProfileContent("@default", false, null, null, null, null, null, null, null, 3)
+        listOf(child, plain).forEach { assertEquals(it, ProfileContent.of(it.fields().written())) }
+        WatchedChannel(5, 60_000).let { assertEquals(it, WatchedChannel.of(it.fields().written())) }
+        listOf(ResumePoint(9, 100, "Salon", 5), ResumePoint(9, null, "", 5)).forEach { assertEquals(it, ResumePoint.of(it.fields().written())) }
+        assertEquals(ATTACHMENT, Attachment.of(ATTACHMENT.fields().written()))
+        SourceIndexContent(ATTACHMENT, "ab", 5, "device-a").let { assertEquals(it, SourceIndexContent.of(it.fields().written())) }
+        assertEquals(OverlayValue.Integer(3), settingValueOf(settingField(OverlayValue.Integer(3)).written()))
+        assertNull(settingValueOf(settingField(OverlayValue.Cleared).written()))
+    }
+
+    @Test
+    fun theListsTheUserMakesKeepTheOrderOfTheirChannels() {
+        val order = mapOf(channel.encode() to OverlayValue.Text("V"))
+
+        val variant = VariantContent.of((VariantContent.mainField(channel) + order).written(), setOf(channel))
+        assertEquals(VariantContent(channel, mapOf(channel to OrderPosition("V", "a"))), variant)
+        assertNull(VariantContent.of(VariantContent.mainField(null).written(), setOf(channel)).main)
+        assertNull(VariantContent.of(VariantContent.mainField(channel).written(), emptySet()).main)
+
+        val fields = PlaylistContent.nameField("Mine") + PlaylistContent.firstNumberField(100) + (POSITION to OverlayValue.Text("V")) + order
+        val playlist = PlaylistContent("Mine", 100, OrderPosition("V", "a"), mapOf(channel to OrderPosition("V", "a")))
+        assertEquals(playlist, PlaylistContent.of(fields.written()))
+        assertEquals(1, PlaylistContent.of(PlaylistContent.nameField("Mine").written())?.firstNumber)
+        assertFailsWith<IllegalArgumentException> { PlaylistContent.nameField(" ") }
+    }
+
+    @Test
+    fun aRecordWithoutWhatMakesItIsNone() {
+        assertNull(PlaylistContent.of(PlaylistContent.nameField(null).written()))
+        assertNull(SourceContent.of(source(SourceType.M3U, emptyMap()).fields().written() - "refresh_interval_ms"))
+        assertNull(SourceContent.of(source(SourceType.M3U, emptyMap()).fields().plus("type" to OverlayValue.Text("LATER")).written()))
+        assertNull(GuideContent.of(GuideContent(SECRET, 0, 9, 3).fields().plus(GUIDE_URL to OverlayValue.Cleared).written()))
+        assertNull(ResumePoint.of(ResumePoint(9, 100, "Salon", 5).fields().plus("position_ms" to OverlayValue.Cleared).written()))
+        assertNull(Attachment.of(ATTACHMENT.fields().written() - ATTACHMENT_KEY))
+    }
+
+    // --- secrets
+
+    @Test
+    fun theSecretsAreMarkedAndNothingPrintsThem() {
+        val contents = SECRETS_BY_TYPE.map { (type, secrets) -> source(type, secrets) to source(type, secrets).fields() } + listOf(
+            GuideContent(SECRET, 0, 9, 3).let { it to it.fields() },
+            ProfileContent("Zoé", true, PinDigest(SECRET, SECRET), 12, null, null, null, null, null, 3).let { it to it.fields() },
+            ATTACHMENT.let { it to it.fields() },
+            SourceIndexContent(ATTACHMENT, "ab", 5, "device-a").let { it to it.fields() },
+        )
+        contents.forEach { (content, fields) ->
+            val holding = fields.filterValues { it is OverlayValue.Text && SECRET in it.value }.keys
+            assertTrue(holding.isNotEmpty(), "$content")
+            assertTrue(SECRET_FIELDS.containsAll(holding), "$holding")
+            assertFalse(SECRET in "$content ${fields.written()}", "$content")
+        }
+        assertEquals(SECRET_FIELDS, contents.flatMapTo(mutableSetOf(LOGO, "delivered_logo")) { (_, fields) -> fields.keys.filter { it in SECRET_FIELDS } })
+        // The path and the port of a provider are no secret, but no log needs them.
+        assertFalse("8080" in "${source(SourceType.XTREAM, emptyMap())}")
+        assertFailsWith<IllegalArgumentException> { source(SourceType.M3U, mapOf("name" to "x")) }
+    }
+
+    // --- history
+
+    @Test
+    fun whatWasWatchedBeforeAnErasureIsForgottenWhateverComesFirst() {
+        val other = Channel("S", "other")
+        val before = history("P", channel, at(5, "b")) + history("P", other, at(5, "b")) + history("Q", channel, at(5, "b"))
+        val erasure = WatchedChannel.erasure().map { (field, value) -> OverlayField(SharedRecord.HistoryErasure("P").encode(), field, value, at(6, "a")) }
+        val after = history("P", other, at(7, "b"))
+
+        listOf(listOf(before, erasure, after), listOf(after, erasure, before), listOf(erasure, before, after)).forEach { batches ->
+            val state = batches.fold(OverlayState()) { state, fields -> state.mergedWith(fields, emptyList()) }
+            assertEquals(mapOf(other to WatchedChannel(7, 1)), state.watchedBy("P"))
+            assertEquals(mapOf(channel to WatchedChannel(5, 1)), state.watchedBy("Q"))
+        }
+        assertEquals(setOf(channel, other), OverlayState().mergedWith(before, emptyList()).watchedBy("P").keys)
+    }
+
+    private fun history(profile: String, channel: Channel, hlc: Hlc) = WatchedChannel(hlc.physicalMillis, 1).fields()
+        .map { (field, value) -> OverlayField(SharedRecord.History(profile, channel).encode(), field, value, hlc) }
+
+    // --- clocks of what was written without one
+
+    @Test
+    fun aFormerWriteTakesTheTimeOfItsChange() {
+        val firstTold = Hlc(1_000, 7, "a")
+
+        assertEquals(Hlc(400, 0, "a"), HlcStep.ofFormerWrite(400, firstTold))
+        assertEquals(Hlc(0, 0, "a"), HlcStep.ofFormerWrite(0, firstTold), "a box that booted in 1970")
+        listOf(null, -1L, 1_000L, 5_000L, Long.MAX_VALUE).forEach { assertEquals(firstTold, HlcStep.ofFormerWrite(it, firstTold), "$it") }
+    }
+
+    private fun at(time: Long, device: String) = Hlc(time, 0, device)
+
+    private fun Map<String, OverlayValue>.written() = mapValues { (field, value) -> OverlayField("record", field, value, at(1, "a")) }
+
+    private fun source(type: SourceType, secrets: Map<String, String>) =
+        SourceContent(type, "Fictional provider", "example.invalid:8080", "https", "/panel", "HLS", 60, 21_600_000, null, 3, secrets)
+
+    private companion object {
+        const val SECRET = "fictive-secret"
+        val ATTACHMENT = Attachment("id-1", SECRET, "ab", 4_096, 9_000)
+        val SECRETS_BY_TYPE = mapOf(
+            SourceType.M3U to mapOf(LIST_URL to "https://example.invalid/$SECRET.m3u"),
+            SourceType.XTREAM to mapOf(USERNAME to SECRET, PASSWORD to SECRET),
+            SourceType.STALKER to mapOf(MAC to SECRET, SERIAL_NUMBER to SECRET),
+        )
+    }
+}
