@@ -1,0 +1,200 @@
+package io.github.zimbrel.qorvel.core.sync
+
+import io.github.zimbrel.qorvel.core.db.DeviceSettingStore
+import io.github.zimbrel.qorvel.core.db.GuideOrigin
+import io.github.zimbrel.qorvel.core.db.QorvelDatabase
+import io.github.zimbrel.qorvel.core.device.EngineChoiceStore
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.core.overlay.GUIDE_FIELDS
+import io.github.zimbrel.qorvel.core.overlay.GUIDE_ID
+import io.github.zimbrel.qorvel.core.overlay.Hlc
+import io.github.zimbrel.qorvel.core.overlay.ListItem
+import io.github.zimbrel.qorvel.core.overlay.OrderContainer
+import io.github.zimbrel.qorvel.core.overlay.OverlayField
+import io.github.zimbrel.qorvel.core.overlay.OverlayPath
+import io.github.zimbrel.qorvel.core.overlay.OverlayRecord
+import io.github.zimbrel.qorvel.core.overlay.OverlayRows
+import io.github.zimbrel.qorvel.core.overlay.OverlaySetEntry
+import io.github.zimbrel.qorvel.core.overlay.OverlayValue
+import io.github.zimbrel.qorvel.core.overlay.POSITION_MS
+import io.github.zimbrel.qorvel.core.overlay.ProviderGroup
+import io.github.zimbrel.qorvel.core.overlay.REFUSAL
+import io.github.zimbrel.qorvel.core.overlay.ResumeTarget
+import io.github.zimbrel.qorvel.core.overlay.STOPPED_AT
+import io.github.zimbrel.qorvel.core.overlay.SharedRecord
+import io.github.zimbrel.qorvel.core.overlay.WATCHED_AT
+import io.github.zimbrel.qorvel.core.overlay.sourcesOf
+import io.github.zimbrel.qorvel.core.overlay.toField
+
+/**
+ * Gives a source, or a profile, what is of another one that its caller deletes next, in the same transaction. Of what both have, the last write stays: whatever
+ * moves keeps the clock value it had, so that devices that merge the same two write the same, and none undoes what another one did since.
+ *
+ * @param atMillis when they are merged.
+ * @param told null when this device merges them. Otherwise another one did, and tells the time in this field of this record: only what it could not know of
+ * moves, what is of this device alone and what came later.
+ */
+internal class TwinRows(
+    private val database: QorvelDatabase,
+    private val settings: DeviceSettingStore,
+    private val atMillis: Long,
+    private val told: ((SharedRecord, String) -> Long?)? = null,
+) {
+    private val fields = database.overlayFieldQueries
+    private val sets = database.overlaySetQueries
+    private val rows = OverlayRows(database)
+    private val outbox = Outbox(database)
+
+    /** Both list the same account: a channel has the same key in each. */
+    fun moveSource(goneId: String, keptId: String) {
+        val moved = MovedSource(goneId, keptId, guidesInPlaceOf(goneId, keptId))
+        moveOverlay(goneId, { recordId, key -> goneId in sourcesOf(recordId, key) }, moved::record, moved::key, moved::value)
+        profileIds().forEach { profile -> moveWatched(profile, goneId, profile, keptId) }
+        if (told == null) moveGuides(goneId, keptId)
+        moveEngines(goneId, keptId)
+    }
+
+    fun moveProfile(goneId: String, keptId: String) {
+        moveOverlay(goneId, { recordId, _ -> OverlayRecord.decode(recordId)?.profileId == goneId }, { it.ofProfile(keptId) }, { it }, { it.value })
+        database.sourceQueries.selectAll().executeAsList().forEach { moveWatched(goneId, it.id, keptId, it.id) }
+    }
+
+    private fun profileIds() = database.profileQueries.selectAll().executeAsList().map { it.id }
+
+    /** Writes the rows that [isMoved] tells, among those that mention [goneId], under the record and the key they are to have. What is null stays behind. */
+    private fun moveOverlay(
+        goneId: String,
+        isMoved: (String, String) -> Boolean,
+        recordOf: (OverlayRecord) -> OverlayRecord?,
+        keyOf: (String) -> String,
+        valueOf: (OverlayField) -> OverlayValue?,
+    ) {
+        val text = OverlayPath.encode(goneId)
+        fun moved(recordId: String, key: String) = if (isMoved(recordId, key)) OverlayRecord.decode(recordId)?.let(recordOf)?.encode() else null
+
+        val writes = fields.selectGivenMentioning(text).executeAsList().mapNotNull { row ->
+            val to = moved(row.record_id, row.field_) ?: return@mapNotNull null
+            val former = fields.selectField(row.record_id, row.field_).executeAsOne().toField()
+            valueOf(former)?.let { OverlayField(to, keyOf(row.field_), it, former.hlc.copy(physicalMillis = atMillis)) }
+        }
+        rows.keepFields(writes, isOwn = true)
+        val entries = sets.selectStandingMentioning(text).executeAsList().flatMap { row ->
+            val to = moved(row.record_id, row.element) ?: return@flatMap emptyList()
+            val element = keyOf(row.element)
+            val held = sets.selectByElement(to, element).executeAsList()
+            sets.selectByElement(row.record_id, row.element).executeAsList().filter { it.removed_at == null }.mapNotNull { Hlc.decode(it.tag) }
+                // Taken out of the one that stays since, it is to stay out.
+                .filter { tag -> held.none { it.tag == tag.encode() || (it.removed_at ?: 0) > tag.physicalMillis } }
+                .map { OverlaySetEntry(to, element, it, removedAtMillis = null) }
+        }
+        rows.keepEntries(entries, isOwn = true)
+    }
+
+    /** What profile [profileId] watched of source [sourceId] is what [toProfile] watched of [toSource] from then on. The rows left behind go with their owner. */
+    private fun moveWatched(profileId: String, sourceId: String, toProfile: String, toSource: String) {
+        val history = database.historyQueries
+        history.selectLatest(profileId, Long.MAX_VALUE).executeAsList().filter { it.source_id == sourceId }.forEach { row ->
+            val to = SharedRecord.History(toProfile, Channel(toSource, row.channel_key))
+            val held = history.selectRow(toProfile, toSource, row.channel_key).executeAsOneOrNull()
+            val at = maxOf(row.watched_at, held?.watched_at ?: 0)
+            if (told != null && maxOf(told.invoke(to, WATCHED_AT) ?: 0, held?.watched_at ?: 0) >= row.watched_at) return@forEach
+            // The other device may have counted a part of it already.
+            val ms = (held?.watched_ms ?: 0).let { if (told == null) it + row.watched_ms else maxOf(it, row.watched_ms) }
+            outbox.noting(to, atMillis = at) { history.replace(toProfile, toSource, row.channel_key, at, ms) }
+        }
+        val movies = database.movieResumeQueries
+        movies.selectLatest(profileId, Long.MAX_VALUE).executeAsList().filter { it.source_id == sourceId }.forEach { row ->
+            val to = SharedRecord.Resume(toProfile, ResumeTarget.Movie(toSource, row.movie_key))
+            val held = movies.selectRow(toProfile, toSource, row.movie_key).executeAsOneOrNull()
+            if (maxOf(told?.invoke(to, STOPPED_AT) ?: 0, held?.updated_at ?: 0) >= row.updated_at) return@forEach
+            outbox.noting(to, atMillis = row.updated_at) { movies.write(toProfile, toSource, row.movie_key, row.position_ms, row.duration_ms, row.updated_at) }
+        }
+        val reminders = database.reminderQueries
+        val wanted = reminders.selectByProfile(toProfile).executeAsList().filter { it.source_id == toSource }.mapTo(HashSet()) { it.channel_key to it.start }
+        reminders.selectByProfile(profileId).executeAsList().filter { it.source_id == sourceId && wanted.add(it.channel_key to it.start) }.forEach { row ->
+            reminders.deleteOne(profileId, row.id)
+            reminders.insert(row.id, toProfile, toSource, row.channel_key, row.start, row.stop, row.title, row.in_guide, row.created_at)
+        }
+    }
+
+    /** Whether the movie of [record] was watched to its end after [atMillis]: its row is gone then. */
+    private fun isWatchedSince(record: SharedRecord, atMillis: Long) = fields.selectField(record.encode(), POSITION_MS).executeAsOneOrNull()?.toField()
+        ?.let { it.value == OverlayValue.Cleared && it.hlc.physicalMillis > atMillis } == true
+
+    /** The guides that the user linked. One that the source announced copies its account and goes with it: the one that stays announces its own. */
+    private fun moveGuides(goneId: String, keptId: String) {
+        val links = database.sourceEpgQueries
+        val served = links.selectBySource(keptId).executeAsList().map { it.epg_source_id }.toSet()
+        links.selectBySource(goneId).executeAsList().filter { it.origin == GuideOrigin.MANUAL && it.epg_source_id !in served }.forEach {
+            // It may hold nothing of the channels that this source alone has.
+            database.epgSourceQueries.expireNow(it.epg_source_id)
+            links.replace(keptId, it.epg_source_id, GuideOrigin.MANUAL)
+            outbox.noteLink(keptId, it.epg_source_id, atMillis)
+        }
+    }
+
+    /** The guides that source [goneId] alone announces, each with that of [keptId] that is the same one; null for one that has none. */
+    private fun guidesInPlaceOf(goneId: String, keptId: String): Map<String, String?> {
+        val links = database.sourceEpgQueries
+        val (gone, kept) = listOf(goneId, keptId).map { links.selectBySource(it).executeAsList() }
+        val announced = gone.filter { it.origin == GuideOrigin.ANNOUNCED }.map { it.epg_source_id } - kept.map { it.epg_source_id }.toSet()
+        val same = kept.filter { it.origin == GuideOrigin.ANNOUNCED }.singleOrNull()?.epg_source_id?.takeIf { announced.size == 1 }
+        return announced.associateWith { same }
+    }
+
+    /** What reads the channels on this device. */
+    private fun moveEngines(goneId: String, keptId: String) {
+        val engines = EngineChoiceStore(settings)
+        val all = engines.all()
+        all.filterKeys { it.sourceId == goneId }.mapKeys { (channel, _) -> Channel(keptId, channel.key) }.filterKeys { it !in all }.entries
+            .groupBy({ it.value }, { it.key }).forEach { (choice, channels) -> engines.save(channels, choice) }
+    }
+
+    /** The names of what is of source [goneId], in source [keptId]. */
+    private inner class MovedSource(private val goneId: String, private val keptId: String, private val guides: Map<String, String?>) {
+        /** Null for what describes the source itself, and for what the tables hold: [moveWatched] and [moveGuides] see to it. */
+        fun record(record: OverlayRecord): OverlayRecord? = when (record) {
+            is OverlayRecord.ChannelMeta -> OverlayRecord.ChannelMeta(moved(record.channel) as Channel)
+            is OverlayRecord.GroupMeta -> OverlayRecord.GroupMeta(moved(record.group) as ProviderGroup)
+            is OverlayRecord.Order -> record.copy(container = (record.container as? ProviderGroup)?.let { moved(it) as OrderContainer } ?: record.container)
+            is SharedRecord.Resume -> (record.target as? ResumeTarget.Replay)?.let { record.copy(target = it.copy(channel = moved(it.channel) as Channel)) }
+            is SharedRecord.Variant, is SharedRecord.Playlist -> record
+            is SharedRecord -> null
+            else -> record
+        }
+
+        fun key(key: String): String {
+            // What someone said that an item did not become is an item of the same source.
+            val prefix = if (key.startsWith(REFUSAL)) REFUSAL else ""
+            return ListItem.decode(key.removePrefix(prefix))?.let { prefix + moved(it).encode() } ?: key
+        }
+
+        /** Null for a guide chosen for a channel, when it goes with the source and the one that stays has none for it. */
+        fun value(field: OverlayField): OverlayValue? {
+            if (field.field !in GUIDE_FIELDS) return field.value
+            val guide = fields.selectField(field.recordId, GUIDE_ID).executeAsOneOrNull()?.value_text
+            if (guide != null || guides.isEmpty()) return field.value
+            return guides[guide]?.let { if (field.field == GUIDE_ID) OverlayValue.Text(it) else field.value }
+        }
+
+        private fun moved(item: ListItem): ListItem = when {
+            item is Channel && item.sourceId == goneId -> Channel(keptId, item.key)
+            item is ProviderGroup && item.sourceId == goneId -> ProviderGroup(keptId, item.key)
+            else -> item
+        }
+    }
+}
+
+/** This record, of a profile, as one of profile [profileId]; null for what the tables hold and for what is of the former one alone. */
+private fun OverlayRecord.ofProfile(profileId: String): OverlayRecord? = when (this) {
+    is OverlayRecord.Layout -> copy(profileId = profileId)
+    is OverlayRecord.Hidden -> copy(profileId = profileId)
+    is OverlayRecord.Order -> copy(profileId = profileId)
+    is OverlayRecord.PersonalGroupMeta -> copy(profileId = profileId)
+    is OverlayRecord.Favourites -> copy(profileId = profileId)
+    is SharedRecord.Playlist -> copy(profileId = profileId)
+    is SharedRecord.Setting -> copy(profileId = profileId)
+    // The movies are in their table. An erasure would take away what the other one watched.
+    is SharedRecord.Resume -> if (target is ResumeTarget.Replay) copy(profileId = profileId) else null
+    else -> null
+}
