@@ -1,0 +1,7 @@
+[
+{"num":"3","name":"Fictive Three","stream_id":"1003","is_adult":true,"category_id":30,"tv_archive":"1","tv_archive_duration":"3","unknown":{"deep":[{"a":"]}"}]}},
+{"num":null,"name":"No id"},
+{"num":4,"name":"Bad id","stream_id":"10/04"},
+{"num":"","name":"Fictive \"Five\" é","stream_id":1005,"stream_icon":null,"epg_channel_id":"","is_adult":"0","category_id":null,"tv_archive":true,"tv_archive_duration":"x"},
+42
+]
