@@ -1,0 +1,9 @@
+:core:allTests
+:player:allTests
+:app-tv:testGithubDebugUnitTest
+:app-tv:testGithubReleaseUnitTest
+:app-tv:testAmazonDebugUnitTest
+:app-tv:testAmazonReleaseUnitTest
+:app-tv:testFdroidDebugUnitTest
+:app-tv:testFdroidReleaseUnitTest
+:app-tv:assembleDebug
