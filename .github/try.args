@@ -1,0 +1,15 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*.SearchScreenTest
+--tests
+*.MoviesAppTest
+--tests
+*.MoviesScreenTest
+--tests
+*.WatchScreens*
+--tests
+*.MainRail*
+--tests
+*.AdultChannelsTest
+--tests
+*.*Search*Test.*
