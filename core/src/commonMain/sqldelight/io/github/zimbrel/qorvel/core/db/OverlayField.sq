@@ -1,0 +1,56 @@
+-- The user's changes over the provider's list (overlay): one row per field of a record, the last
+-- write wins. Not a cache: no key refers to source or channel, so that a row outlives its channel;
+-- it goes with its source or its profile only.
+--
+-- The address of a logo may hold credentials. It is in value_cipher, encrypted by the vault, rather than in value_text, with its
+-- digest under the key of the vault in value_digest, which tells whether it changed. Both are on the line where ALTER TABLE ADD COLUMN
+-- leaves them.
+CREATE TABLE overlay_field (
+    record_id TEXT NOT NULL,
+    field TEXT NOT NULL,
+    -- One of the two at most; neither when the field was cleared, which is a write like another.
+    value_text TEXT,
+    value_integer INTEGER,
+    -- The clock of the write and the device that made it. Compared in Kotlin, never here: SQLite orders texts otherwise.
+    hlc_time INTEGER NOT NULL,
+    hlc_counter INTEGER NOT NULL,
+    device_id TEXT NOT NULL, value_cipher BLOB, value_digest TEXT,
+    PRIMARY KEY (record_id, field),
+    CHECK (value_text IS NULL OR value_integer IS NULL)
+);
+
+selectByRecord:
+SELECT * FROM overlay_field WHERE record_id = ?;
+
+selectField:
+SELECT * FROM overlay_field WHERE record_id = ? AND field = ?;
+
+-- INSERT OR REPLACE rather than UPSERT, which needs SQLite 3.24 (Android 7 has 3.9).
+replace:
+INSERT OR REPLACE INTO overlay_field (record_id, field, value_text, value_integer, hlc_time, hlc_counter, device_id, value_cipher, value_digest)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- The records whose identifier is at least the first text and before the second.
+selectBetween:
+SELECT * FROM overlay_field WHERE record_id >= ? AND record_id < ?;
+
+-- The rows where a source or a profile may be named, in the record or in the field; OverlayRows tells which are.
+selectMentioning:
+SELECT record_id, field FROM overlay_field WHERE instr(record_id || ' ' || field, :text) > 0;
+
+-- As selectMentioning, the cleared ones left out.
+selectGivenMentioning:
+SELECT record_id, field FROM overlay_field
+WHERE (value_text IS NOT NULL OR value_integer IS NOT NULL OR value_cipher IS NOT NULL) AND instr(record_id || ' ' || field, :text) > 0;
+
+-- The texts of the fields :fields, which a former version may have written in clear.
+selectTexts:
+SELECT record_id, field, value_text FROM overlay_field WHERE field IN :fields AND value_text IS NOT NULL;
+
+-- The same value, encrypted; nothing if another was written meanwhile.
+sealText:
+UPDATE overlay_field SET value_text = NULL, value_cipher = :cipher, value_digest = :digest
+WHERE record_id = :record_id AND field = :field AND value_text = :text;
+
+deleteField:
+DELETE FROM overlay_field WHERE record_id = ? AND field = ?;
