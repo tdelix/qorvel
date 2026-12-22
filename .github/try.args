@@ -1,0 +1,8 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*tv.logo.*
+--tests
+*LiveScreenTest
+:player:testAndroidHostTest
+--tests
+*Media3PlaybackEngineTest
