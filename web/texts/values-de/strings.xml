@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_label">Navigation</string>
+    <string name="nav_home">Übersicht</string>
+    <string name="nav_list">Senderliste</string>
+    <string name="nav_search">Suche</string>
+    <string name="nav_manage">Verwalten</string>
+    <string name="nav_back">Zurück</string>
+    <string name="search_field">Sender oder Einstellung suchen…</string>
+    <string name="search_close">Suche schließen</string>
+    <string name="site_not_paired">Diese Seite ist noch nicht mit Ihrem Fernseher verbunden.</string>
+    <string name="site_theme">Design der Seite</string>
+    <string name="site_theme_dark">Dunkel</string>
+    <string name="site_theme_light">Hell</string>
+    <string name="refused_insecure">QorveL funktioniert nur über HTTPS, und diese Adresse beginnt mit http://. Öffnen Sie die Seite über ihre https://-Adresse.</string>
+    <string name="refused_browser">Dieser Browser ist zu alt für QorveL. Aktualisieren Sie ihn oder verwenden Sie Chrome oder Edge 137, Firefox 130, Safari 17 oder eine neuere Version.</string>
+    <string name="site_update">Aktualisieren</string>
+</resources>
