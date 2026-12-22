@@ -1,0 +1,283 @@
+import io.github.zimbrel.qorvel.core.model.ListGrouping;
+
+-- qorvel:profile-scoped
+-- The channel list of each profile, as its overlay makes it: which one is in place, and whether it still holds. A cache,
+-- made again by EffectiveListStore. The first part of a request, up to a slash, is another one only when what the providers deliver changes.
+CREATE TABLE effective_list (
+    profile_id TEXT NOT NULL PRIMARY KEY REFERENCES profile(id),
+    -- Another one each time something the list is made from changes, in the transaction that changes it.
+    request TEXT NOT NULL,
+    -- The list in place, null until the first one. The rows of any other, in the tables below, are being written, or are
+    -- left by a run that stopped.
+    list_id INTEGER,
+    -- The request the list in place answers: it holds as long as the two are equal.
+    made_for TEXT
+);
+
+-- The groups of a list: the favourites, the personal ones, then those of each grouping; their positions leave room between them.
+CREATE TABLE effective_group (
+    list_id INTEGER NOT NULL,
+    -- Stands for the group in the rows of the channels, which a move of the group leaves as they are.
+    id INTEGER NOT NULL,
+    -- ListGrouping, null for the favourites and the personal groups, which every grouping begins with.
+    grouping TEXT AS ListGrouping,
+    -- Rank in the list, counted over every grouping.
+    position INTEGER NOT NULL,
+    -- OrderContainer.encode.
+    key TEXT NOT NULL,
+    -- A key of FractionalIndex: where the group is as long as the user puts it nowhere else. Null for the favourites and the
+    -- personal groups, which have none.
+    default_place TEXT,
+    PRIMARY KEY (list_id, id)
+) WITHOUT ROWID;
+
+-- The channels that show, each in one group per grouping and at a rank in it, from 0; the ranks leave room between them. The rank is negative for a channel that only the
+-- favourites or a personal group show, its groups being hidden: country_theme_group then tells its country and its theme. Neither the name nor the address of the
+-- logo: they are read where they are, the latter possibly holding credentials.
+CREATE TABLE effective_channel (
+    list_id INTEGER NOT NULL,
+    source_id TEXT NOT NULL,
+    channel_key TEXT NOT NULL,
+    provider_group INTEGER NOT NULL,
+    provider_position INTEGER NOT NULL,
+    country_group INTEGER NOT NULL,
+    country_position INTEGER NOT NULL,
+    theme_group INTEGER NOT NULL,
+    theme_position INTEGER NOT NULL,
+    country_theme_group INTEGER NOT NULL,
+    country_theme_position INTEGER NOT NULL,
+    PRIMARY KEY (list_id, source_id, channel_key)
+) WITHOUT ROWID;
+
+-- The channels of the favourites and of the personal groups, which are in effective_channel as well.
+CREATE TABLE effective_member (
+    list_id INTEGER NOT NULL,
+    group_id INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    source_id TEXT NOT NULL,
+    channel_key TEXT NOT NULL,
+    PRIMARY KEY (list_id, group_id, position)
+) WITHOUT ROWID;
+
+-- The qualities of a channel the list shows as one line, in the order they are played: its channel in effective_channel first,
+-- then the others, which have no row there.
+CREATE TABLE effective_variant (
+    list_id INTEGER NOT NULL,
+    source_id TEXT NOT NULL,
+    channel_key TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    member_key TEXT NOT NULL,
+    PRIMARY KEY (list_id, source_id, channel_key, position)
+) WITHOUT ROWID;
+
+-- Nothing for a profile deleted meanwhile.
+open:
+INSERT OR IGNORE INTO effective_list (profile_id, request)
+SELECT id, :request FROM profile WHERE id = :profile_id;
+
+selectByProfile:
+SELECT * FROM effective_list WHERE profile_id = ?;
+
+-- The profiles whose list is to be made: they have none, or one that no longer holds.
+selectOutdated:
+SELECT profile.id FROM profile
+LEFT JOIN effective_list ON effective_list.profile_id = profile.id
+WHERE effective_list.made_for IS NULL OR effective_list.made_for <> effective_list.request
+ORDER BY profile.created_at, profile.id;
+
+outdate:
+UPDATE effective_list SET request = ? WHERE profile_id = ?;
+
+-- As outdate, when nothing changed in what the providers deliver: the part of the request that tells it stays, up to its slash (ListRequests).
+outdateOverlay:
+UPDATE effective_list SET request = substr(request, 1, instr(request, '/')) || :request WHERE profile_id = :profile_id;
+
+putInPlace:
+UPDATE effective_list SET list_id = ?, made_for = request WHERE profile_id = ?;
+
+-- The rows of its list go with those of the lists that are replaced.
+deleteByProfile:
+DELETE FROM effective_list WHERE profile_id = ?;
+
+insertGroup:
+INSERT INTO effective_group (list_id, id, grouping, position, key, default_place) VALUES (?, ?, ?, ?, ?, ?);
+
+insertChannel:
+INSERT INTO effective_channel (
+    list_id, source_id, channel_key, provider_group, provider_position, country_group, country_position,
+    theme_group, theme_position, country_theme_group, country_theme_position
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+insertVariant:
+INSERT INTO effective_variant (list_id, source_id, channel_key, position, member_key) VALUES (?, ?, ?, ?, ?);
+
+insertMember:
+INSERT INTO effective_member (list_id, group_id, position, source_id, channel_key) VALUES (?, ?, ?, ?, ?);
+
+selectGroups:
+SELECT effective_group.id, effective_group.grouping, effective_group.key, effective_group.default_place FROM effective_list
+JOIN effective_group ON effective_group.list_id = effective_list.list_id
+WHERE effective_list.profile_id = ?
+ORDER BY effective_group.position;
+
+-- The channels that went since the list was made are left out; so are the adult ones, by themselves or by their group, when
+-- :shows_adults is 0.
+selectChannels:
+SELECT effective_channel.source_id, effective_channel.channel_key,
+    effective_channel.provider_group, effective_channel.provider_position,
+    effective_channel.country_group, effective_channel.country_position,
+    effective_channel.theme_group, effective_channel.theme_position,
+    effective_channel.country_theme_group, effective_channel.country_theme_position,
+    channel.name, channel.shown_name, channel.variant_quality, channel.number, channel.sort_order, channel.has_catchup, channel.catchup_days
+FROM effective_list
+JOIN effective_channel ON effective_channel.list_id = effective_list.list_id
+JOIN channel ON channel.source_id = effective_channel.source_id AND channel.key = effective_channel.channel_key
+LEFT JOIN provider_group ON provider_group.source_id = channel.source_id AND provider_group.key = channel.group_key
+WHERE effective_list.profile_id = :profile_id AND channel.removed_at IS NULL
+AND (:shows_adults <> 0 OR (channel.adult_found = 0 AND coalesce(provider_group.adult_found, 0) = 0));
+
+-- selectChannels for the channels :channel_keys of source :source_id alone; no more keys than ChannelStore.KEYS_AT_ONCE.
+selectChannelsAmong:
+SELECT effective_channel.source_id, effective_channel.channel_key,
+    effective_channel.provider_group, effective_channel.provider_position,
+    effective_channel.country_group, effective_channel.country_position,
+    effective_channel.theme_group, effective_channel.theme_position,
+    effective_channel.country_theme_group, effective_channel.country_theme_position,
+    channel.name, channel.shown_name, channel.variant_quality, channel.number, channel.sort_order, channel.has_catchup, channel.catchup_days
+FROM effective_list
+JOIN effective_channel ON effective_channel.list_id = effective_list.list_id
+JOIN channel ON channel.source_id = effective_channel.source_id AND channel.key = effective_channel.channel_key
+LEFT JOIN provider_group ON provider_group.source_id = channel.source_id AND provider_group.key = channel.group_key
+WHERE effective_list.profile_id = :profile_id AND effective_channel.source_id = :source_id AND effective_channel.channel_key IN :channel_keys
+AND channel.removed_at IS NULL
+AND (:shows_adults <> 0 OR (channel.adult_found = 0 AND coalesce(provider_group.adult_found, 0) = 0));
+
+-- The channels of source :source_id in the list in place of the profile, at a rank below 0 when only the favourites or a personal group
+-- show them, their groups being hidden.
+-- The other qualities of a line are listed with it, at its rank.
+selectListed:
+SELECT effective_channel.channel_key, effective_channel.provider_position FROM effective_list
+JOIN effective_channel ON effective_channel.list_id = effective_list.list_id
+WHERE effective_list.profile_id = :profile_id AND effective_channel.source_id = :source_id
+UNION ALL
+SELECT effective_variant.member_key, effective_channel.provider_position FROM effective_list
+JOIN effective_variant ON effective_variant.list_id = effective_list.list_id
+JOIN effective_channel ON effective_channel.list_id = effective_variant.list_id
+    AND effective_channel.source_id = effective_variant.source_id AND effective_channel.channel_key = effective_variant.channel_key
+WHERE effective_list.profile_id = :profile_id AND effective_variant.source_id = :source_id AND effective_variant.position > 0;
+
+selectMembers:
+SELECT effective_member.group_id, effective_member.source_id, effective_member.channel_key FROM effective_list
+JOIN effective_member ON effective_member.list_id = effective_list.list_id
+WHERE effective_list.profile_id = ?
+ORDER BY effective_member.group_id, effective_member.position;
+
+-- The qualities of each line of the list in place that has several, those that went since it was made left out, each with what
+-- tells it: its number, its mark, whether it is an adult one by itself or by its group, and whether a guide was matched to it.
+selectVariants:
+SELECT effective_variant.source_id, effective_variant.channel_key, effective_variant.member_key,
+    channel.name, channel.shown_name, channel.number, channel.sort_order, channel.variant_quality,
+    (channel.adult_found <> 0 OR coalesce(provider_group.adult_found, 0) <> 0) AS is_adult,
+    (epg_match.xmltv_id IS NOT NULL) AS has_guide
+FROM effective_list
+JOIN effective_variant ON effective_variant.list_id = effective_list.list_id
+JOIN channel ON channel.source_id = effective_variant.source_id AND channel.key = effective_variant.member_key
+LEFT JOIN provider_group ON provider_group.source_id = channel.source_id AND provider_group.key = channel.group_key
+LEFT JOIN epg_match ON epg_match.source_id = channel.source_id AND epg_match.channel_key = channel.key
+WHERE effective_list.profile_id = ? AND channel.removed_at IS NULL
+ORDER BY effective_variant.source_id, effective_variant.channel_key, effective_variant.position;
+
+-- Those of its qualities that a guide was matched to.
+selectMatchedQualities:
+SELECT effective_variant.source_id, effective_variant.member_key FROM effective_list
+JOIN effective_variant ON effective_variant.list_id = effective_list.list_id
+JOIN epg_match ON epg_match.source_id = effective_variant.source_id AND epg_match.channel_key = effective_variant.member_key
+WHERE effective_list.profile_id = ?;
+
+-- selectVariants for the lines of the channels :channel_keys of source :source_id alone; no more keys than ChannelStore.KEYS_AT_ONCE.
+selectVariantsAmong:
+SELECT effective_variant.source_id, effective_variant.channel_key, effective_variant.member_key,
+    channel.name, channel.shown_name, channel.number, channel.sort_order, channel.variant_quality,
+    (channel.adult_found <> 0 OR coalesce(provider_group.adult_found, 0) <> 0) AS is_adult,
+    (epg_match.xmltv_id IS NOT NULL) AS has_guide
+FROM effective_list
+JOIN effective_variant ON effective_variant.list_id = effective_list.list_id
+JOIN channel ON channel.source_id = effective_variant.source_id AND channel.key = effective_variant.member_key
+LEFT JOIN provider_group ON provider_group.source_id = channel.source_id AND provider_group.key = channel.group_key
+LEFT JOIN epg_match ON epg_match.source_id = channel.source_id AND epg_match.channel_key = channel.key
+WHERE effective_list.profile_id = :profile_id AND effective_variant.source_id = :source_id AND effective_variant.channel_key IN :channel_keys
+AND channel.removed_at IS NULL
+ORDER BY effective_variant.source_id, effective_variant.channel_key, effective_variant.position;
+
+-- The qualities of the line of channel :channel_key of source :source_id in the list in place, in the order they are played; none for a
+-- channel alone.
+selectLine:
+SELECT effective_variant.member_key FROM effective_list
+JOIN effective_variant ON effective_variant.list_id = effective_list.list_id
+WHERE effective_list.profile_id = :profile_id AND effective_variant.source_id = :source_id AND effective_variant.channel_key = :channel_key
+ORDER BY effective_variant.position;
+
+-- selectLine for the channels :channel_keys of source :source_id at once, each with its own; no more keys than ChannelStore.KEYS_AT_ONCE.
+selectLines:
+SELECT effective_variant.channel_key, effective_variant.member_key FROM effective_list
+JOIN effective_variant ON effective_variant.list_id = effective_list.list_id
+WHERE effective_list.profile_id = :profile_id AND effective_variant.source_id = :source_id AND effective_variant.channel_key IN :channel_keys
+ORDER BY effective_variant.channel_key, effective_variant.position;
+
+-- The rows of list :list_id, for a change to be written in place: its groups, its channels, its members and its qualities.
+selectGroupRows:
+SELECT id, grouping, position, key, default_place FROM effective_group WHERE list_id = ?;
+
+selectChannelRows:
+SELECT source_id, channel_key, provider_group, provider_position, country_group, country_position,
+    theme_group, theme_position, country_theme_group, country_theme_position
+FROM effective_channel WHERE list_id = ?;
+
+selectMemberRows:
+SELECT group_id, source_id, channel_key FROM effective_member WHERE list_id = ? ORDER BY group_id, position;
+
+selectVariantRows:
+SELECT source_id, channel_key, member_key FROM effective_variant WHERE list_id = ? ORDER BY source_id, channel_key, position;
+
+deleteGroup:
+DELETE FROM effective_group WHERE list_id = ? AND id = ?;
+
+deleteChannel:
+DELETE FROM effective_channel WHERE list_id = ? AND source_id = ? AND channel_key = ?;
+
+deleteMembersOf:
+DELETE FROM effective_member WHERE list_id = ? AND group_id = ?;
+
+deleteLine:
+DELETE FROM effective_variant WHERE list_id = ? AND source_id = ? AND channel_key = ?;
+
+-- Every list there are rows of. The groups of a list are written first and deleted last.
+selectListIds:
+SELECT DISTINCT list_id FROM effective_group;
+
+-- :count channels of one of the sources of the list, in the order of the table: a long list is not deleted at once.
+deleteSomeChannels:
+DELETE FROM effective_channel
+WHERE list_id = :list_id AND source_id = (SELECT source_id FROM effective_channel WHERE list_id = :list_id LIMIT 1)
+AND channel_key IN (
+    SELECT channel_key FROM effective_channel
+    WHERE list_id = :list_id AND source_id = (SELECT source_id FROM effective_channel WHERE list_id = :list_id LIMIT 1)
+    ORDER BY channel_key LIMIT :count
+);
+
+deleteMembers:
+DELETE FROM effective_member WHERE list_id = ?;
+
+-- As deleteSomeChannels, the qualities of :count of them.
+deleteSomeVariants:
+DELETE FROM effective_variant
+WHERE list_id = :list_id AND source_id = (SELECT source_id FROM effective_variant WHERE list_id = :list_id LIMIT 1)
+AND channel_key IN (
+    SELECT DISTINCT channel_key FROM effective_variant
+    WHERE list_id = :list_id AND source_id = (SELECT source_id FROM effective_variant WHERE list_id = :list_id LIMIT 1)
+    ORDER BY channel_key LIMIT :count
+);
+
+deleteGroups:
+DELETE FROM effective_group WHERE list_id = ?;
