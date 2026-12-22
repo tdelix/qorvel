@@ -1,0 +1,8 @@
+:sync-client:test
+--tests
+*HttpAttachmentStorageTest
+:core:jvmTest
+--tests
+*SourceIndexOnServerTest
+--tests
+*SourceIndexPublisherTest

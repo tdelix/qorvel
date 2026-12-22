@@ -1,0 +1,81 @@
+package io.github.zimbrel.qorvel.tv.vault
+
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.tv.material3.Text
+import io.github.zimbrel.qorvel.core.vault.VaultState
+import io.github.zimbrel.qorvel.tv.ui.language.InterfaceLanguage
+import io.github.zimbrel.qorvel.tv.ui.theme.QorvelTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+
+/** The screen of the vault alone, as nothing in the app opens it. */
+@RunWith(RobolectricTestRunner::class)
+class VaultScreenTest {
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+    private var state by mutableStateOf<VaultState?>(null)
+    private var isShown by mutableStateOf(true)
+    private var left = 0
+
+    private fun show(language: String = "fr", start: VaultState?) {
+        state = start
+        activity.setContent {
+            InterfaceLanguage(language) { QorvelTheme { if (isShown) VaultScreen(state, onTop = { left++ }) { Text("the words") } } }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun isHidden() = activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
+
+    @Test
+    fun itSaysWhenTheKeysAreNotKeptInEveryLanguage() {
+        val said = mapOf("en" to "secure storage", "fr" to "stockage sécurisé", "nl" to "beveiligde opslag", "de" to "sicheren Speicher", "es" to "almacenamiento seguro")
+        for ((language, words) in said) {
+            show(language, VaultState.KEYS_NOT_KEPT)
+            compose.onNodeWithText(words, substring = true).assertIsDisplayed().assertIsFocused()
+            compose.onNodeWithText("the words").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun theWordsShowOnlyWhereThereIsNoVault() {
+        show(start = VaultState.NONE)
+        compose.onNodeWithText("the words").assertIsDisplayed()
+        for (other in listOf(VaultState.OPEN, VaultState.UNREADABLE, null)) {
+            state = other
+            compose.waitForIdle()
+            compose.onNodeWithText("the words").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun itCannotBeCopiedAsLongAsItShows() {
+        show(start = null)
+        assertEquals(true, isHidden())
+        isShown = false
+        compose.waitForIdle()
+        assertEquals("the other screens can", false, isHidden())
+    }
+
+    @Test
+    fun backLeavesIt() {
+        show(start = VaultState.OPEN)
+        compose.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(1, left)
+    }
+}
