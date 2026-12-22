@@ -1,0 +1,12 @@
+:ui-app:jvmTest
+--tests
+*TouchReducerTest
+--tests
+*LiveSessionTest
+--tests
+*MainFrameTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*LiveReducerTest
+--tests
+*LiveLoopZappingTest
