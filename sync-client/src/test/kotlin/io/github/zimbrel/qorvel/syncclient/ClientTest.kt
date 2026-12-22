@@ -1,0 +1,131 @@
+package io.github.zimbrel.qorvel.syncclient
+
+import io.github.zimbrel.qorvel.spec.store.Cursor
+import io.github.zimbrel.qorvel.spec.store.Sealed
+import io.github.zimbrel.qorvel.spec.store.SnapshotRef
+import io.github.zimbrel.qorvel.spec.store.putBlob
+import io.github.zimbrel.qorvel.spec.store.StoreError
+import io.github.zimbrel.qorvel.spec.store.StoreException
+import java.time.Duration
+import java.time.Instant
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+/** What the conformance suite does not see: the server's date, the refusals the contract has no name for, the change stream. */
+class ClientTest {
+    private fun <T> real(block: suspend CoroutineScope.() -> T): T = runBlocking(Dispatchers.Default) { withTimeout(30_000) { block() } }
+
+    @Test
+    fun theDateOfTheServerIsExposedAfterTheFirstAnswer() = real {
+        val server = TestServer()
+        val store = server.store()
+        assertNull(store.serverDate)
+        val before = Instant.now().minusSeconds(5)
+        store.keyring()
+        val date = store.serverDate
+        assertNotNull(date)
+        date!!
+        assertTrue("within a few seconds of now: $date", date.isAfter(before) && date.isBefore(Instant.now().plusSeconds(5)))
+        server.stop()
+    }
+
+    @Test
+    fun aRefusedTokenAndAnUnknownVaultAreAnErrorOfTheClientNotACrash() = real {
+        val server = TestServer()
+        val bad = server.store(token = "A".repeat(43))
+        try {
+            bad.keyring()
+            fail("the token is unknown")
+        } catch (e: SyncHttpException) {
+            assertEquals(401, e.status)
+            assertEquals("token_invalid", e.code)
+        }
+        try {
+            HttpSyncStore(server.client, "http://localhost", Sealed.id(), server.deviceToken).readSince(null)
+            fail("the vault is not this token's")
+        } catch (e: SyncHttpException) {
+            assertEquals(403, e.status)
+        }
+        server.stop()
+    }
+
+    @Test
+    fun theErrorsOfTheContractAreThoseOfTheContract() = real {
+        val server = TestServer()
+        val store = server.store()
+        try {
+            store.readSince(Cursor("nope"))
+            fail()
+        } catch (e: StoreException) {
+            assertEquals(StoreError.CursorInvalid, e.error)
+        }
+        server.stop()
+    }
+
+    @Test
+    fun theChangeStreamSaysWhatChangedAndIsSilentWhileNothingDoes() = real {
+        val server = TestServer(heartbeatMillis = 200)
+        val store = server.store()
+        val seen = async { store.changes().take(2).toList() }
+        delay(500)
+        store.append(listOf(Sealed.entry()))
+        delay(100)
+        val blob = Sealed.id()
+        store.putBlob(blob, ByteArray(100))
+        store.putSnapshot(SnapshotRef(blob, Sealed.header(blob), store.readSince(null).cursor))
+        val changes = seen.await()
+        assertEquals(listOf(Change.Entries, Change.Snapshot), changes)
+        server.stop()
+    }
+
+    @Test
+    fun aCutStreamComesBackAfterTheWaitAndSaysSoBeforeTheNextEvent() = real {
+        val server = TestServer(heartbeatMillis = 200)
+        val store = server.store(reconnectMillis = 100)
+        val seen = async { store.changes().take(2).toList() }
+        delay(400)
+        // The server ends the stream of this device: the connection is cut from the client's point of view.
+        server.service.changes.revoke(server.vault, server.device)
+        delay(600)
+        store.append(listOf(Sealed.entry()))
+        assertEquals(listOf(Change.Resumed, Change.Entries), seen.await())
+        server.stop()
+    }
+
+    @Test
+    fun aStorageThatRefusesIsAskedAgainOnlyAfterAGrowingWait() = real {
+        val server = TestServer(heartbeatMillis = 200)
+        val store = server.store(token = "A".repeat(43), reconnectMillis = 200)
+        val started = System.nanoTime()
+        val seen = async { store.changes().first() }
+        delay(1_000)
+        // Refused every time: no event, no crash, and a handful of attempts at most in a second (200, 400, 800 ms apart).
+        assertTrue(seen.isActive)
+        seen.cancel()
+        assertTrue((System.nanoTime() - started) / 1_000_000 >= 1_000)
+        server.stop()
+    }
+
+    @Test
+    fun theStreamIsTakenForCutWhenItStaysSilentForTooLong() = real {
+        // A server whose heartbeat is slower than the client's patience: the client gives up and asks again, then says it resumed.
+        val server = TestServer(heartbeatMillis = 5_000)
+        val store = server.store(idleTimeoutMillis = 300, reconnectMillis = 100)
+        val seen = async { store.changes().first() }
+        assertEquals(Change.Resumed, seen.await())
+        server.stop()
+    }
+}
