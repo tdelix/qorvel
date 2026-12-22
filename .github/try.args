@@ -1,0 +1,14 @@
+:core:jvmTest
+--tests
+*VaultRestoreTest
+--tests
+*KeyringTest
+--tests
+*BackupTest
+--tests
+*vault.*
+:app-tv:testGithubDebugUnitTest
+--tests
+*tv.vault.*
+--tests
+*TestStreamsTest
