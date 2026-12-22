@@ -1,0 +1,78 @@
+-- Version 32 to 33: the series of an Xtream source and their categories, the episodes of those opened, and what each profile watched of them.
+
+CREATE TABLE series_category (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    sort_order INTEGER NOT NULL,
+    PRIMARY KEY (source_id, key)
+);
+
+CREATE TABLE series (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    category_key TEXT,
+    poster_cipher BLOB,
+    PRIMARY KEY (source_id, key)
+);
+
+CREATE INDEX series_by_category ON series(source_id, category_key, name COLLATE NOCASE);
+
+CREATE TABLE series_import (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    category_key TEXT,
+    poster_cipher BLOB,
+    PRIMARY KEY (source_id, key)
+);
+
+CREATE TABLE episode (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    series_key TEXT NOT NULL,
+    key TEXT NOT NULL,
+    season INTEGER NOT NULL,
+    number INTEGER,
+    title TEXT NOT NULL,
+    duration_ms INTEGER,
+    extension TEXT NOT NULL,
+    sort_order INTEGER NOT NULL,
+    PRIMARY KEY (source_id, series_key, key)
+);
+
+CREATE TABLE episode_list (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    series_key TEXT NOT NULL,
+    -- In milliseconds UTC.
+    read_at INTEGER NOT NULL,
+    PRIMARY KEY (source_id, series_key)
+);
+
+-- qorvel:profile-scoped
+-- Where each profile stopped an episode, a row per episode. Of this device. Never an address nor an account identifier: an episode is
+-- known by its key. The duration is null while the player did not know it.
+CREATE TABLE episode_resume (
+    profile_id TEXT NOT NULL REFERENCES profile(id),
+    source_id TEXT NOT NULL REFERENCES source(id),
+    series_key TEXT NOT NULL,
+    episode_key TEXT NOT NULL,
+    position_ms INTEGER NOT NULL,
+    duration_ms INTEGER,
+    -- In milliseconds UTC.
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (profile_id, source_id, series_key, episode_key)
+) WITHOUT ROWID;
+
+-- qorvel:profile-scoped
+-- The last episode each profile watched of a series, a row per series. It stays once that episode is seen to its end, which its resume does
+-- not. Of this device.
+CREATE TABLE series_watched (
+    profile_id TEXT NOT NULL REFERENCES profile(id),
+    source_id TEXT NOT NULL REFERENCES source(id),
+    series_key TEXT NOT NULL,
+    episode_key TEXT NOT NULL,
+    -- In milliseconds UTC.
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (profile_id, source_id, series_key)
+) WITHOUT ROWID;
