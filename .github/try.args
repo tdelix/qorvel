@@ -1,0 +1,6 @@
+:app-tv:testAmazonReleaseUnitTest
+--tests
+*StoreStartupTest.theApplicationSectionShowsTheVersionAlone
+:app-tv:testFdroidReleaseUnitTest
+--tests
+*StoreStartupTest.theApplicationSectionShowsTheVersionAlone
