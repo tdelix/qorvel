@@ -1,0 +1,320 @@
+package io.github.zimbrel.qorvel.tv.movies
+
+import io.github.zimbrel.qorvel.core.db.MovieResume
+import io.github.zimbrel.qorvel.core.sources.ReadMovie
+import io.github.zimbrel.qorvel.tv.player.FakePlaybackEngine
+import io.github.zimbrel.qorvel.tv.player.PlaybackError
+import io.github.zimbrel.qorvel.tv.player.PlaybackItem
+import io.github.zimbrel.qorvel.tv.player.PlaybackState
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.testTimeSource
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+/** How a movie opens, plays, is told and ends, with an engine that plays what the test says, in virtual time. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MoviePlaybackTest {
+
+    private val movie = ReadMovie("2001", "Fictive Film", "21", null, "mkv")
+    private val engine = FakePlaybackEngine<Any>()
+    private val events = mutableListOf<String>()
+    private var stored: MovieResume? = null
+    private lateinit var job: Job
+
+    private fun source(itemOf: suspend (ReadMovie, Long) -> PlaybackItem = { m, from ->
+        events += "address ${m.key} from $from"
+        PlaybackItem("http://stream.invalid/${m.key}", isRecording = true, startMs = from)
+    }) = MoviePlayerSource(
+        engine = { error("the engine is given") },
+        itemOf = itemOf,
+        keep = { m, position, duration ->
+            events += "keep ${m.key} $position"
+            stored = MovieResume(position, duration, 0)
+        },
+        forget = { m ->
+            events += "forget ${m.key}"
+            stored = null
+        },
+        resumeOf = { stored },
+        trackLanguages = emptyFlow(),
+    )
+
+    private fun TestScope.start(playback: MoviePlayback) {
+        job = backgroundScope.launch { playback.run() }
+        runCurrent()
+    }
+
+    private fun TestScope.watch(time: Duration) {
+        repeat(time.inWholeSeconds.toInt()) {
+            engine.positionMs += 1_000
+            advanceTimeBy(1.seconds)
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun theAddressIsAskedThenTheMovieOpensOnceAtItsStartAndPlays() = runTest {
+        val playback = MoviePlayback(engine, source(), movie, startMs = 90_000, testTimeSource)
+        start(playback)
+
+        assertEquals(listOf("address 2001 from 90000"), events)
+        assertEquals(1, engine.preparations)
+        assertEquals(90_000L, engine.item?.startMs)
+        assertEquals(true, engine.item?.isRecording)
+        assertEquals(PlaybackState.Playing, engine.state.value)
+        assertEquals(MovieScreenState.PLAYING, playback.state.value)
+    }
+
+    @Test
+    fun whatPlaysIsToldWhileItPlaysAndAtTheEndOfTheScreen() = runTest {
+        engine.durationMs = 7_200_000
+        val playback = MoviePlayback(engine, source(), movie, startMs = 0, testTimeSource)
+        start(playback)
+        engine.durationMs = 7_200_000
+        watch(31.seconds)
+        assertEquals(listOf("address 2001 from 0", "keep 2001 30000"), events)
+
+        job.cancel()
+        runCurrent()
+        assertEquals("keep 2001 31000", events.last())
+        events.clear()
+        engine.positionMs += 600_000
+        advanceTimeBy(600.seconds)
+        runCurrent()
+        assertEquals("nothing runs once the screen is gone", emptyList<String>(), events)
+    }
+
+    @Test
+    fun aMovieThatFailsToGiveItsAddressFailsAndOpensNothing() = runTest {
+        val playback = MoviePlayback(engine, source { _, _ -> throw java.io.IOException("no address") }, movie, startMs = 0, testTimeSource)
+        start(playback)
+
+        assertEquals(MovieScreenState.FAILED, playback.state.value)
+        assertEquals(0, engine.preparations)
+    }
+
+    @Test
+    fun comingBackInFrontOpensAgainFromWhereItStopped() = runTest {
+        engine.durationMs = 7_200_000
+        val playback = MoviePlayback(engine, source(), movie, startMs = 0, testTimeSource)
+        start(playback)
+        engine.durationMs = 7_200_000
+        watch(100.seconds)
+        // The app goes behind: the screen cancels the run, then stops the engine.
+        job.cancel()
+        runCurrent()
+        engine.stop()
+        assertEquals(100_000L, stored?.positionMs)
+        events.clear()
+
+        start(playback)
+        assertEquals(listOf("address 2001 from 100000"), events)
+        assertEquals(2, engine.preparations)
+        assertEquals(100_000L, engine.item?.startMs)
+    }
+
+    @Test
+    fun theKeyOfPlayAndPausePausesWhatPlaysAndPlaysWhatIsPaused() = runTest {
+        val playback = MoviePlayback(engine, source(), movie, startMs = 0, testTimeSource)
+        start(playback)
+        playback.toggle()
+        runCurrent()
+        assertEquals(PlaybackState.Paused, engine.state.value)
+        assertEquals(MovieScreenState.PAUSED, playback.state.value)
+        playback.toggle()
+        runCurrent()
+        assertEquals(PlaybackState.Playing, engine.state.value)
+    }
+
+    @Test
+    fun theEndOfTheMovieEndsTheScreen() = runTest {
+        engine.durationMs = 600_000
+        val playback = MoviePlayback(engine, source(), movie, startMs = 590_000, testTimeSource)
+        start(playback)
+        engine.durationMs = 600_000
+        watch(5.seconds)
+        engine.positionMs = 600_000
+        engine.end()
+        runCurrent()
+
+        assertEquals(MovieScreenState.ENDED, playback.state.value)
+        assertNull("a movie seen to its end holds no resume", stored)
+    }
+
+    /** Opened by a server that gives parts, [lengthMs] long. */
+    private fun TestScope.movable(startMs: Long = 0, lengthMs: Long = 7_200_000): MoviePlayback {
+        val playback = MoviePlayback(engine, source(), movie, startMs, testTimeSource)
+        start(playback)
+        engine.durationMs = lengthMs
+        engine.isSeekable = true
+        advance(500.milliseconds)
+        events.clear()
+        return playback
+    }
+
+    private fun TestScope.advance(time: Duration) {
+        advanceTimeBy(time)
+        runCurrent()
+    }
+
+    @Test
+    fun theProgressIsReadAsItPlays() = runTest {
+        val playback = MoviePlayback(engine, source(), movie, startMs = 90_000, testTimeSource)
+        assertEquals("before anything is opened", MovieProgress(90_000), playback.progress.value)
+        start(playback)
+        assertEquals(MovieProgress(90_000), playback.progress.value)
+        engine.durationMs = 7_200_000
+        engine.isSeekable = true
+        watch(2.seconds)
+        assertEquals(MovieProgress(92_000, 7_200_000, canMove = true), playback.progress.value)
+    }
+
+    @Test
+    fun aPressAimsAtOnceAndTheMovieGoesThereOnceThePressesStop() = runTest {
+        val playback = movable(startMs = 600_000)
+        playback.move(forward = true)
+        assertEquals(MovieProgress(610_000, 7_200_000, canMove = true, isAimed = true), playback.progress.value)
+        advance(700.milliseconds)
+        playback.move(forward = true)
+        assertEquals(620_000L, playback.progress.value.positionMs)
+        advance(700.milliseconds)
+        assertEquals("nothing is asked while the keys go on", emptyList<Long>(), engine.seeks)
+        advance(200.milliseconds)
+        assertEquals(listOf(620_000L), engine.seeks)
+        assertEquals(MovieProgress(620_000, 7_200_000, canMove = true), playback.progress.value)
+        assertEquals("the same opening", 1, engine.preparations)
+    }
+
+    @Test
+    fun theStepsGrowOneWayAndStartAgainTheOther() = runTest {
+        val playback = movable(startMs = 3_600_000)
+        fun step(forward: Boolean) = playback.progress.value.positionMs.let { before ->
+            playback.move(forward)
+            (playback.progress.value.positionMs - before) / 1_000
+        }
+        assertEquals(List(4) { 10L } + List(4) { 30L } + List(6) { 60L } + 120L, List(15) { step(forward = true) })
+        assertEquals(-10L, step(forward = false))
+        advance(1.seconds)
+        assertEquals("once there, they start again", -10L, step(forward = false))
+        assertEquals(1, engine.seeks.size)
+    }
+
+    /** A key held repeats every fifty milliseconds. */
+    @Test
+    fun aHeldKeyGoesAtAPaceThatCanBeReadAndAsksOnce() = runTest {
+        val playback = movable()
+        playback.move(forward = true)
+        repeat(40) {
+            advance(50.milliseconds)
+            playback.move(forward = true, isHeld = true)
+        }
+        assertEquals("eight steps after the first in two seconds", 220_000L, playback.progress.value.positionMs)
+        assertEquals(emptyList<Long>(), engine.seeks)
+        advance(1.seconds)
+        assertEquals(listOf(220_000L), engine.seeks)
+    }
+
+    @Test
+    fun aMoveStopsShortOfTheEndAndAtTheStart() = runTest {
+        val playback = movable(startMs = 595_000 - 15_000, lengthMs = 600_000)
+        repeat(3) { playback.move(forward = true) }
+        assertEquals(590_000L, playback.progress.value.positionMs)
+        advance(1.seconds)
+        playback.move(forward = true)
+        advance(1.seconds)
+        assertEquals("there already, nothing more is asked", listOf(590_000L), engine.seeks)
+        playback.moveTo(0)
+        playback.move(forward = false)
+        assertEquals(0L, playback.progress.value.positionMs)
+    }
+
+    @Test
+    fun aDigitGoesToItsTenth() = runTest {
+        val playback = movable()
+        playback.moveTo(7)
+        assertEquals(5_040_000L, playback.progress.value.positionMs)
+        advance(1.seconds)
+        assertEquals(listOf(5_040_000L), engine.seeks)
+    }
+
+    @Test
+    fun aMovieThatCannotBeMovedInSaysSoAndIsAskedNothing() = runTest {
+        val playback = movable()
+        for (seekable in listOf(null, false)) {
+            engine.isSeekable = seekable
+            playback.move(forward = true)
+            playback.moveTo(5)
+            advance(1.seconds)
+            assertEquals(MovieProgress(0, 7_200_000, canMove = seekable), playback.progress.value)
+        }
+        assertEquals(emptyList<Long>(), engine.seeks)
+        assertEquals(PlaybackState.Playing, engine.state.value)
+    }
+
+    @Test
+    fun aMovePausedKeepsThePause() = runTest {
+        val playback = movable()
+        playback.toggle()
+        playback.move(forward = true)
+        advance(1.seconds)
+        assertEquals(listOf(10_000L), engine.seeks)
+        assertEquals(PlaybackState.Paused, engine.state.value)
+    }
+
+    /** Left while it waits for the stream from there, the movie is resumed from there. */
+    @Test
+    fun whereTheViewerWentIsKeptAtOnce() = runTest {
+        val playback = movable()
+        playback.moveTo(5)
+        advance(900.milliseconds)
+        assertEquals("keep 2001 3600000", events.last())
+        engine.buffer()
+        runCurrent()
+        job.cancel()
+        runCurrent()
+        engine.stop()
+        assertEquals(3_600_000L, stored?.positionMs)
+        start(playback)
+        assertEquals(3_600_000L, engine.item?.startMs)
+    }
+
+    /** Too near its start for a resume to be kept, it goes on from where it was all the same. */
+    @Test
+    fun askedAgainAfterAFailureItGoesOnFromWhereItWas() = runTest {
+        val playback = movable()
+        watch(20.seconds)
+        engine.fail(PlaybackError.NETWORK)
+        runCurrent()
+        assertEquals(MovieScreenState.FAILED, playback.state.value)
+        playback.move(forward = true)
+        advance(1.seconds)
+        assertEquals(emptyList<Long>(), engine.seeks)
+        job.cancel()
+        runCurrent()
+        start(playback)
+        assertEquals(20_000L, engine.item?.startMs)
+        assertEquals(MovieScreenState.PLAYING, playback.state.value)
+    }
+
+    @Test
+    fun theKeysThatOnlyPlayOrOnlyPauseDoThatAlone() = runTest {
+        val playback = movable()
+        playback.play(true)
+        assertEquals(PlaybackState.Playing, engine.state.value)
+        repeat(2) { playback.play(false) }
+        assertEquals(PlaybackState.Paused, engine.state.value)
+        playback.play(true)
+        assertEquals(PlaybackState.Playing, engine.state.value)
+    }
+}
