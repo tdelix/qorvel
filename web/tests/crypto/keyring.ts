@@ -1,0 +1,181 @@
+import { aeadSeal } from '../../src/crypto/aead.ts'
+import { ascii, base64url, concat, hex, readU16, u32, type Bytes } from '../../src/crypto/bytes.ts'
+import { signerOf } from '../../src/crypto/ed25519.ts'
+import { recoveryIdentifier, type Identifier } from '../../src/crypto/identifier.ts'
+import { Keyring, type KeyringReader } from '../../src/crypto/keyring.ts'
+import { readKeyringBody } from '../../src/crypto/keyring-body.ts'
+import { entryTiers, pad } from '../../src/crypto/padding.ts'
+import { RecoveryKeys } from '../../src/crypto/recovery-keys.ts'
+import { deviceRecipient, recipientOf, x25519PublicKey } from '../../src/crypto/x25519.ts'
+import { asDeviceKey, bytes, equal, group, identifier, keysGiven, refused, secret, throws, type Checks, type Vectors } from './assert.ts'
+
+type Case = Vectors['keyring'][number]
+const life = () => group('keyring')
+const vault = () => identifier(life()[0]!.vault)
+const wordsOf = ({ words }: Case) => new RecoveryKeys(secret(words))
+const first = () => Keyring.openWithWords(bytes(life()[0]!.sealed), vault(), wordsOf(life()[0]!))
+const readerOf = ({ id, x25519Private }: { id: string; x25519Private: string }): KeyringReader => ({ identifier: identifier(id), recipient: recipientOf(secret(x25519Private)) })
+/** The device that is there from the first version to the last. */
+const tv = () => readerOf(life()[0]!.readers.find(({ id }) => id !== recoveryIdentifier)!)
+
+/** What the TV holds after `version`, every one before having been read in turn. */
+export async function heldAt(version: number): Promise<Keyring> {
+  let held = await first()
+  for (const case_ of life().slice(1, version)) held = (await held.openNext(bytes(case_.sealed), tv()))!
+  return held
+}
+
+/** The keyring of a case under its signature once more, after a change of what it says. */
+async function signedAgain({ sealed, inside, vaultKey, signerSeed }: Case, { version, signer }: { version?: number; signer?: string } = {}): Promise<Bytes> {
+  const before = bytes(sealed)
+  const insideAt = 59 + readU16(before, 57) * 121 + 28
+  const visible = before.slice(0, insideAt - 28)
+  // The first one follows none.
+  if (version !== undefined) visible.set(concat(u32(version), visible.slice(21, 25), new Uint8Array(32)), 17)
+  const body = JSON.parse(new TextDecoder().decode(bytes(inside)))
+  const padded = pad(new TextEncoder().encode(JSON.stringify({ ...body, ...(signer && { signer }) })), entryTiers)
+  const nonce = new Uint8Array(24)
+  const encrypted = aeadSeal(secret(vaultKey), nonce, concat(ascii('qorvel/v1/inside-keyring'), visible.subarray(0, 57)), padded)
+  const signed = concat(visible, nonce, u32(encrypted.length), encrypted)
+  return concat(signed, await signerOf(secret(signerSeed)).sign(concat(ascii('qorvel/v1/keyring'), signed)))
+}
+
+const written = (name: Identifier) => (name === recoveryIdentifier ? 'recovery' : name)
+/** The private part of a keyring as its writer puts it in JSON. */
+const inJson = ({ epoch, body: { signer, devices, recovery, oldKeys } }: Keyring) => ({
+  signer: written(signer),
+  devices: devices.map(({ identifier: id, name, platform, sealingKey, signingKey, addedBy, seen }) => ({
+    ...{ id, name, platform, x25519: base64url(sealingKey), ed25519: base64url(signingKey), state: seen ? 'revoked' : 'active', addedBy: written(addedBy) },
+    ...(seen && { seen }),
+  })),
+  recovery: { x25519: base64url(recovery.sealingKey), ed25519: base64url(recovery.signingKey) },
+  oldKeys: oldKeys.map((wrapped, index) => ({ epoch: epoch - 1 - index, wrapped: base64url(wrapped) })),
+})
+
+export const keyringChecks: Checks = {
+  async 'every version of a keyring is read by all it is sealed to, a key of the browser included'() {
+    const cases = life()
+    equal(cases.map(({ version, epoch, readers }) => [version, epoch, readers.length]), [[1, 1, 2], [2, 1, 3], [3, 2, 2], [4, 3, 2], [5, 3, 3]], 'versions, epochs and readers')
+    for (const case_ of cases) {
+      const held = await heldAt(case_.version - 1)
+      for (const reader of case_.readers) {
+        const privateKey = bytes(reader.x25519Private)
+        const device = await deviceRecipient(await asDeviceKey('X25519', privateKey, x25519PublicKey(secret(reader.x25519Private)).slice()))
+        for (const opener of [readerOf(reader), { identifier: identifier(reader.id), recipient: device }]) {
+          const keyring = case_.version === 1 ? await first() : (await held.openNext(bytes(case_.sealed), opener))!
+          equal([keyring.vault, keyring.version, keyring.epoch], [case_.vault, case_.version, case_.epoch], case_.name)
+          equal(keyring.vaultKey, case_.vaultKey, case_.name)
+          equal(keyring.hash, case_.sha256, case_.name)
+          equal(keyring.body.signer, case_.signer, case_.name)
+          equal(inJson(keyring), JSON.parse(new TextDecoder().decode(bytes(case_.inside))), case_.name)
+        }
+      }
+    }
+  },
+
+  async 'everything that does not follow is refused by its own check, and leaves no key behind'() {
+    const cases = group('keyringRefused')
+    const checks = 'author chain content decryption epoch fork gap length padding recipients returned rollback signature vault version'
+    equal([cases.length, [...new Set(cases.map(({ error }) => error))].sort().join(' ')], [105, checks], 'cases and checks')
+    // Those told from what the storage sees as well.
+    const visible = ['version', 'length', 'vault', 'rollback', 'fork', 'gap', 'chain']
+    const held = new Map<number, Keyring>()
+    for (const version of new Set(cases.map((case_) => case_.held))) if (version > 0) held.set(version, await heldAt(version))
+    for (const case_ of cases) {
+      const reader = readerOf({ id: case_.reader, x25519Private: case_.x25519Private })
+      const words = wordsOf(life()[0]!)
+      const left = await keysGiven(() =>
+        refused(case_.error, case_.name, () => (case_.held === 0 ? Keyring.openWithWords(bytes(case_.sealed), vault(), words) : held.get(case_.held)!.openNext(bytes(case_.sealed), reader))),
+      )
+      equal(left.map(hex).filter((key) => /[^0]/.test(key)), [], `${case_.name}, keys left`)
+      if (visible.includes(case_.error)) equal(left.length, 0, `${case_.name}, envelopes opened`)
+    }
+  },
+
+  async 'a private part is refused for what it says, whatever would be noticed later'() {
+    const { inside, epoch } = life()[4]!
+    const change = async (what: string, act: (body: ReturnType<typeof inJson>) => void) => {
+      const body = JSON.parse(new TextDecoder().decode(bytes(inside)))
+      act(body)
+      await refused('content', what, () => readKeyringBody(new TextEncoder().encode(JSON.stringify(body)), epoch))
+    }
+    await change('two devices of one identifier', ({ devices }) => (devices[1]!.id = devices[0]!.id))
+    await change('the identifier of the words', ({ devices }) => (devices[0]!.id = recoveryIdentifier))
+    await change('the words by their identifier', (body) => (body.signer = recoveryIdentifier))
+    await change('an old key of another epoch', ({ oldKeys }) => (oldKeys[0]!.epoch = 1))
+    await change('an old key missing', ({ oldKeys }) => oldKeys.pop())
+    await change('an old key too many', ({ oldKeys }) => oldKeys.push({ ...oldKeys[1]!, epoch: 0 }))
+  },
+
+  async 'the keyring held is no news'() {
+    equal(await (await heldAt(3)).openNext(bytes(life()[2]!.sealed), tv()), null, 'the same again')
+  },
+
+  async 'a revoked device reads nothing more, and signs nothing more'() {
+    const [created, added, revoked] = life()
+    const lost = readerOf(added!.readers.find(({ id }) => created!.readers.every((reader) => reader.id !== id))!)
+    const held = (await (await first()).openNext(bytes(added!.sealed), lost))!
+    await refused('recipients', 'revoked', () => held.openNext(bytes(revoked!.sealed), lost))
+    const last = await heldAt(5)
+    equal([held.signingKeyOf(lost.identifier) === null, last.signingKeyOf(lost.identifier), last.signingKeyOf(vault())], [false, null, null], 'keys that prove an author')
+    for (const { identifier: name, signingKey, seen } of last.body.devices) equal(last.signingKeyOf(name), seen ? null : (signingKey as Bytes), name)
+  },
+
+  async 'the words in force are enough to start'() {
+    const [, , , changed, last] = life()
+    const start = await Keyring.openWithWords(bytes(changed!.sealed), vault(), wordsOf(changed!))
+    equal([start.version, (await start.openNext(bytes(last!.sealed), tv()))!.version], [4, 5], 'from the change of code')
+    equal((await Keyring.openWithWords(bytes(last!.sealed), vault(), wordsOf(last!))).version, 5, 'from a later one')
+    await refused('vault', 'another vault', () => Keyring.openWithWords(bytes(last!.sealed), identifier('01'.repeat(16)), wordsOf(last!)))
+  },
+
+  async 'the keyring of a backup may come from a device of its own list, and from no other'() {
+    const [, added, revoked] = life()
+    const openIt = (sealed: Bytes) => Keyring.openFromBackup(sealed, vault(), wordsOf(added!))
+    equal((await openIt(bytes(added!.sealed))).version, 2, 'as it was signed')
+    equal((await openIt(await signedAgain(added!))).version, 2, 'signed again as it was')
+    await refused('author', 'a first version', async () => openIt(await signedAgain(added!, { version: 1 })))
+    await refused('signature', 'a second signature', async () => openIt(concat(bytes(added!.sealed), bytes(added!.sealed).slice(-64))))
+    const lost = JSON.parse(new TextDecoder().decode(bytes(revoked!.inside))).devices.find(({ state }: { state: string }) => state === 'revoked').id
+    await refused('author', 'a revoked one', async () => openIt(await signedAgain(revoked!, { signer: lost })))
+  },
+
+  async 'starting from the words leaves none of their keys behind, whether it works or not'() {
+    const [created, , , changed] = life()
+    for (const [words, opens] of [[wordsOf(changed!), true], [wordsOf(created!), false]] as const) {
+      const pairs = [words.sealingPair(), words.signingPair()] as const
+      Object.assign(words, { sealingPair: () => pairs[0], signingPair: () => pairs[1] })
+      const left = await keysGiven(async () => {
+        if (opens) (await Keyring.openWithWords(bytes(changed!.sealed), vault(), words)).close()
+        else await refused('decryption', 'the words of before', () => Keyring.openWithWords(bytes(changed!.sealed), vault(), words))
+      })
+      equal(left.map(hex).filter((key) => /[^0]/.test(key)), [], 'vault keys')
+      for (const { privateKey } of pairs) await throws('Error', 'a private key of the words', () => privateKey.read(hex))
+    }
+  },
+
+  async 'every earlier vault key is found'() {
+    const held = await heldAt(5)
+    for (const { epoch, vaultKey } of life()) equal(held.vaultKeyOf(epoch), vaultKey, `epoch ${epoch}`)
+    const left = await keysGiven(async () => held.vaultKeyOf(1)!.close())
+    equal(left.map(hex), Array(2).fill('00'.repeat(32)), 'the keys found on the way')
+    for (const epoch of [0, 4, 1.5, NaN]) equal(held.vaultKeyOf(epoch), null, `epoch ${epoch}`)
+  },
+
+  async 'the keyring a device kept is read again by its hash'() {
+    const [, before, case_] = life()
+    const [sealed, hash] = [bytes(case_!.sealed), bytes(case_!.sha256)]
+    equal((await Keyring.reopen(sealed, hash, vault(), tv())).vaultKey, case_!.vaultKey, 'read again')
+    await refused('hash', 'another one', () => Keyring.reopen(bytes(before!.sealed), hash, vault(), tv()))
+    await refused('vault', 'another vault', () => Keyring.reopen(sealed, hash, identifier('01'.repeat(16)), tv()))
+  },
+
+  async 'closing a keyring wipes its key'() {
+    const left = await keysGiven(async () => {
+      const keyring = await heldAt(1)
+      keyring.close()
+      await throws('Error', 'the vault key', () => keyring.vaultKey.read(hex))
+    })
+    equal(left.map(hex).filter((key) => /[^0]/.test(key)), [], 'keys left')
+  },
+}
