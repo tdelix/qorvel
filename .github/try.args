@@ -1,0 +1,6 @@
+:core:jvmTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*.ChannelGuideTest
+--tests
+*.RatingCapTest
