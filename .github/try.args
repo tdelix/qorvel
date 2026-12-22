@@ -1,0 +1,10 @@
+:core:jvmTest
+--tests
+*core.backup*
+--tests
+*core.vault*
+--tests
+*core.sync*
+:app-tv:testGithubDebugUnitTest
+--tests
+*VaultPackageTest*
