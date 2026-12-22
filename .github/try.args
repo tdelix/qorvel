@@ -1,0 +1,11 @@
+:core:jvmTest
+--tests
+*core.sync*
+--tests
+*VaultBackup*
+--tests
+*DriverFactoryTest*
+:sync-client:test
+--tests
+*HttpJournalStorageTest*
+:core:verifyCommonMainQorvelDatabaseMigration
