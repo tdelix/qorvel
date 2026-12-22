@@ -1,0 +1,16 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*.LiveScreenTest
+--tests
+*.LiveReplay*Test
+--tests
+*.LiveBannerTest
+--tests
+*.LiveQualitiesTest
+--tests
+*.LiveTracksTest
+--tests
+*GuideFromLiveTest
+--tests
+*ReplayFromListTest
+--continue
