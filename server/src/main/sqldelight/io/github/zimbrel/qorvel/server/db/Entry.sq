@@ -1,0 +1,25 @@
+-- A sealed journal entry, opaque. The storage reads its identifier and epoch from the bytes; `seq` is the cursor.
+CREATE TABLE entry (
+    seq INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    vault TEXT NOT NULL REFERENCES vaults (id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    epoch INTEGER NOT NULL,
+    bytes BLOB NOT NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE (vault, id)
+);
+
+insertEntry:
+INSERT INTO entry (vault, id, epoch, bytes, created_at) VALUES (?, ?, ?, ?, ?);
+
+entryById:
+SELECT seq, bytes FROM entry WHERE vault = ? AND id = ?;
+
+entriesAfter:
+SELECT seq, bytes FROM entry WHERE vault = ? AND seq > ? ORDER BY seq LIMIT ?;
+
+deleteEntriesUpTo:
+DELETE FROM entry WHERE vault = ? AND seq <= ?;
+
+entryBytes:
+SELECT COALESCE(SUM(LENGTH(bytes)), 0) FROM entry WHERE vault = ?;

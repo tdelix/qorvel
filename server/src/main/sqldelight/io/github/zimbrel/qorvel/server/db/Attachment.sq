@@ -1,0 +1,18 @@
+-- A sealed attachment (or the state of a snapshot), stored once and opaque.
+CREATE TABLE attachment (
+    vault TEXT NOT NULL REFERENCES vaults (id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    bytes BLOB NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (vault, id)
+);
+
+insertAttachment:
+INSERT INTO attachment (vault, id, size, bytes, created_at) VALUES (?, ?, ?, ?, ?);
+
+attachmentById:
+SELECT bytes FROM attachment WHERE vault = ? AND id = ?;
+
+vaultUsage:
+SELECT COALESCE(SUM(size), 0) FROM attachment WHERE vault = ?;
