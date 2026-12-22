@@ -1,0 +1,119 @@
+package io.github.zimbrel.qorvel.tv.playback
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.Surface
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.zimbrel.qorvel.teststreams.TestStream
+import io.github.zimbrel.qorvel.teststreams.TestStreams
+import io.github.zimbrel.qorvel.tv.MainActivity
+import io.github.zimbrel.qorvel.tv.SubtitleLayer
+import io.github.zimbrel.qorvel.tv.VideoPlayer
+import io.github.zimbrel.qorvel.tv.player.PlaybackEngine
+import io.github.zimbrel.qorvel.tv.player.PlaybackItem
+import io.github.zimbrel.qorvel.tv.player.media3.Media3PlaybackEngine
+import mockwebserver3.MockWebServer
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.net.InetAddress
+
+/** Subtitles over the picture on API 24, with the production engine and its decoders: images and text. Read from screenshots. */
+@RunWith(AndroidJUnit4::class)
+class SubtitlesInstrumentedTest {
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val server = MockWebServer().apply { dispatcher = TestStreams.dispatcher() }
+
+    @Before
+    fun setUp() = server.start(InetAddress.getByName("127.0.0.1"), 0)
+
+    @After
+    fun tearDown() = server.close()
+
+    @Test
+    fun theImagesOfABroadcastAreOnThePicture() = assertWhiteOver(TestStreams.subtitledByImages)
+
+    @Test
+    fun aTextIsOnThePicture() = assertWhiteOver(TestStreams.subtitledByText)
+
+    /** White is on the lower part of the picture, then no more while the picture stays. */
+    private fun assertWhiteOver(stream: TestStream) {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val engine: PlaybackEngine<Surface> = Media3PlaybackEngine(activity, OkHttpClient(), "QorveL-test/0")
+                engine.setPreferredLanguages(audio = emptyList(), subtitles = listOf("fr"))
+                activity.setContent {
+                    DisposableEffect(engine) { onDispose { engine.release() } }
+                    VideoPlayer(engine, keepScreenOn = true, Modifier.fillMaxSize()) { SubtitleLayer(engine, raisedBy = 0.dp, it) }
+                }
+                engine.prepare(PlaybackItem("http://127.0.0.1:${server.port}${stream.path}"))
+                engine.play()
+            }
+            await("subtitles", scenario) { place -> hasPicture(place) && hasWhite(place) }
+            await("the picture alone after them", scenario) { place -> hasPicture(place) && !hasWhite(place) }
+            scenario.onActivity { activity -> activity.setContent {} }
+        }
+    }
+
+    /** Red or blue, the colours of the streams, above its middle: neither the app's own background nor another app. */
+    private fun Bitmap.hasPicture(place: Rect): Boolean {
+        val pixel = getPixel(place.centerX(), place.top + place.height() / 4)
+        return maxOf(Color.red(pixel), Color.blue(pixel)) > COLOURED && Color.green(pixel) < COLOURED / 2
+    }
+
+    private fun Bitmap.hasWhite(place: Rect): Boolean =
+        (place.top + place.height() * 3 / 4 until place.bottom).any { y ->
+            (place.left + place.width() / 4..place.left + place.width() * 3 / 4).any { x -> getPixel(x, y).isWhite() }
+        }
+
+    private fun Int.isWhite() = Color.red(this) > WHITE && Color.green(this) > WHITE && Color.blue(this) > WHITE
+
+    /** Waits for a screenshot that is as [seen] wants, given the place of the picture on it. */
+    private fun await(what: String, scenario: ActivityScenario<MainActivity>, seen: Bitmap.(Rect) -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS
+        while (true) {
+            var place: Rect? = null
+            scenario.onActivity { activity -> place = surfaceIn(activity.window.decorView)?.let(::placeOf) }
+            // Null when the system could not take it, which a busy emulator may do.
+            val shot = instrumentation.uiAutomation.takeScreenshot()
+            val found = shot != null && place?.let { it.intersect(0, 0, shot.width, shot.height) && shot.seen(it) } == true
+            shot?.recycle()
+            if (found) return
+            if (SystemClock.elapsedRealtime() > deadline) throw AssertionError("never saw $what")
+            SystemClock.sleep(SAMPLE_MS)
+        }
+    }
+
+    private fun surfaceIn(view: View): SurfaceView? = when (view) {
+        is SurfaceView -> view
+        is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { surfaceIn(view.getChildAt(it)) }
+        else -> null
+    }
+
+    private fun placeOf(view: View): Rect {
+        val (x, y) = IntArray(2).also(view::getLocationOnScreen)
+        return Rect(x, y, x + view.width, y + view.height)
+    }
+
+    private companion object {
+        const val TIMEOUT_MS = 20_000L
+        const val SAMPLE_MS = 50L
+        const val WHITE = 220
+        const val COLOURED = 160
+    }
+}
