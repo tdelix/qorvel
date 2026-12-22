@@ -1,0 +1,15 @@
+:core:jvmTest
+--tests
+*core.backup*
+--tests
+*core.sync*
+--tests
+*core.vault*
+--tests
+*core.db*
+--tests
+*core.profile*
+--tests
+*core.secret*
+--tests
+*core.overlay*
