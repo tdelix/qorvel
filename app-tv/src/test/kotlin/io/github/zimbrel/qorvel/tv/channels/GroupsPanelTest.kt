@@ -1,0 +1,113 @@
+package io.github.zimbrel.qorvel.tv.channels
+
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import io.github.zimbrel.qorvel.core.db.OnAir
+import io.github.zimbrel.qorvel.core.device.RenderLevel
+import io.github.zimbrel.qorvel.core.model.ChannelRanking
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.tv.logo.FakeLogoLoader
+import io.github.zimbrel.qorvel.tv.rail.MainRail
+import io.github.zimbrel.qorvel.tv.rail.RAIL_TAG
+import io.github.zimbrel.qorvel.tv.rail.RailEntry
+import io.github.zimbrel.qorvel.tv.ui.language.InterfaceLanguage
+import io.github.zimbrel.qorvel.tv.ui.theme.QorvelTheme
+import kotlinx.coroutines.flow.flowOf
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.time.Clock
+
+/** Where the column of the groups is over the list, alone and after the main menu. One dp is one pixel here. */
+@Config(qualifiers = "fr-w960dp-h540dp")
+@RunWith(RobolectricTestRunner::class)
+class GroupsPanelTest {
+
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private val source = ChannelListSource(
+        onAir = { _, _ -> flowOf(OnAir.NOTHING) },
+        programmes = { _, _ -> flowOf(emptyList()) },
+        logoUrl = { null },
+        logos = { FakeLogoLoader() },
+        clock = object : Clock { override fun now() = SAMPLE_TIME },
+        renderLevel = flowOf(RenderLevel.STANDARD),
+        organizer = NOTHING_CHANGES,
+    )
+
+    private fun show(isRailOpen: Boolean, direction: LayoutDirection, textScale: Float) {
+        val lists = listsOf(List(9) { ListedSample(it + 1, "Channel ${it + 1}", if (it < 5) "FR" else "BE", null) })
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().get().setContent {
+            InterfaceLanguage("fr") {
+                CompositionLocalProvider(LocalLayoutDirection provides direction, LocalDensity provides Density(LocalDensity.current.density, textScale)) {
+                    QorvelTheme {
+                        Box {
+                            ChannelListScreen(
+                                lists, ChannelListState(ChannelRanking.COUNTRY, ChannelListFocus.GROUPS, Channel("s", "1")), source,
+                                onPlay = { _, _ -> }, onClose = {}, inset = LIST_INSET, hasRemote = !isRailOpen,
+                            )
+                            if (isRailOpen) MainRail(RailEntry.TV, "Léa", RenderLevel.STANDARD, onOpen = {}, onScreen = {}, onQuit = {})
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    /** From the start of the screen, whichever side that is. */
+    private fun sides(tag: String, direction: LayoutDirection): Pair<Float, Float> {
+        val bounds: Rect = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        return if (direction == LayoutDirection.Ltr) bounds.left to bounds.right else WIDTH - bounds.right to WIDTH - bounds.left
+    }
+
+    @Test
+    fun theGroupsAreAtTheEdgeOrAfterTheMainMenuAndNeverOverTheWindow() {
+        for (direction in LayoutDirection.entries) for (scale in listOf(1f, 2f)) {
+            show(isRailOpen = false, direction, scale)
+            assertEquals("$direction $scale", 0f to PANEL, sides(LIST_GROUPS_TAG, direction))
+            assertEquals(0f to VEIL, sides(LIST_VEIL_TAG, direction))
+
+            show(isRailOpen = true, direction, scale)
+            val rail = sides(RAIL_TAG, direction)
+            val groups = sides(LIST_GROUPS_TAG, direction)
+            compose.onNodeWithTag(LIST_GROUPS_TAG).assertIsDisplayed()
+            assertEquals("$direction $scale: one after the other", rail.second, groups.first, 0.5f)
+            assertEquals(PANEL, groups.second - groups.first, 0.5f)
+            val window = WIDTH - LIST_INSET.end.value - LIST_INSET.width.value
+            assertTrue("$direction $scale: ${groups.second} over the window", groups.second <= window)
+            assertTrue("the veil is over the window", sides(LIST_VEIL_TAG, direction).second <= window)
+        }
+    }
+
+    @Test
+    fun theChannelsEndBeforeTheWindow() {
+        show(isRailOpen = false, LayoutDirection.Ltr, 1f)
+        val window = WIDTH - LIST_INSET.end.value - LIST_INSET.width.value
+        assertTrue(ListGeometry.CHANNELS_START.value + ListGeometry.CHANNELS_WIDTH.value <= window)
+        assertEquals(1, compose.onAllNodesWithTag(CHANNEL_LIST_TAG).fetchSemanticsNodes().size)
+    }
+
+    private companion object {
+        const val WIDTH = 960f
+        const val PANEL = 180f
+        const val VEIL = 480f
+    }
+}
