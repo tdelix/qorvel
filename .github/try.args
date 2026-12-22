@@ -1,0 +1,10 @@
+:shared:webModule
+:shared:jsTest
+:shared:jvmTest
+--tests
+*
+:core:jvmTest
+--tests
+*.OverlayStateOfTheTablesTest
+--tests
+*.ListKeptInMemoryTest
