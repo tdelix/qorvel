@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The local server of the list and its streams, in this process. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- The app it starts and measures, visible to it from Android 11 on. -->
+    <queries>
+        <package android:name="io.github.zimbrel.qorvel" />
+    </queries>
+</manifest>
