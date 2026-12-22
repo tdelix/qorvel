@@ -1,0 +1,17 @@
+:core:jvmTest
+--tests
+*OverlayEditorTest
+--tests
+*EffectiveListStoreTest
+--tests
+*OverlayAcrossRefreshesTest
+--tests
+*ChannelSearchTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*ShownNumbersTest
+--tests
+*RecentListsTest
+--tests
+*KeystoreCipherTest
+--continue
