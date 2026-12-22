@@ -1,0 +1,5 @@
+:app-tv:compileGithubDebugUnitTestKotlin
+:app-tv:compileGithubDebugAndroidTestKotlin
+:player:compileAndroidDeviceTest
+:player:jvmTest
+:player:testAndroidHostTest
