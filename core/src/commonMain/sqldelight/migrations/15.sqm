@@ -1,0 +1,105 @@
+-- Version 15 to 16: the addresses of the logos, which may hold credentials, are encrypted as those of the streams. No statement can
+-- encrypt them:
+-- - those of the channels are forgotten. Without its fingerprint, each channel is written again by the next import of its source, which
+--   is due at once and downloads the whole list: told that it did not change, it would leave them without a logo;
+-- - those the user corrected cannot be had again: they stay as they are until the app, its vault open, encrypts them
+--   (OverlaySecrets);
+-- - those of the guides are not shown: none is stored any more.
+-- The .sq files repeat the text these statements leave in sqlite_master.
+
+DROP INDEX channel_by_group;
+ALTER TABLE channel RENAME TO channel_in_clear;
+
+CREATE TABLE channel (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    number INTEGER,
+    group_key TEXT,
+    -- Encrypted by the vault: a panel may serve it under the account.
+    logo_cipher BLOB,
+    -- What tells one logo from another without its address, under the key of the vault.
+    logo_digest TEXT,
+    -- Xtream stream_id or Stalker link id (StreamRef.ProviderId), never an address.
+    provider_stream_id TEXT,
+    -- M3U stream address, encrypted by the vault.
+    stream_cipher BLOB,
+    tvg_id TEXT,
+    -- 1 when the channel has catch-up, whose attributes may all be unknown (Stalker).
+    has_catchup INTEGER NOT NULL DEFAULT 0,
+    catchup_mode TEXT,
+    catchup_days INTEGER,
+    -- M3U catchup-source template, encrypted by the vault.
+    catchup_source_cipher BLOB,
+    -- HTTP headers as one JSON object encrypted by the vault (values may be tokens); never read in SQL.
+    headers_cipher BLOB,
+    adult INTEGER NOT NULL DEFAULT 0,
+    fingerprint TEXT,
+    removed_at INTEGER,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    tvg_country TEXT,
+    tvg_language TEXT,
+    country TEXT,
+    country_origin TEXT,
+    theme TEXT,
+    theme_origin TEXT,
+    PRIMARY KEY (source_id, key),
+    CHECK ((provider_stream_id IS NULL) <> (stream_cipher IS NULL))
+);
+
+INSERT INTO channel (
+    source_id, key, name, number, group_key, logo_cipher, logo_digest, provider_stream_id, stream_cipher, tvg_id,
+    has_catchup, catchup_mode, catchup_days, catchup_source_cipher, headers_cipher, adult, fingerprint, removed_at, sort_order,
+    tvg_country, tvg_language, country, country_origin, theme, theme_origin
+)
+SELECT
+    source_id, key, name, number, group_key, NULL, NULL, provider_stream_id, stream_cipher, tvg_id,
+    has_catchup, catchup_mode, catchup_days, catchup_source_cipher, headers_cipher, adult, NULL, removed_at, sort_order,
+    tvg_country, tvg_language, country, country_origin, theme, theme_origin
+FROM channel_in_clear;
+
+DROP TABLE channel_in_clear;
+
+CREATE INDEX channel_by_group ON channel(source_id, group_key);
+
+-- What it holds is void once the app stops.
+DROP TABLE channel_import;
+
+CREATE TABLE channel_import (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    sort_order INTEGER NOT NULL,
+    -- Null for a channel stored as it is delivered: its key and its rank are then all there is of it here. The other columns
+    -- are those of channel.
+    fingerprint TEXT,
+    name TEXT,
+    number INTEGER,
+    group_key TEXT,
+    logo_cipher BLOB,
+    logo_digest TEXT,
+    provider_stream_id TEXT,
+    stream_cipher BLOB,
+    tvg_id TEXT,
+    tvg_country TEXT,
+    tvg_language TEXT,
+    has_catchup INTEGER NOT NULL DEFAULT 0,
+    catchup_mode TEXT,
+    catchup_days INTEGER,
+    catchup_source_cipher BLOB,
+    headers_cipher BLOB,
+    adult INTEGER NOT NULL DEFAULT 0,
+    country TEXT,
+    country_origin TEXT,
+    theme TEXT,
+    theme_origin TEXT,
+    PRIMARY KEY (source_id, key),
+    CHECK (fingerprint IS NULL OR (name IS NOT NULL AND (provider_stream_id IS NULL) <> (stream_cipher IS NULL)))
+) WITHOUT ROWID;
+
+UPDATE source SET etag = NULL, last_modified = NULL, last_checked_at = CASE WHEN last_checked_at IS NULL THEN NULL ELSE 0 END;
+
+ALTER TABLE overlay_field ADD COLUMN value_cipher BLOB;
+ALTER TABLE overlay_field ADD COLUMN value_digest TEXT;
+
+UPDATE epg_channel SET icon_url = NULL WHERE icon_url IS NOT NULL;
+UPDATE programme SET icon_url = NULL WHERE icon_url IS NOT NULL;

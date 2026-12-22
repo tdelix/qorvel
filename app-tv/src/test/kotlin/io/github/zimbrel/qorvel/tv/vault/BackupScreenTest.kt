@@ -1,0 +1,272 @@
+package io.github.zimbrel.qorvel.tv.vault
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.view.WindowManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertAll
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import io.github.zimbrel.qorvel.core.backup.AutomaticBackupState
+import io.github.zimbrel.qorvel.core.backup.ExportedFile
+import io.github.zimbrel.qorvel.core.backup.ImportOutcome
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/** The screen of the backups with the keys of the remote alone. Its words open nothing. */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class BackupScreenTest {
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private val remote = RemoteRobot(compose)
+    private val backups = FakeBackups()
+    private var left = 0
+
+    private fun open() = remote.open { BackupScreen(backups, onTop = { left++ }) }
+
+    private fun toTheWords() {
+        open()
+        remote.press(Key.DirectionRight)
+        remote.focusIsOn("Importer une sauvegarde")
+        remote.ok()
+        remote.shows("Choisir une sauvegarde")
+        remote.focusIsOn("qorvel-3f0c7a52.qorvel")
+        remote.ok()
+        remote.shows("Tapez le mot 1")
+    }
+
+    private fun typeAll() = FakeWords.WORDS.forEach(remote::word)
+
+    /** Presses the button of the folder, under the two others, and answers for the picker of Android. */
+    private fun pick(folder: Uri?) {
+        val activity = shadowOf(remote.controller.get())
+        while (activity.nextStartedActivityForResult != null) Unit
+        remote.press(Key.DirectionDown)
+        remote.focusIsOn("Choisir un dossier")
+        remote.ok()
+        val asked = activity.nextStartedActivityForResult
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, asked.intent.action)
+        compose.runOnUiThread { activity.receiveResult(asked.intent, if (folder == null) Activity.RESULT_CANCELED else Activity.RESULT_OK, Intent().setData(folder)) }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun itSaysWhenAndWhereTheLastOneWasWritten() {
+        open()
+        remote.shows("Dernière sauvegarde automatique : 14 juil. 2026")
+        remote.shows("Dossier : celui de l’app")
+        backups.automatic.value = AutomaticBackupState()
+        remote.shows("pas encore de sauvegarde automatique")
+        val said = mapOf(
+            AutomaticBackupState.Failure.FOLDER to "plein, absent ou fermé", AutomaticBackupState.Failure.CLOCK to "horloge",
+            AutomaticBackupState.Failure.TOO_LARGE to "trop à garder",
+        )
+        for ((failure, text) in said) {
+            backups.automatic.value = AutomaticBackupState(FakeBackups.WRITTEN_AT, failure)
+            compose.waitForIdle()
+            remote.shows("n’a pas pu être écrite")
+            remote.shows(text)
+        }
+    }
+
+    @Test
+    fun anExportSaysItsFileAndWhatItDoesNotBringBack() {
+        open()
+        remote.focusIsOn("Sauvegarder maintenant")
+        assertEquals(0, backups.exports)
+        remote.ok()
+        remote.shows("qorvel-3f0c7a52-export-2026-07-14.qorvel")
+        remote.showsNot("ne rendra pas")
+        backups.exported = ExportedFile.Written("a.qorvel", listOf("Salon", "Chalet"))
+        remote.ok()
+        remote.shows("ne rendra pas ces sources entières : Salon, Chalet")
+        val said = mapOf(
+            ExportedFile.NoVault to "n’a pas de coffre", ExportedFile.ClockRefused to "horloge", ExportedFile.TooLarge to "trop à garder",
+            ExportedFile.FolderRefused to "plein, absent ou fermé",
+        )
+        for ((outcome, text) in said) {
+            backups.exported = outcome
+            remote.ok()
+            remote.shows(text)
+        }
+        backups.isBroken = true
+        remote.ok()
+        remote.shows("L’opération n’a pas abouti")
+        remote.focusIsOn("Sauvegarder maintenant")
+    }
+
+    @Test
+    fun aBackupIsImportedWithThe24Words() {
+        toTheWords()
+        typeAll()
+        assertEquals(listOf("qorvel-3f0c7a52.qorvel" to FakeWords.WORDS.joinToString(" ")), backups.imports)
+        remote.shows("La sauvegarde est importée")
+        remote.focusIsOn("Sauvegarder maintenant")
+    }
+
+    @Test
+    fun aWrongWordIsCorrectedAlone() {
+        backups.outcomes = listOf(ImportOutcome.WRONG_WORDS, ImportOutcome.DONE)
+        toTheWords()
+        remote.word("zoo")
+        FakeWords.WORDS.drop(1).forEach(remote::word)
+        remote.shows("ne vont pas ensemble")
+        remote.focusIsOn("1. zoo")
+        remote.ok()
+        remote.shows("Tapez le mot 1")
+        remote.word("orange")
+        assertEquals("the others may be wrong as well", 1, backups.imports.size)
+        remote.shows("1. orange")
+        remote.focusIsOn("Réessayer")
+        remote.ok()
+        assertEquals(FakeWords.WORDS.joinToString(" "), backups.imports.last().second)
+        remote.shows("La sauvegarde est importée")
+    }
+
+    /** They were typed one letter after the other: they are not asked for again. */
+    @Test
+    fun theWordsStayForAnotherFile() {
+        backups.outcomes = listOf(ImportOutcome.DAMAGED, ImportOutcome.DONE)
+        toTheWords()
+        typeAll()
+        remote.shows("Ce fichier est abîmé")
+        remote.press(Key.DirectionDown)
+        remote.focusIsOn("2026-07-13")
+        remote.ok()
+        assertEquals(backups.imports[0].second, backups.imports[1].second)
+        assertEquals("qorvel-3f0c7a52-2026-07-13.qorvel", backups.imports[1].first)
+        remote.shows("La sauvegarde est importée")
+    }
+
+    @Test
+    fun whyAFileIsRefusedIsSaid() {
+        val said = mapOf(
+            ImportOutcome.NOT_OPENED to "d’un autre coffre, ou il est abîmé", ImportOutcome.OTHER_VAULT to "Cette sauvegarde vient d’un autre coffre",
+            ImportOutcome.UNKNOWN_AUTHOR to "n’est pas dans votre coffre", ImportOutcome.UNKNOWN_FORMAT to "n’est pas une sauvegarde", ImportOutcome.DAMAGED to "est abîmé",
+            ImportOutcome.NO_VAULT to "n’a pas de coffre", ImportOutcome.CLOCK_REFUSED to "horloge", null to "Ce fichier ne peut pas être lu",
+        )
+        backups.outcomes = said.keys.toList()
+        toTheWords()
+        typeAll()
+        said.values.forEachIndexed { index, text ->
+            remote.shows(text)
+            if (index < said.size - 1) remote.ok()
+        }
+    }
+
+    /** By Back alone, one level each; the one before is what is typed again. */
+    @Test
+    fun backGoesOneStepBack() {
+        toTheWords()
+        remote.word("orange")
+        remote.shows("Tapez le mot 2")
+        remote.press(Key.DirectionCenter)
+        remote.back()
+        remote.shows("Tapez le mot 2")
+        remote.back()
+        remote.shows("Tapez le mot 1")
+        remote.back()
+        remote.shows("Choisir une sauvegarde")
+        remote.back()
+        remote.focusIsOn("Sauvegarder maintenant")
+        assertEquals(0, left)
+        remote.back()
+        assertEquals(1, left)
+    }
+
+    @Test
+    fun theWordsAreGoneOnceTheAppIsLeft() {
+        toTheWords()
+        remote.word("orange")
+        remote.controller.pause().stop()
+        remote.controller.start().resume()
+        compose.waitForIdle()
+        remote.shows("Les mots tapés ont été oubliés")
+        remote.ok()
+        remote.shows("Tapez le mot 1")
+    }
+
+    /** What it gives is still told, without the words. */
+    @Test
+    fun leavingTheAppDuringAnImportForgetsTheWordsToo() {
+        val gate = CompletableDeferred<Unit>().also { backups.gate = it }
+        backups.outcomes = listOf(ImportOutcome.WRONG_WORDS)
+        toTheWords()
+        typeAll()
+        remote.shows("Un instant")
+        remote.back()
+        remote.shows("Un instant")
+        remote.controller.pause().stop()
+        remote.controller.start().resume()
+        gate.complete(Unit)
+        compose.waitForIdle()
+        remote.shows("Choisir une sauvegarde")
+        remote.ok()
+        remote.shows("Tapez le mot 1")
+        assertEquals(1, backups.imports.size)
+    }
+
+    @Test
+    fun aFolderIsChosenWithThePickerOfAndroid() {
+        open()
+        pick(Uri.parse("content://fictive/tree/USB"))
+        remote.shows("Dossier : USB")
+        remote.focusIsOn("Sauvegarder maintenant")
+        remote.press(Key.DirectionDown)
+        remote.press(Key.DirectionRight)
+        remote.focusIsOn("Utiliser le dossier de l’app")
+        remote.ok()
+        remote.shows("Dossier : celui de l’app")
+        remote.focusIsOn("Sauvegarder maintenant")
+    }
+
+    @Test
+    fun noPickerAndAFolderThatIsRefusedAreSaid() {
+        open()
+        pick(null)
+        remote.shows("Si rien ne s’est ouvert, cet appareil n’a pas de quoi en choisir un")
+        remote.press(Key.DirectionUp)
+        backups.isAccepting = false
+        pick(Uri.parse("content://fictive/tree/USB"))
+        remote.shows("Ce dossier n’accepte pas les sauvegardes")
+        remote.shows("Dossier : celui de l’app")
+    }
+
+    @Test
+    fun aFolderWithNothingOrThatIsGoneIsSaid() {
+        backups.listed = emptyList()
+        open()
+        remote.press(Key.DirectionRight)
+        remote.ok()
+        remote.shows("aucune sauvegarde dans ce dossier")
+        remote.focusIsOn("Choisir un dossier")
+        remote.back()
+        backups.listed = null
+        remote.press(Key.DirectionRight)
+        remote.ok()
+        remote.shows("Ce dossier ne peut pas être lu")
+    }
+
+    @Test
+    fun theWordsAreKeptFromTheOtherServicesAndFromScreenshots() {
+        backups.outcomes = listOf(ImportOutcome.WRONG_WORDS)
+        toTheWords()
+        assertTrue(remote.controller.get().window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+        typeAll()
+        val sensitive = SemanticsMatcher.expectValue(SemanticsProperties.IsSensitiveData, true)
+        compose.onAllNodes(hasText("24. act"), useUnmergedTree = true).assertAll(sensitive)
+        compose.onAllNodes(hasText("24. act")).assertAll(sensitive)
+    }
+}
