@@ -1,0 +1,4 @@
+:app-tv:compileGithubDebugAndroidTestKotlin
+:shared:webModule
+:server:serverJars
+--continue
