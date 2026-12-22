@@ -1,0 +1,9 @@
+:core:jvmTest
+--tests
+*Series*
+--tests
+*EpisodeTitles*
+--tests
+*HostPacer*
+--tests
+*MovieTitles*
