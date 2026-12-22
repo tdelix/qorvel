@@ -1,0 +1,8 @@
+-- Window functions need SQLite 3.25.
+CREATE TABLE sample (id INTEGER NOT NULL PRIMARY KEY, grp TEXT NOT NULL);
+
+ranked:
+SELECT id, row_number() OVER (PARTITION BY grp ORDER BY id) FROM sample;
+
+namedWindow:
+SELECT id, count(*) OVER w FROM sample WINDOW w AS (PARTITION BY grp);
