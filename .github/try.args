@@ -1,0 +1,16 @@
+:ui-app:jvmTest
+--tests
+*DamagedDatabaseTest
+--tests
+*SourcesScreenCaptureTest.deletingOneSourceLeavesTheOther
+--tests
+*SourcesScreenCaptureTest.anIntervalAndANameAreKept
+--tests
+*UiAppHardcodedTextTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*LoadFailureTextTest
+--tests
+*ResourcesParityTest
+--tests
+*HardcodedTextTest
