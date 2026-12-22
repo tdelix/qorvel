@@ -139,9 +139,9 @@ class RatingCapTest : ProfilesAppTest() {
         // A new cap opens the screens again, which read what was watched.
         assertTrue(isCapped(12))
         awaitCursor("Alpha")
-        await(RECENT)
 
         press(Remote.LEFT)
+        await(RECENT)
         repeat(4) { if (compose.onAllNodes(hasTestTag(LIST_CURSOR_TAG) and hasText(RECENT, substring = true)).fetchSemanticsNodes().isEmpty()) press(Remote.UP) }
         compose.onNode(hasTestTag(LIST_CURSOR_TAG) and hasText(RECENT, substring = true)).assertExists()
         press(Remote.RIGHT)

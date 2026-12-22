@@ -27,6 +27,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo
@@ -95,6 +96,7 @@ class Media3PlaybackEngine(
 
     /** The Media3 group and index behind each offered track, by its id. */
     private var trackSources: Map<String, Pair<TrackGroup, Int>> = emptyMap()
+    private var breakOff = BreakOff(isRecording = false)
     private var prepared = false
 
     /** What [play] and [pause] asked: the player that no longer agrees was paused by the system. */
@@ -109,6 +111,9 @@ class Media3PlaybackEngine(
     override val streamInfo: StateFlow<StreamInfo?> = mutableStreamInfo
     override val subtitles: StateFlow<Subtitles?> = mutableSubtitles
     override val positionMs: Long get() = if (prepared && !released) player.currentPosition else 0
+
+    override val durationMs: Long?
+        get() = if (prepared && !released && !player.isCurrentMediaItemDynamic) player.duration.takeIf { it != C.TIME_UNSET && it > 0 } else null
 
     override fun delivered(): Delivered = Delivered(bytes.get(), frames.get())
 
@@ -134,7 +139,9 @@ class Media3PlaybackEngine(
             val status = error.httpStatus()
             // The code and the classes only: a message may quote the address.
             AndroidLog.w(LOG_TAG, "playback failed: ${error.errorCodeName} ${error.cause?.javaClass?.simpleName}${status?.let { " HTTP $it" }.orEmpty()}")
-            failure = PlaybackState.Failed(error.toPlaybackError(), status)
+            // Broken off before enough of it came to tell what it is: its format is not to blame.
+            val isTooShort = breakOff.cause != null && error.errorCode in FORMAT_CODES
+            failure = PlaybackState.Failed(if (isTooShort) PlaybackError.NETWORK else error.toPlaybackError(), status)
             refreshState()
         }
     }
@@ -161,7 +168,8 @@ class Media3PlaybackEngine(
         val pictures = AtomicLong()
         frames = pictures
         // From now on, nothing of the item before opens a connection; and what it holds is closed.
-        val source = mediaSource(item, gate.ticket(), bytes)
+        breakOff = BreakOff(item.isRecording)
+        val source = mediaSource(item, gate.ticket(), bytes, breakOff)
         calls.cancelAll()
         if (source == null) {
             prepared = false
@@ -171,7 +179,8 @@ class Media3PlaybackEngine(
             return
         }
         prepared = true
-        player.setMediaSource(source)
+        // Opened at its start: a seek after it would ask the server a second time.
+        if (item.startMs > 0) player.setMediaSource(source, item.startMs) else player.setMediaSource(source)
         // On the playback thread, for each picture about to be shown. Given after the item, in the same queue: the pictures of the item
         // before, until the player takes this one, are counted in their own.
         val counter = VideoFrameMetadataListener { _, _, _, _ -> pictures.incrementAndGet() }
@@ -286,16 +295,16 @@ class Media3PlaybackEngine(
      * sent where [forChannel] lets it go. Null for a type whose Media3 module the app does not ship (RTSP,
      * DASH, SmoothStreaming): the factory throws there, with exceptions it does not document.
      */
-    private fun mediaSource(item: PlaybackItem, ticket: Long, received: AtomicLong): MediaSource? {
+    private fun mediaSource(item: PlaybackItem, ticket: Long, received: AtomicLong, breakOff: BreakOff): MediaSource? {
         val client = streams.forChannel(item)
         val upstream = OkHttpDataSource.Factory(Call.Factory { request -> client.newCall(request).also(calls::add) })
             .setTransferListener(Counting(received))
             .setUserAgent(item.headers.entries.firstOrNull { it.key.equals(USER_AGENT, ignoreCase = true) }?.value ?: defaultUserAgent)
             .setDefaultRequestProperties(item.headers.filterKeys { !it.equals(USER_AGENT, ignoreCase = true) })
-        val factory = DefaultMediaSourceFactory(DataSource.Factory { GatedDataSource(upstream.createDataSource(), gate, ticket) })
-        factory.setLoadErrorHandlingPolicy(if (item.isRecording) NeverFromTheBeginning else LiveRetries)
+        val factory = DefaultMediaSourceFactory(DataSource.Factory { PlayedOutDataSource(GatedDataSource(upstream.createDataSource(), gate, ticket), breakOff) })
+        factory.setLoadErrorHandlingPolicy(SparingRetries(breakOff))
         return try {
-            factory.createMediaSource(MediaItem.fromUri(item.url))
+            factory.createMediaSource(MediaItem.fromUri(item.url)).also { breakOff.isOneStream = it is ProgressiveMediaSource }
         } catch (_: RuntimeException) {
             null
         }
@@ -303,12 +312,16 @@ class Media3PlaybackEngine(
 
     private fun refreshState() {
         if (released) return
-        val failed = failure
         if (prepared && player.playbackState == Player.STATE_ENDED) {
             prepared = false
+            breakOff.cause?.let { cause ->
+                AndroidLog.w(LOG_TAG, "stream broken off: ${cause.javaClass.simpleName}")
+                failure = PlaybackState.Failed(PlaybackError.NETWORK)
+            }
             // At the end of its item, the player keeps the sound: another app would wait for it.
             player.stop()
         }
+        val failed = failure
         mutableState.value = when {
             failed != null -> failed.also { prepared = false }
             !prepared -> PlaybackState.Idle
@@ -428,15 +441,16 @@ private class Counting(private val received: AtomicLong) : TransferListener {
 
 /**
  * Asks a provider nothing again once it answered a status: whatever it was, it would see a burst. Asks again at most
- * [MOST_RETRIES] times after a cut of the network, 1 then 2 seconds later; the engine fails then, and the caller decides.
+ * [MOST_RETRIES] times after a cut of the network, 1 then 2 seconds later;
+ * the engine fails then, and the caller decides. Nor does it once [breakOff] ended the stream, should its container not bear an end there.
  */
 @OptIn(UnstableApi::class)
-private open class SparingRetries : DefaultLoadErrorHandlingPolicy(MOST_RETRIES) {
+private class SparingRetries(private val breakOff: BreakOff) : DefaultLoadErrorHandlingPolicy(MOST_RETRIES) {
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorInfo): Long {
         val answered = generateSequence<Throwable>(loadErrorInfo.exception) { it.cause }.take(MAX_CAUSES)
             .any { it is HttpDataSource.InvalidResponseCodeException }
         return when {
-            answered || loadErrorInfo.errorCount > MOST_RETRIES -> C.TIME_UNSET
+            answered || breakOff.cause != null || loadErrorInfo.errorCount > MOST_RETRIES -> C.TIME_UNSET
             // What Media3 itself gives up on: a malformed answer, a file gone.
             super.getRetryDelayMsFor(loadErrorInfo) == C.TIME_UNSET -> C.TIME_UNSET
             else -> loadErrorInfo.errorCount * RETRY_STEP_MS
@@ -455,34 +469,6 @@ private open class SparingRetries : DefaultLoadErrorHandlingPolicy(MOST_RETRIES)
 private const val MOST_RETRIES = 2
 private const val RETRY_STEP_MS = 1_000L
 private const val MAX_CAUSES = 8
-
-/** Whether it is a stream read from end to end, not a segment, once something of it came. */
-@OptIn(UnstableApi::class)
-private val LoadErrorHandlingPolicy.LoadErrorInfo.isOfStreamUnderWay: Boolean
-    get() = mediaLoadData.dataType == C.DATA_TYPE_MEDIA && mediaLoadData.trackFormat == null && loadEventInfo.bytesLoaded > 0
-
-/**
- * Lets a stream that breaks off fail once what came of it was seen. Given any delay, Media3 would ask for it again as it runs out,
- * without that delay and with its count of errors starting anew: at once, and as often as it breaks off. The caller spaces its tries,
- * and composes an address for each. A playlist and a segment are asked for again as usual.
- */
-@OptIn(UnstableApi::class)
-private object LiveRetries : SparingRetries() {
-    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorInfo): Long =
-        if (loadErrorInfo.isOfStreamUnderWay) C.TIME_UNSET else super.getRetryDelayMsFor(loadErrorInfo)
-}
-
-/**
- * Lets a cut recording fail when its length is unknown: the player can only load it again from its first byte, and would show the beginning
- * as if it were the rest. With a length it asks for the missing bytes, and a playlist for the missing segment: those go on as usual.
- */
-@OptIn(UnstableApi::class)
-private object NeverFromTheBeginning : SparingRetries() {
-    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorInfo): Long {
-        val hasLength = loadErrorInfo.loadEventInfo.responseHeaders.keys.any { it.equals("Content-Length", ignoreCase = true) }
-        return if (loadErrorInfo.isOfStreamUnderWay && !hasLength) C.TIME_UNSET else super.getRetryDelayMsFor(loadErrorInfo)
-    }
-}
 
 /** Whether a picture of these colours is of a high dynamic range, as its transfer says: PQ or HLG. Unknown, it is not said to be. */
 @OptIn(UnstableApi::class)

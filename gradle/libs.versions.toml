@@ -13,12 +13,18 @@ tvMaterial = "1.1.0"
 # 1.12.2 asks for Compose 1.12.1, the BOM's; move both together.
 composeMultiplatform = "1.12.2"
 media3 = "1.11.1"
+# The engine for what Media3 cannot read. LGPL-2.1; native code for four ABIs, about 40 MB each once installed.
+libvlc = "3.7.8"
 androidxTestRunner = "1.7.0"
 androidxTestExtJunit = "1.3.0"
 # Raised over what compose-ui-test pulls (3.5.0, 1.5.0): older Espresso calls InputManager.getInstance(), gone on API 37.
 androidxTestCore = "1.7.0"
 espresso = "3.7.0"
 ktor = "3.6.2"
+# Logging backend of :server only, so that the Ktor server logs somewhere.
+logback = "1.6.10"
+# The SQLite of :server (the JDBC driver of SQLDelight asks for a version of its own; this one is pinned).
+sqliteJdbc = "3.55.0.0"
 okhttp = "5.5.1"
 sqldelight = "2.4.1"
 kotlinxSerialization = "1.13.0"
@@ -29,6 +35,8 @@ xmlutil = "1.0.2"
 conscrypt = "2.10.0"
 # Logos. Not 3.7.0: it needs compileSdk 37.1, past composeBom as Compose Multiplatform 1.13.0 above; move them together.
 coil = "3.6.3"
+# libsodium on Android, the desktop and later iOS, through JNA. Only package core/crypto calls it.
+libsodiumBindings = "0.9.6"
 junit = "4.13.2"
 # Knows API 37 (Android 17) and needs JDK 21.
 robolectric = "4.18.1"
@@ -59,6 +67,7 @@ media3-exoplayer-hls = { group = "androidx.media3", name = "media3-exoplayer-hls
 media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
 # Media3 over the app's one OkHttp.
 media3-datasource-okhttp = { group = "androidx.media3", name = "media3-datasource-okhttp", version.ref = "media3" }
+libvlc = { group = "org.videolan.android", name = "libvlc-all", version.ref = "libvlc" }
 # Test player, fake clock and renderers: the Media3 engine passes its contract suite under Robolectric.
 media3-test-utils = { group = "androidx.media3", name = "media3-test-utils", version.ref = "media3" }
 media3-test-utils-robolectric = { group = "androidx.media3", name = "media3-test-utils-robolectric", version.ref = "media3" }
@@ -70,6 +79,13 @@ androidx-test-uiautomator = { group = "androidx.test.uiautomator", name = "uiaut
 androidx-test-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espresso" }
 ktor-client-core = { group = "io.ktor", name = "ktor-client-core", version.ref = "ktor" }
 ktor-client-encoding = { group = "io.ktor", name = "ktor-client-encoding", version.ref = "ktor" }
+ktor-server-core = { group = "io.ktor", name = "ktor-server-core", version.ref = "ktor" }
+ktor-server-cio = { group = "io.ktor", name = "ktor-server-cio", version.ref = "ktor" }
+ktor-server-call-logging = { group = "io.ktor", name = "ktor-server-call-logging", version.ref = "ktor" }
+ktor-server-default-headers = { group = "io.ktor", name = "ktor-server-default-headers", version.ref = "ktor" }
+ktor-server-test-host = { group = "io.ktor", name = "ktor-server-test-host", version.ref = "ktor" }
+sqlite-jdbc = { group = "org.xerial", name = "sqlite-jdbc", version.ref = "sqliteJdbc" }
+logback-classic = { group = "ch.qos.logback", name = "logback-classic", version.ref = "logback" }
 ktor-client-okhttp = { group = "io.ktor", name = "ktor-client-okhttp", version.ref = "ktor" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 okhttp-tls = { group = "com.squareup.okhttp3", name = "okhttp-tls", version.ref = "okhttp" }
@@ -84,6 +100,7 @@ xmlutil-core = { group = "io.github.pdvrieze.xmlutil", name = "core", version.re
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 coil-core = { group = "io.coil-kt.coil3", name = "coil-core", version.ref = "coil" }
 conscrypt-android = { group = "org.conscrypt", name = "conscrypt-android", version.ref = "conscrypt" }
+libsodium-bindings = { group = "com.ionspin.kotlin", name = "multiplatform-crypto-libsodium-bindings", version.ref = "libsodiumBindings" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 roborazzi = { group = "io.github.takahirom.roborazzi", name = "roborazzi", version.ref = "roborazzi" }

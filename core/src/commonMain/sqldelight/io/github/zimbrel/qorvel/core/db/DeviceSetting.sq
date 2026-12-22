@@ -16,5 +16,12 @@ VALUES (?, ?, ?);
 deleteByKey:
 DELETE FROM device_setting WHERE key = ?;
 
+-- Those whose key begins alike: from their beginning, to what would follow the last of them.
+selectBetween:
+SELECT * FROM device_setting WHERE key >= :first AND key < :end;
+
+deleteBetween:
+DELETE FROM device_setting WHERE key >= :first AND key < :end;
+
 count:
 SELECT count(*) FROM device_setting;

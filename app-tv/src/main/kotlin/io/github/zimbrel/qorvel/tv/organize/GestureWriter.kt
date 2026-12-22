@@ -66,6 +66,7 @@ class GestureWriter(private val profile: ProfileOverlay, private val lists: Effe
             is OrganizeGesture.RenameChannel -> correct(asked.channel, pass) { its -> GroupCorrection.Name(gesture.text?.takeIf { it != its.name }) }
             is OrganizeGesture.ChangeLogo -> correct(asked.channel, pass) { its -> ChannelCorrection.Logo(gesture.text?.takeIf { it != Logo.of(its.logoUrl)?.address }) }
         }
+        is OrganizeGesture.ChooseEngine -> error("A setting of the device")
         is OrganizeGesture.ChooseGuide -> correct(gesture.channel, pass) { ChannelCorrection.Guide(gesture.guide) }
         is OrganizeGesture.PlaceChannel -> correct(gesture.channel, pass) { gesture.place }
         is OrganizeGesture.PlaceGroup -> correct(gesture.group, pass) { gesture.place }

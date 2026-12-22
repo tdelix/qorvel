@@ -4,28 +4,34 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.waitUntilDoesNotExist
+import androidx.compose.ui.test.waitUntilExactlyOneExists
 import io.github.zimbrel.qorvel.core.model.ChannelRanking
 import io.github.zimbrel.qorvel.core.overlay.Channel
 import io.github.zimbrel.qorvel.core.overlay.Delivered
 import io.github.zimbrel.qorvel.core.profile.ProfileStore
 import io.github.zimbrel.qorvel.core.secret.AesGcmCipher
 import io.github.zimbrel.qorvel.tv.channels.CHANNEL_LIST_TAG
+import io.github.zimbrel.qorvel.tv.channels.LIST_GROUPS_TAG
 import io.github.zimbrel.qorvel.tv.settings.SettingEnd
 import io.github.zimbrel.qorvel.tv.sources.SourceState
 import io.github.zimbrel.qorvel.tv.sources.SourceTestApp.Companion.TIMEOUT_MS
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.time.Duration.Companion.seconds
 
 /** The profiles with the remote alone, over the whole app. Fictive values only. */
 @OptIn(ExperimentalTestApi::class)
@@ -61,13 +67,12 @@ class ProfileSwitchTest : ProfilesAppTest() {
         compose.onNode(isDialog()).assertDoesNotExist()
         compose.onNodeWithTag(CHANNEL_LIST_TAG).assertIsFocused()
         assertEquals("Zoé", graph.profile.value?.name)
-        await("Zoé")
         openProfiles("Zoé")
-        compose.onNode(hasContentDescription("Profil en cours : Zoé") and SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).assertExists()
+        compose.onNode(hasContentDescription("Profil, Zoé, 5 sur 6")).assertExists()
         // The one already in use: nothing is made again.
         press(Remote.OK)
         compose.onNode(isDialog()).assertDoesNotExist()
-        awaitCursor("Zoé")
+        awaitFocus("Zoé")
     }
 
     @Test
@@ -84,6 +89,16 @@ class ProfileSwitchTest : ProfilesAppTest() {
         compose.waitUntil(TIMEOUT_MS) { graph.profile.value?.name == "Parents" }
     }
 
+    /** In the column of the groups, open while it is read. */
+    private fun awaitFavourites(shown: Boolean) {
+        compose.waitUntilExactlyOneExists(isFocused() and hasTestTag(CHANNEL_LIST_TAG), TIMEOUT_MS)
+        press(Remote.LEFT)
+        compose.waitUntilExactlyOneExists(hasTestTag(LIST_GROUPS_TAG), TIMEOUT_MS)
+        val favourites = hasText("Favoris") and hasAnyAncestor(hasTestTag(LIST_GROUPS_TAG))
+        if (shown) compose.waitUntilExactlyOneExists(favourites, TIMEOUT_MS) else compose.waitUntilDoesNotExist(favourites, TIMEOUT_MS)
+        press(Remote.RIGHT)
+    }
+
     @Test
     fun eachProfileHasItsListItsRankingAndItsLanguages() {
         val key = AesGcmCipher.sessionKey()
@@ -96,13 +111,14 @@ class ProfileSwitchTest : ProfilesAppTest() {
             graph.chooseRanking(ChannelRanking.THEME).join()
             ProfileStore(graph.database.await(), graph.clock).run { setUiLanguage(second, "de"); setTrackLanguages(second, listOf("es"), listOf("nl")) }
         }
-        await("Favoris")
+        awaitFavourites(shown = true)
 
         use("Léa")
         awaitCursor("Delta")
-        compose.waitUntilDoesNotExist(hasText("Favoris"), TIMEOUT_MS)
+        awaitFavourites(shown = false)
         assertEquals(ChannelRanking.COUNTRY, runBlocking { graph.ranking() })
         assertEquals("de", graph.language.tag.value)
+        toTheRail()
         await("Suchen")
         assertEquals(listOf("es") to listOf("nl"), graph.trackLanguages().run { audio to subtitles })
         runBlocking { graph.chooseRanking(ChannelRanking.COUNTRY_THEME).join() }
@@ -114,12 +130,12 @@ class ProfileSwitchTest : ProfilesAppTest() {
         awaitCursor("Delta")
         assertEquals(second, inUse())
         assertEquals("de", graph.language.tag.value)
-        compose.onNode(hasText("Favoris")).assertDoesNotExist()
+        awaitFavourites(shown = false)
         assertEquals(listOf(ChannelRanking.THEME, ChannelRanking.COUNTRY_THEME), runBlocking { listOf(main, second).map { of(it).layout().ranking } })
 
         openProfiles("Léa")
         press(Remote.UP, Remote.OK)
-        await("Favoris")
+        awaitFavourites(shown = true)
         assertEquals(main, inUse())
         assertEquals(null, graph.language.tag.value)
     }

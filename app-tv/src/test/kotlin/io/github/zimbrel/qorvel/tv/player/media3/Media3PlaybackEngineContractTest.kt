@@ -61,6 +61,8 @@ class Media3PlaybackEngineContractTest : PlaybackEngineContract<Surface>() {
 
         override fun timesRequested(item: PlaybackItem): Int = streams.timesRequested(item)
 
+        override fun requestedPaths(): List<String> = streams.paths()
+
         override fun close() {
             players.close()
             streams.close()

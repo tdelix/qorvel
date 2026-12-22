@@ -152,11 +152,11 @@ class LanguageSwitchTest {
         app.serveList(names = Array(1_234) { "Fictive $it" })
         val graph = app.start()
         show(graph, app.address("/list.m3u"))
-        await(hasText("1 234"))
+        await(hasText("1 234 chaînes"))
 
         choose(graph, "de")
 
-        await(hasText("1.234"))
+        await(hasText("1.234 Sender"))
     }
 
     @Test

@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -79,13 +80,7 @@ internal fun StreamPictograms(content: LiveBannerContent, scale: Float, row: Ban
                     definition != null -> Pictogram(definition, Look.PLATE, height)
                 }
                 mark?.let { Pictogram(it, Look.PLAIN, height) }
-                if (several) {
-                    val said = stringResource(Res.string.live_qualities_sign)
-                    Box(
-                        Modifier.size(height).border(BORDER, CadranColors.TagBorder, SHAPE).clearAndSetSemantics { contentDescription = said },
-                        contentAlignment = Alignment.Center,
-                    ) { Text(MORE, color = CadranColors.TagText, style = label(Look.PLAIN), maxLines = 1, softWrap = false) }
-                }
+                if (several) SeveralSign(stringResource(Res.string.live_qualities_sign), height)
             }
         }
         if (stream?.hdr == true && !audioOnly) Pictogram(HDR, Look.GOLD, height) { HdrSign(it, GLYPH) }
@@ -100,6 +95,13 @@ internal fun StreamPictograms(content: LiveBannerContent, scale: Float, row: Ban
         replay?.let { Pictogram(it, Look.PLAIN, height) { color -> ReplaySign(color, REPLAY_GLYPH) } }
     }
 }
+
+/** That a line stands for several qualities, read aloud as [said]. */
+@Composable
+internal fun SeveralSign(said: String, height: Dp) = Box(
+    Modifier.size(height).border(BORDER, CadranColors.TagBorder, SHAPE).clearAndSetSemantics { contentDescription = said },
+    contentAlignment = Alignment.Center,
+) { Text(MORE, color = CadranColors.TagText, style = label(Look.PLAIN), maxLines = 1, softWrap = false) }
 
 /** What makes a sign that acts, [item] of this row, a button under the remote or not, read with the track that plays; null for a sign alone. */
 @Composable
@@ -122,13 +124,13 @@ private fun BannerRow<BannerItem>.button(item: BannerItem, content: LiveBannerCo
     )
 }
 
-private class ItemButton(val isFocused: Boolean, val modifier: Modifier)
+internal class ItemButton(val isFocused: Boolean, val modifier: Modifier)
 
 /** A definition plate, a sign bordered in gold, or one bordered in grey. */
-private enum class Look { PLATE, GOLD, PLAIN }
+internal enum class Look { PLATE, GOLD, PLAIN }
 
 @Composable
-private fun Pictogram(text: String, look: Look, height: androidx.compose.ui.unit.Dp, button: ItemButton? = null, glyph: (@Composable (Color) -> Unit)? = null) {
+internal fun Pictogram(text: String, look: Look, height: Dp, button: ItemButton? = null, glyph: (@Composable (Color) -> Unit)? = null) {
     val accent = MaterialTheme.colorScheme.primary
     val color = if (button != null) CadranColors.Text else when (look) {
         Look.PLATE -> CadranColors.OnAccent
@@ -156,8 +158,8 @@ private fun label(look: Look) = cadranText(9.sp).copy(
     lineHeight = 1.em,
 )
 
-private val PICTOGRAM_HEIGHT = 15.dp
-private val PICTOGRAM_GAP = 3.dp
+internal val PICTOGRAM_HEIGHT = 15.dp
+internal val PICTOGRAM_GAP = 3.dp
 private val GLYPH = 11.dp
 private val REPLAY_GLYPH = 8.dp
 private val BORDER = 0.75.dp

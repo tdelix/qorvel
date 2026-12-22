@@ -18,11 +18,11 @@ class Media3PlaybackEngineInstrumentedContractTest : PlaybackEngineContract<Surf
     override fun harness(): PlaybackEngineHarness<Surface> = DeviceMedia3Harness()
 }
 
-/** Media3 on the device: the local streams, the main thread, real time. Shared with PlaybackHeadersInstrumentedTest. */
+/** Media3 on the device: the local streams, the main thread, real time. Shared with PlaybackHeadersInstrumentedTest and the libVLC engine. */
 internal class DeviceMedia3Harness : PlaybackEngineHarness<Surface> {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     val streams = LocalStreamServer()
-    private val okHttp = OkHttpClient()
+    val okHttp = OkHttpClient()
     private val texture = SurfaceTexture(0)
     private val surface = Surface(texture)
 
@@ -54,6 +54,8 @@ internal class DeviceMedia3Harness : PlaybackEngineHarness<Surface> {
     override fun lastRequested(): PlaybackItem? = streams.lastRequested()
 
     override fun timesRequested(item: PlaybackItem): Int = streams.timesRequested(item)
+
+    override fun requestedPaths(): List<String> = streams.paths()
 
     override fun close() {
         streams.close()

@@ -21,4 +21,18 @@ class DeviceSettingStore(database: QorvelDatabase, private val clock: Clock) {
     fun put(key: String, value: String) {
         queries.replace(key, value, clock.now().toEpochMilliseconds())
     }
+
+    /** The settings whose key starts with [prefix], by key. */
+    internal fun startingWith(prefix: String): Map<String, String> =
+        queries.selectBetween(prefix, afterAll(prefix)).executeAsList().associate { it.key to it.value_ }
+
+    /** Writes [values] together, by key; null removes one. */
+    internal fun putAll(values: Map<String, String?>) = queries.transaction {
+        for ((key, value) in values) if (value == null) queries.deleteByKey(key) else put(key, value)
+    }
+
+    internal companion object {
+        /** What comes after every key that starts with [prefix]. */
+        fun afterAll(prefix: String): String = prefix.dropLast(1) + (prefix.last() + 1)
+    }
 }

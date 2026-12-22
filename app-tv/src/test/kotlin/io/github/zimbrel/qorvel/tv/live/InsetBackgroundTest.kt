@@ -66,9 +66,9 @@ class InsetBackgroundTest {
     @Test
     fun aroundTheWindowOfTheListIsTheBackgroundAndInItWhatPlays() {
         show(LIST_INSET)
-        // The window: from 580 to 940 across, 18 to 220 down.
+        // The window: from 500 to 940 across, 18 to 265 down.
         assertEquals("in the window", UNDER.toArgb(), colorAt(760, 120))
-        for ((x, y) in listOf(10 to 10, 560 to 120, 950 to 120, 760 to 10, 760 to 240, 300 to 500)) {
+        for ((x, y) in listOf(10 to 10, 490 to 120, 950 to 120, 760 to 10, 760 to 272, 300 to 500)) {
             assertEquals("at $x, $y", background.toArgb(), colorAt(x, y))
         }
     }

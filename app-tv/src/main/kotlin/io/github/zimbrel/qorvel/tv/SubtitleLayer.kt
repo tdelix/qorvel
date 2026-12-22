@@ -10,6 +10,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.zimbrel.qorvel.tv.player.PlaybackEngine
 import io.github.zimbrel.qorvel.tv.player.Subtitles
+import io.github.zimbrel.qorvel.tv.player.libvlc.LibVlcSubtitleView
+import io.github.zimbrel.qorvel.tv.player.libvlc.LibVlcSubtitles
 import io.github.zimbrel.qorvel.tv.player.media3.Media3SubtitleView
 
 /**
@@ -22,11 +24,10 @@ import io.github.zimbrel.qorvel.tv.player.media3.Media3SubtitleView
 fun SubtitleLayer(engine: PlaybackEngine<*>, raisedBy: Dp, modifier: Modifier = Modifier, except: Subtitles? = null) {
     val subtitles by engine.subtitles.collectAsState()
     val shown = subtitles?.takeUnless { it === except } ?: return
-    AndroidView(
-        factory = ::Media3SubtitleView,
-        modifier.testTag(SUBTITLES_TAG).graphicsLayer { translationY = -raisedBy.toPx().coerceAtMost((shown.top ?: 1f) * size.height) },
-        update = { it.show(shown) },
-    )
+    val place = modifier.testTag(SUBTITLES_TAG).graphicsLayer { translationY = -raisedBy.toPx().coerceAtMost((shown.top ?: 1f) * size.height) }
+    // Each engine draws its own.
+    if (shown is LibVlcSubtitles) AndroidView(factory = ::LibVlcSubtitleView, place, update = { it.show(shown) })
+    else AndroidView(factory = ::Media3SubtitleView, place, update = { it.show(shown) })
 }
 
 internal const val SUBTITLES_TAG = "subtitles"

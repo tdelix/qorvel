@@ -6,8 +6,9 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.waitUntilDoesNotExist
 import androidx.compose.ui.test.waitUntilExactlyOneExists
 import io.github.zimbrel.qorvel.core.model.ChannelRanking
 import io.github.zimbrel.qorvel.core.overlay.Channel
@@ -35,19 +37,27 @@ import io.github.zimbrel.qorvel.core.secret.AesGcmCipher
 import io.github.zimbrel.qorvel.core.sources.SourceEntry
 import io.github.zimbrel.qorvel.tv.channels.CHANNEL_LIST_TAG
 import io.github.zimbrel.qorvel.tv.channels.LIST_CURSOR_TAG
+import io.github.zimbrel.qorvel.tv.channels.LIST_GROUPS_TAG
 import io.github.zimbrel.qorvel.tv.guide.GUIDE_TAG
 import io.github.zimbrel.qorvel.tv.live.INSET_PLACEHOLDER_TAG
 import io.github.zimbrel.qorvel.tv.live.INSET_TAG
 import io.github.zimbrel.qorvel.tv.organize.MENU_CURSOR_TAG
 import io.github.zimbrel.qorvel.tv.organize.PANEL_CURSOR_TAG
-import io.github.zimbrel.qorvel.tv.search.SEARCH_TAG
 import io.github.zimbrel.qorvel.tv.remote.GestureTiming
+import io.github.zimbrel.qorvel.tv.search.SEARCH_TAG
 import io.github.zimbrel.qorvel.tv.sources.SourceTestApp
 import io.github.zimbrel.qorvel.tv.sources.SourceTestApp.Companion.MAC
 import io.github.zimbrel.qorvel.tv.sources.SourceTestApp.Companion.PASSWORD
 import io.github.zimbrel.qorvel.tv.sources.SourceTestApp.Companion.TIMEOUT_MS
 import io.github.zimbrel.qorvel.tv.sources.SourceTestApp.Companion.USER
 import io.github.zimbrel.qorvel.tv.ui.theme.QorvelTheme
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
@@ -64,13 +74,6 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
 
 /** From the list to the live and back, over the whole app. Fictive values only. */
 @OptIn(ExperimentalTestApi::class)
@@ -115,6 +118,15 @@ class WatchScreensTest {
     private fun await(text: String) = compose.waitUntilExactlyOneExists(hasText(text), TIMEOUT_MS)
 
     private fun awaitCursor(text: String) = compose.waitUntilExactlyOneExists(hasTestTag(LIST_CURSOR_TAG) and hasText(text), TIMEOUT_MS)
+
+    /** Among the groups, whose column is open while it is read; the remote is on a channel before and after. */
+    private fun awaitInTheColumn(line: SemanticsMatcher, shown: Boolean = true) {
+        press(Remote.LEFT)
+        compose.waitUntilExactlyOneExists(hasTestTag(LIST_GROUPS_TAG), TIMEOUT_MS)
+        val group = line and hasAnyAncestor(hasTestTag(LIST_GROUPS_TAG))
+        if (shown) compose.waitUntilExactlyOneExists(group, TIMEOUT_MS) else compose.waitUntilDoesNotExist(group, TIMEOUT_MS)
+        press(Remote.RIGHT)
+    }
 
     private fun isListShown() = compose.onAllNodes(hasTestTag(CHANNEL_LIST_TAG)).fetchSemanticsNodes().isNotEmpty()
 
@@ -164,7 +176,7 @@ class WatchScreensTest {
 
     /**
      * From the whole screen, its banner hidden, Back opens the list on the column of the groups, on the group of the channel: the settings
-     * are one Left from there. Left opens it on the channel, as before.
+     * are one Left, one Up and OK from there. Left opens it on the channel, as before.
      */
     @Test
     fun backFromTheWholeScreenOpensTheListOnTheGroupOfTheChannel() {
@@ -182,11 +194,11 @@ class WatchScreensTest {
         assertTrue("on the column, not on the channel", compose.onAllNodes(hasTestTag(LIST_CURSOR_TAG) and hasText("Epsilon")).fetchSemanticsNodes().isEmpty())
         press(Remote.RIGHT)
         awaitCursor("Epsilon")
-        press(Remote.LEFT, Remote.LEFT)
-        awaitCursor("Réglages")
-        compose.onNode(hasText("OK : ouvrir · Gauche : classer")).assertExists()
+        press(Remote.LEFT, Remote.LEFT, Remote.UP)
+        compose.waitUntilExactlyOneExists(isFocused() and hasText("Réglages"), TIMEOUT_MS)
+        compose.onNode(hasText("OK : ouvrir · Gauche : quitter · Droite : revenir à l’écran")).assertExists()
         press(Remote.OK)
-        compose.waitUntilAtLeastOneExists(hasText("Lecture"), TIMEOUT_MS)
+        compose.waitUntilAtLeastOneExists(hasText("Aide"), TIMEOUT_MS)
         assertEquals("the channel played on", 1, links())
     }
 
@@ -217,19 +229,22 @@ class WatchScreensTest {
         press(Remote.DOWN)
         awaitCursor("Epsilon")
 
-        // Back goes to its group, then gives the live as it was, and the list opens again on what plays.
+        // Back goes to its group, then to the rail, whose first entry gives it back as it was; OK on what plays gives the live as it was.
         back()
         assertTrue(isListShown())
         back()
-        compose.waitForIdle()
+        press(Remote.OK, Remote.RIGHT)
+        awaitCursor("Epsilon")
+        press(Remote.UP)
+        awaitCursor("Delta")
+        press(Remote.OK)
         assertTrue(!isListShown())
         compose.onNodeWithTag(PLAYER_TAG).assertIsFocused()
         press(Remote.LEFT)
         awaitCursor("Delta")
-        press(Remote.LEFT, Remote.LEFT, Remote.LEFT)
-        assertTrue("Back alone closes it", isListShown())
-        back()
-        compose.waitForIdle()
+        press(Remote.LEFT)
+        assertTrue("to its group", isListShown())
+        press(Remote.LEFT, Remote.OK, Remote.RIGHT, Remote.OK)
         assertTrue(!isListShown())
 
         // From the channel, Back goes to its group first, the window playing on.
@@ -241,7 +256,9 @@ class WatchScreensTest {
         compose.onNodeWithTag(INSET_TAG).assertExists()
         press(Remote.RIGHT)
         awaitCursor("Delta")
+        // Two Backs lead to the rail, which gives the list back; OK on its channel is the way to the live.
         doubleBack()
+        press(Remote.OK, Remote.RIGHT, Remote.OK)
         assertTrue(!isListShown())
         compose.onNodeWithTag(PLAYER_TAG).assertIsFocused()
         assertEquals("the channel was asked again", 1, links())
@@ -273,7 +290,7 @@ class WatchScreensTest {
         // On the column of the groups: the channel is one Right away.
         press(Remote.RIGHT)
         awaitCursor("Delta")
-        compose.waitUntilExactlyOneExists(hasText(RECENT), TIMEOUT_MS)
+        awaitInTheColumn(hasText(RECENT))
     }
 
     @Test
@@ -375,7 +392,7 @@ class WatchScreensTest {
             val profile = graph.overlayEditor.await().profile(ProfileStore(graph.database.await(), graph.clock).current().id)
             listOf("Epsilon", "Delta").forEach { profile.addFavourite(channels.getValue(it)) }
         }
-        compose.waitUntilAtLeastOneExists(hasText("Favoris"), TIMEOUT_MS)
+        awaitInTheColumn(hasText("Favoris"))
         repeat(2) { press(Remote.CHANNEL_DOWN) }
         awaitCursor("Epsilon")
         watch()
@@ -424,18 +441,18 @@ class WatchScreensTest {
         awaitCursor("Mine")
 
         choose("Ajouter aux favoris")
-        compose.waitUntilAtLeastOneExists(hasText("Favoris"), TIMEOUT_MS)
+        awaitInTheColumn(hasText("Favoris"))
         assertEquals(setOf(delta), runBlocking { graph.mine().favourites() })
         assertEquals("Delta", runBlocking { graph.overlayEditor.await().household.channel(delta) }.deliveredName)
 
         choose("Retirer des favoris")
-        compose.waitUntilDoesNotExist(hasText("Favoris"), TIMEOUT_MS)
+        awaitInTheColumn(hasText("Favoris"), shown = false)
 
         val group = runBlocking { graph.mine().createGroup("Soir", "V").group }
-        compose.waitUntilAtLeastOneExists(hasText("Soir"), TIMEOUT_MS)
+        awaitInTheColumn(hasText("Soir"))
         choose("Ajouter à « Soir »")
         compose.waitUntil(TIMEOUT_MS) { runBlocking { graph.mine().members(group) } == setOf(delta) }
-        compose.waitUntilAtLeastOneExists(hasText("Soir") and hasText("1"), TIMEOUT_MS)
+        awaitInTheColumn(hasText("Soir") and hasText("1"))
         press(Remote.CHANNEL_DOWN)
         choose("Retirer du groupe")
         compose.waitUntil(TIMEOUT_MS) { runBlocking { graph.mine().members(group) }.isEmpty() }
@@ -521,7 +538,7 @@ class WatchScreensTest {
             assertTrue("$ranking: first", groups.first().favourites)
             assertTrue("$ranking: still in its group", groups.drop(1).any { Channel(source, "2") in it.channels })
         }
-        compose.waitUntilAtLeastOneExists(hasText("Favoris"), TIMEOUT_MS)
+        awaitInTheColumn(hasText("Favoris"))
         // On the row below Delta, not on that of the favourites above it.
         awaitCursor("Epsilon")
         press(Remote.UP)
@@ -561,7 +578,7 @@ class WatchScreensTest {
         showPortal(graph)
         choose("Masquer le groupe « Pays inconnu »")
         await("Pays masqué : Pays inconnu")
-        await("Tout est masqué · OK long : éléments masqués")
+        await("Tout est masqué · OK long : éléments masqués · Gauche : menu principal")
         holdOk()
         compose.waitUntilExactlyOneExists(hasTestTag(PANEL_CURSOR_TAG) and hasText("Pays inconnu"), TIMEOUT_MS)
         press(Remote.OK)
@@ -611,28 +628,30 @@ class WatchScreensTest {
         doubleBack()
         awaitCursor("Epsilon")
         compose.onNodeWithTag(PLAYER_TAG).assertDoesNotExist()
-        press(Remote.LEFT, Remote.LEFT)
-        assertTrue("Left has nothing to go back to", isListShown())
+        press(Remote.LEFT)
+        assertTrue("Left goes to its group, no further", isListShown())
 
-        back()
+        // To the rail, then out.
+        repeat(2) { singleBack() }
         compose.waitUntilExactlyOneExists(hasTestTag(QUIT_DIALOG_TAG), TIMEOUT_MS)
         compose.onNodeWithTag(ADDRESS_FIELD_TAG).assertDoesNotExist()
     }
 
-    /** Back closes the guide and the search for the list, and only then asks to leave: no way leads to the form. */
+    /** Back goes from the guide and from the search to the rail, and only then asks to leave: no way leads to the form. */
     @Test
     fun backFromTheGuideAndTheSearchLeadsToTheQuestionNeverToTheForm() {
         val graph = app.start()
         showPortal(graph)
         press(Remote.GUIDE)
         compose.waitUntilAtLeastOneExists(hasTestTag(GUIDE_TAG), TIMEOUT_MS)
-        // To its groups, then out.
+        // To its groups, then to the rail, which leads to the list.
         doubleBack()
+        press(Remote.OK)
         compose.waitUntilDoesNotExist(hasTestTag(GUIDE_TAG), TIMEOUT_MS)
         awaitCursor("Delta")
         compose.onNodeWithTag(QUIT_DIALOG_TAG).assertDoesNotExist()
 
-        press(Remote.LEFT, Remote.LEFT, Remote.LEFT, Remote.UP, Remote.OK)
+        press(Remote.LEFT, Remote.LEFT, Remote.DOWN, Remote.DOWN, Remote.DOWN, Remote.OK)
         compose.waitUntilAtLeastOneExists(hasTestTag(SEARCH_TAG), TIMEOUT_MS)
         back()
         compose.waitUntilDoesNotExist(hasTestTag(SEARCH_TAG), TIMEOUT_MS)
@@ -654,8 +673,9 @@ class WatchScreensTest {
         awaitCursor("Delta")
         compose.onNodeWithTag(QUIT_DIALOG_TAG).assertDoesNotExist()
 
-        // To its group, then out.
+        // To its group, then to the rail, then out.
         doubleBack()
+        back()
         compose.waitUntilExactlyOneExists(hasTestTag(QUIT_DIALOG_TAG), TIMEOUT_MS)
         compose.waitUntilExactlyOneExists(isFocused() and hasText("Annuler"), TIMEOUT_MS)
         quit()
@@ -684,26 +704,6 @@ class WatchScreensTest {
         await("Epsilon")
     }
 
-    @Test
-    fun theRankingChosenIsThatOfTheNextLaunch() {
-        val key = AesGcmCipher.sessionKey()
-        val graph = app.start(key)
-        showPortal(graph)
-        press(Remote.LEFT, Remote.LEFT, Remote.LEFT, Remote.OK)
-        await("Thème")
-        compose.waitUntil(TIMEOUT_MS) { runBlocking { graph.ranking() } == ChannelRanking.THEME }
-        // Over the live too, without a new launch.
-        press(Remote.RIGHT, Remote.RIGHT)
-        watch()
-        leaveLive(compose, ::back)
-        assertEquals(ChannelRanking.THEME, shownRanking())
-        activity.pause().stop().destroy()
-
-        show(app.start(key))
-        awaitCursor("Delta")
-        assertEquals(ChannelRanking.THEME, shownRanking())
-    }
-
     /** The first choice waits longer for the database than the second one. */
     @Test
     fun theLastOfTwoRankingsChosenInARowIsKept() {
@@ -714,13 +714,6 @@ class WatchScreensTest {
         val choices = listOf(graph.chooseRanking(ChannelRanking.THEME), graph.chooseRanking(ChannelRanking.COUNTRY_THEME))
         runBlocking { choices.joinAll() }
         assertEquals(ChannelRanking.COUNTRY_THEME, runBlocking { graph.ranking() })
-    }
-
-    /** The ranking is named above the groups. */
-    private fun shownRanking(): ChannelRanking {
-        val texts = compose.onAllNodes(hasText("Classer", substring = true)).fetchSemanticsNodes()
-            .flatMap { node -> node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } }
-        return if ("Thème" in texts) ChannelRanking.THEME else ChannelRanking.COUNTRY
     }
 
     // --- the database is slow to answer

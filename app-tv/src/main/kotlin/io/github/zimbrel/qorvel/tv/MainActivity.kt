@@ -35,6 +35,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import io.github.zimbrel.qorvel.core.db.EndingSubscription
+import io.github.zimbrel.qorvel.core.device.Absence
 import io.github.zimbrel.qorvel.core.device.RenderLevel
 import io.github.zimbrel.qorvel.core.profile.PinPass
 import io.github.zimbrel.qorvel.resources.Res
@@ -69,6 +70,7 @@ import io.github.zimbrel.qorvel.tv.ui.language.InterfaceLanguage
 import io.github.zimbrel.qorvel.tv.ui.theme.QorvelTheme
 import io.github.zimbrel.qorvel.tv.ui.theme.cadranButtonColors
 import io.github.zimbrel.qorvel.tv.ui.update.UpdateDialogs
+import io.github.zimbrel.qorvel.tv.update.isUnderWay
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
@@ -165,9 +167,27 @@ private fun Screens(graph: AppGraph, initialAddress: String, isMenuShort: Boolea
     val state by flow.state.collectAsState()
     val profile by graph.profile.collectAsState()
     val adults by graph.adults.collectAsState()
-    var isPlaying by remember(state, adults, profile?.ratingCap) { mutableStateOf(false) }
+    // Told each time the app comes back after a long absence: the screens are made anew then, as for another profile.
+    var returns by remember { mutableIntStateOf(0) }
+    var isPlaying by remember(state, adults, profile?.ratingCap, returns) { mutableStateOf(false) }
     // It has the whole screen, which nothing else is drawn over.
-    var isFullScreen by remember(state, adults, profile?.ratingCap) { mutableStateOf(false) }
+    var isFullScreen by remember(state, adults, profile?.ratingCap, returns) { mutableStateOf(false) }
+    // The app was opened and has not shown yet the screen chosen for it: asked once, for these screens. A form of the sources first, or another
+    // profile, is no opening: it is not to come after.
+    var start by remember { mutableStateOf<StartRequest?>(StartRequest()) }
+    // What opens first when the app is launched with no source yet is the form: the first source is no opening of the choice.
+    LaunchedEffect(flow) {
+        if (flow.state.first { it !is SourceState.Opening } !is SourceState.Watching) {
+            start = null
+            graph.startChosen()
+        }
+    }
+    LaunchedEffect(state) {
+        if (state is SourceState.Editing || state is SourceState.Unavailable) {
+            start = null
+            graph.startChosen()
+        }
+    }
     // What changes the profile in use: the screens of the one before are gone meanwhile, and what they end with is its own.
     var next by remember { mutableStateOf<ProfileSwitch?>(null) }
     var failed by remember { mutableStateOf<ProfileSwitch?>(null) }
@@ -185,16 +205,36 @@ private fun Screens(graph: AppGraph, initialAddress: String, isMenuShort: Boolea
     }
     // Another step ended on a form: whatever led there, it is no way back.
     LaunchedEffect(state) { if (state is SourceState.Editing) backTo = null }
+    // Read at the time the app comes back, from when it went behind: nothing runs meanwhile.
+    val absence = remember(graph) { Absence(graph.elapsed) }
+    val watching by rememberUpdatedState(state is SourceState.Watching && next == null)
+    val places = remember { PlaceKeeper() }
+    val update = graph.updates?.state?.collectAsState()?.value
+    val updating by rememberUpdatedState(update?.isUnderWay == true)
     LifecycleStartEffect(graph) {
         // At both ends: a PIN that was being looked at may be found right once the app is left.
         fun lock() {
             opened = null
             if (formFrom?.pass != null) formFrom = null
             if (backTo?.pass != null) backTo = null
+            // The screens are made again for it: they open where these were.
+            if (watching && graph.adults.value != null) places.hold()
             graph.hideAdults()
         }
+        // Away for long, the app opens as it does when it is launched: what played is closed already, and nothing is asked of a provider
+        // before the screens that open are known. A form, an import or a database that did not open are left as they are.
+        // The window of an update that is under way stays where it was.
+        if (absence.isLongAtReturn() && watching && !updating) {
+            graph.holdForStart()
+            start = StartRequest()
+            returns++
+        }
         lock()
-        onStopOrDispose { lock() }
+        onStopOrDispose {
+            absence.left()
+            graph.startChosen()
+            lock()
+        }
     }
     LaunchedEffect(flow) { flow.start(initialAddress) }
     LaunchedEffect(next) {
@@ -204,6 +244,9 @@ private fun Screens(graph: AppGraph, initialAddress: String, isMenuShort: Boolea
         next = null
     }
     val changeProfile = { change: ProfileSwitch ->
+        start = null
+        graph.startChosen()
+        places.take()
         isPlaying = false
         isFullScreen = false
         failed = null
@@ -216,7 +259,7 @@ private fun Screens(graph: AppGraph, initialAddress: String, isMenuShort: Boolea
     if (isPlaying) LaunchedEffect(graph, lifecycle) { lifecycle.inFront().collectLatest { if (it) graph.whilePlaying() } }
 
     val reminded = remember { RemindedScreens() }
-    // Asked where nothing is left to close: on the list with nothing under it, and on the form when no list is there to go back to. Asked
+    // Asked where nothing is left to go up to: on the rail, and on the form when no list is there to go back to. Asked
     // too by a long Back, on live or with nothing playing: what is under the question stays as it was, what plays plays on.
     var quitting by remember { mutableStateOf<QuitAsked?>(null) }
     val isQuitting = quitting != null
@@ -256,7 +299,7 @@ private fun Screens(graph: AppGraph, initialAddress: String, isMenuShort: Boolea
             }
             is SourceState.Watching -> profile?.takeIf { next == null }?.let { viewer ->
                 // Made again with or without the adult channels: what plays, the guide and a search may hold one. What plays may be above another cap.
-                key(current, viewer.id, adults, viewer.ratingCap) {
+                key(current, viewer.id, adults, viewer.ratingCap, returns) {
                     WatchScreens(
                         graph, current, viewer, reminded, onPlaying = { isPlaying = it },
                         // Nothing that a profile hides shows: a child's profile is asked no PIN for it.
@@ -270,6 +313,12 @@ private fun Screens(graph: AppGraph, initialAddress: String, isMenuShort: Boolea
                         isMenuShort,
                         back = backTo,
                         onFullScreen = { isFullScreen = it },
+                        start = start,
+                        onStarted = {
+                            start = null
+                            graph.startChosen()
+                        },
+                        places = places,
                     )
                 }
             }

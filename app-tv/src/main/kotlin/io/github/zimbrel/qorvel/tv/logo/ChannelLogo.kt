@@ -33,11 +33,12 @@ import kotlin.math.roundToInt
  *
  * @param address as the list gives it.
  * @param loader null until the render level of the device is known.
+ * @param readSize the size it is read in, the larger one of a logo shown in two sizes: it is then read once.
  */
 @Composable
-fun ChannelLogo(address: String?, name: String, number: Int, loader: LogoLoader?, size: Dp, modifier: Modifier = Modifier) {
+fun ChannelLogo(address: String?, name: String, number: Int, loader: LogoLoader?, size: Dp, modifier: Modifier = Modifier, readSize: Dp = size) {
     Box(modifier.size(size).semantics { hideFromAccessibility() }, contentAlignment = Alignment.Center) {
-        when (val picture = pictureOf(address, loader, size)) {
+        when (val picture = pictureOf(address, loader, readSize)) {
             null -> Fallback(name, number, size)
             else -> Image(picture, contentDescription = null, Modifier.fillMaxSize().testTag(LOGO_PICTURE_TAG))
         }

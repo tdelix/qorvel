@@ -48,6 +48,7 @@ import java.util.Locale
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
@@ -213,6 +214,28 @@ class SubscriptionNoticeTest {
         comeBackAfter(1.days)
         notice()
         compose.onNodeWithTag(PLAYER_TAG).assertExists()
+        closeWithOk()
+        compose.onNodeWithTag(PLAYER_TAG).assertExists()
+    }
+
+    /** The last channel opens by itself at the launch, whole screen: the notice comes over it and the channel goes on. */
+    @Test
+    fun itIsToldOverTheLastChannelThatOpensAtTheLaunch() {
+        app.answer("/panel/live/$USER/$PASSWORD/7.ts") { app.heldStream() }
+        openOnePanel()
+        notice()
+        closeWithOk()
+        awaitCursor("Gamma")
+        runBlocking {
+            val channel = graph.channelLists().filterNotNull().first().channels.entries.first { it.value.name == "Gamma" }.key
+            graph.watched(graph.profile.filterNotNull().first().id, channel, 10.seconds).join()
+        }
+        activity.pause().stop().destroy()
+        ahead += 1.days
+        graph = app.start(key)
+        show()
+        notice()
+        compose.waitUntilExactlyOneExists(hasTestTag(PLAYER_TAG), TIMEOUT_MS)
         closeWithOk()
         compose.onNodeWithTag(PLAYER_TAG).assertExists()
     }

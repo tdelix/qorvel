@@ -5,7 +5,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithText
 import io.github.zimbrel.qorvel.core.model.ChannelRanking
 import io.github.zimbrel.qorvel.core.overlay.Country
@@ -36,8 +38,11 @@ internal class ListMovesTest : OrganizedListTest() {
     }
 
     /** The titles and the channels of the list, down the screen; [isGroups] for the column of the groups. */
-    private fun column(isGroups: Boolean = false): List<String> = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes()
-        .filter { it.boundsInRoot.left in if (isGroups) 0f..GROUPS_END else GROUPS_END..CHANNELS_END }.sortedBy { it.boundsInRoot.top }
+    private fun column(isGroups: Boolean = false): List<String> = compose
+        .onAllNodes(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and hasAnyAncestor(hasTestTag(LIST_GROUPS_TAG)).let { if (isGroups) it else !it }, useUnmergedTree = true,
+        )
+        .fetchSemanticsNodes().filter { it.boundsInRoot.left < CHANNELS_END }.sortedBy { it.boundsInRoot.top }
         .mapNotNull { node -> node.config[SemanticsProperties.Text].firstNotNullOfOrNull { text -> NAMES.firstOrNull { it == text.text } } }.distinct()
 
     private fun channels() = column().filter { it !in COUNTRIES }
@@ -259,8 +264,7 @@ internal class ListMovesTest : OrganizedListTest() {
         val COUNTRIES = listOf("Belgique", "France", "Hongrie")
         val NAMES = COUNTRIES + listOf("Hexa", "Stade", "Rive", "Duna")
 
-        /** In pixels, where each column ends. */
-        const val GROUPS_END = 170f
-        const val CHANNELS_END = 540f
+        /** In pixels, before the programmes. */
+        const val CHANNELS_END = 480f
     }
 }

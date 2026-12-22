@@ -1,5 +1,6 @@
 package io.github.zimbrel.qorvel.tv.organize
 
+import io.github.zimbrel.qorvel.core.device.EngineChoice
 import io.github.zimbrel.qorvel.core.overlay.Channel
 import io.github.zimbrel.qorvel.core.overlay.Country
 import io.github.zimbrel.qorvel.core.overlay.CountryTheme
@@ -80,6 +81,9 @@ sealed interface OrganizeGesture<out C : Any> {
 
     /** Gives [channel] a line of its own, out of that of its other qualities, or puts it back there. */
     data class SetAlone<C : Any>(val channel: C, val isAlone: Boolean) : OrganizeGesture<C>
+
+    /** [engine] reads the line of [channels], its qualities, on this device: a setting of it, and no change of the list. */
+    data class ChooseEngine<C : Any>(val channels: List<C>, val engine: EngineChoice) : OrganizeGesture<C>
 
     /** [channel] shows the programmes of [guide], a channel of a guide of its source; null for the one that is found for it. */
     data class ChooseGuide<C : Any>(val channel: C, val guide: GuideChannel?) : OrganizeGesture<C>

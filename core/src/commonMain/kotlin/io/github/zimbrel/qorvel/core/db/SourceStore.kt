@@ -1,5 +1,6 @@
 package io.github.zimbrel.qorvel.core.db
 
+import io.github.zimbrel.qorvel.core.device.EngineChoiceStore
 import io.github.zimbrel.qorvel.core.model.SourceAddress
 import io.github.zimbrel.qorvel.core.model.SourceType
 import io.github.zimbrel.qorvel.core.model.Subscription
@@ -35,6 +36,7 @@ class SourceStore(
     private val settings = database.deviceSettingQueries
     private val movies = database.movieQueries
     private val history = database.historyQueries
+    private val movieResumes = database.movieResumeQueries
     private val reminders = database.reminderQueries
     private val overlay = OverlayRows(database)
     private val shrunkLists = ShrunkLists(database)
@@ -152,7 +154,7 @@ class SourceStore(
      * Deletes the source, its secret and its cache (channels, groups, movies, announced guides, staged import)
      * together, and its links to the guides with the matches of its channels. A guide it announced goes too,
      * its address copying the account, unless it serves another source, with which it then goes; a guide the user added
-     * stays. The user's changes of its list go as well, what was watched of it and its reminders, in every profile, and the source is noted
+     * stays. The user's changes of its list go as well, what was watched of it, where they stopped its movies and its reminders, in every profile, and the source is noted
      * as deleted for the other devices, which must not bring them back. Foreign keys are not enforced by the drivers. An open vault keeps the decrypted values: [SourceRegistry.delete] empties it first.
      */
     fun delete(id: String) = delete(id, note = true)
@@ -175,8 +177,10 @@ class SourceStore(
             guideLinks.deleteBySource(id)
             classification.deleteBySource(id)
             history.deleteBySource(id)
+            movieResumes.deleteBySource(id)
             reminders.deleteBySource(id)
             settings.deleteByKey(guidesAddedKey(id))
+            EngineChoiceStore.keysOf(id).let { settings.deleteBetween(it, DeviceSettingStore.afterAll(it)) }
             shrunkLists.forget(id)
             turnover.forget(id)
             queries.deleteSecret(id)

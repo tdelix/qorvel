@@ -84,6 +84,8 @@ abstract class WriteUpdateManifest : DefaultTask() {
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    // For the shared vectors of androidTest alone.
+    alias(libs.plugins.kotlin.serialization)
 }
 
 // The release key comes from the environment only, never from a file of the project. Without all four, or with an empty
@@ -92,10 +94,14 @@ fun signingValue(name: String): String? = providers.environmentVariable(name).or
 
 // Raised by hand for each published version, never taken from the CI run: two builds of a commit stay the same (F-Droid).
 // Above 1, the first version: the test channel only offers a versionCode above 10.
-val versionNumber = 14
+val versionNumber = 15
 
 // Version number x 10, plus a digit for the ABI (Abi in core): 0, every ABI in one APK.
 val universalCode = versionNumber * 10
+
+// -Pqorvel.abiSplits: one APK per published ABI instead of the universal one; the publication passes it. AGP refuses ndk.abiFilters
+// next to splits.abi for one variant, so the benchmark build (x86 only) is left out when it is set: it keeps its single APK without it.
+val abiSplits: Boolean = providers.gradleProperty("qorvel.abiSplits").map { it != "false" }.orElse(false).get()
 
 android {
     namespace = "io.github.zimbrel.qorvel.tv"
@@ -149,6 +155,16 @@ android {
         }
     }
 
+    // armeabi-v7a and arm64-v8a only, no universal APK (x86 and x86_64 have no device to publish for); the versionCode of each is below.
+    splits {
+        abi {
+            isEnable = abiSplits
+            reset()
+            include("armeabi-v7a", "arm64-v8a")
+            isUniversalApk = false
+        }
+    }
+
     buildTypes {
         release {
             // R8 over the code and the resources; what it must keep is in src/main/keepRules.
@@ -160,7 +176,7 @@ android {
             initWith(getByName("release"))
             optimization.enable = true
             signingConfig = signingConfigs.getByName("debug")
-            ndk.abiFilters += "x86"
+            if (!abiSplits) ndk.abiFilters += "x86"
         }
     }
     // Same code as the release, the ignored launch extra included.
@@ -175,7 +191,10 @@ android {
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("core/src/commonMain/sqldelight/databases"))
     // The vault contract suite of :core, run against the Keystore vault on API 24.
     sourceSets.getByName("androidTest").kotlin.srcDir(rootProject.file("core/src/vaultContract/kotlin"))
-    // The PlaybackEngine contract suite, passed by the fake engine and Media3 on the JVM and on API 24.
+    // The suites of the encrypted formats, and the vectors they play as an asset: the libsodium of Android is another build.
+    sourceSets.getByName("androidTest").kotlin.srcDir(rootProject.file("core/src/cryptoContract/kotlin"))
+    sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("spec/crypto"))
+    // The PlaybackEngine contract suite, passed by the fake engine, Media3 and libVLC on the JVM, by the last two on API 24.
     sourceSets.getByName("test").kotlin.srcDir("src/playerContract/kotlin")
     sourceSets.getByName("androidTest").kotlin.srcDir("src/playerContract/kotlin")
     // A child's profile over the whole app, on the JVM and on API 24.
@@ -185,6 +204,12 @@ android {
 
 kotlin {
     jvmToolchain(21)
+}
+
+// Those suites call what core keeps internal, as its own tests do.
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().named { it.endsWith("AndroidTestKotlin") }.configureEach {
+    val core = rootDir.resolve("core/build")
+    friendPaths.from(libraries.filter { it.startsWith(core) })
 }
 
 // Read through providers: the configuration cache then tracks the variable and the commit.
@@ -225,7 +250,7 @@ androidComponents {
         check(android.buildTypes.getByName("benchmark").signingConfig?.name == "debug") { "only the release takes the release key" }
     }
     // The emulator measures the GitHub build alone: the store builds run the same code.
-    beforeVariants(selector().withBuildType("benchmark")) { if (it.flavorName != "github") it.enable = false }
+    beforeVariants(selector().withBuildType("benchmark")) { if (it.flavorName != "github" || abiSplits) it.enable = false }
     onVariants { variant ->
         // Only the debug build takes the fixed date: any other build type may ship, and stays reproducible.
         val debug = variant.buildType == "debug"
@@ -247,6 +272,12 @@ androidComponents {
                 description = "Writes qorvel-update.json for the github release APKs and reads it back with the update check's rules."
                 dependsOn(write, ":core:checkUpdateManifest")
             }
+        }
+        // One versionCode per split APK: the number x 10 plus the digit of its ABI (1 armeabi-v7a, 2 arm64-v8a, as Abi in core).
+        val abiDigits = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2)
+        variant.outputs.forEach { output ->
+            val digit = abiDigits[output.filters.find { it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI }?.identifier]
+            if (digit != null) output.versionCode.set(universalCode + digit)
         }
         // Ends in 9, the digit of x86: the app then never asks for an update, which would disturb a measure.
         if (variant.buildType == "benchmark") variant.outputs.forEach { it.versionCode.set(universalCode + 9) }
@@ -324,6 +355,10 @@ dependencies {
         // For the controls of its player alone: only its subtitles are used.
         exclude(group = "androidx.recyclerview")
     }
+    implementation(libs.libvlc) {
+        // For the views and the media browser it comes with: neither is used.
+        exclude(group = "androidx.legacy")
+    }
     implementation(libs.conscrypt.android)
     implementation(libs.coil.core)
 
@@ -350,4 +385,8 @@ dependencies {
     // kotlin.test of the vault contract suite, on JUnit 4 like the rest of androidTest.
     androidTestImplementation("org.jetbrains.kotlin:kotlin-test-junit:${libs.versions.kotlin.get()}")
     androidTestImplementation(libs.kotlinx.coroutines.test)
+    // The suites of the encrypted formats. The app itself never calls libsodium but through core.
+    androidTestImplementation(libs.libsodium.bindings)
+    androidTestImplementation(libs.kotlinx.io.core)
+    androidTestImplementation(libs.kotlinx.serialization.json)
 }

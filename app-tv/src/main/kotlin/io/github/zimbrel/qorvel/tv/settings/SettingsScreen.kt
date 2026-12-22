@@ -40,11 +40,15 @@ import io.github.zimbrel.qorvel.core.device.RenderLevel
 import io.github.zimbrel.qorvel.core.device.RenderSetting
 import io.github.zimbrel.qorvel.core.device.IdleStopStore
 import io.github.zimbrel.qorvel.core.device.ScreenMarginStore
+import io.github.zimbrel.qorvel.core.device.StartScreen
 import io.github.zimbrel.qorvel.core.profile.PinPass
 import io.github.zimbrel.qorvel.core.remote.RemoteMapping
 import io.github.zimbrel.qorvel.core.remote.RemoteStore
 import io.github.zimbrel.qorvel.resources.Res
 import io.github.zimbrel.qorvel.resources.ask_cancel
+import io.github.zimbrel.qorvel.resources.gesture_help_about
+import io.github.zimbrel.qorvel.resources.gesture_help_keys
+import io.github.zimbrel.qorvel.resources.gesture_help_title
 import io.github.zimbrel.qorvel.resources.groups_about
 import io.github.zimbrel.qorvel.resources.groups_title
 import io.github.zimbrel.qorvel.resources.guide_gaps_about
@@ -116,12 +120,17 @@ import io.github.zimbrel.qorvel.resources.settings_remote_reset_done
 import io.github.zimbrel.qorvel.resources.settings_section_accounts
 import io.github.zimbrel.qorvel.resources.settings_section_appearance
 import io.github.zimbrel.qorvel.resources.settings_section_application
+import io.github.zimbrel.qorvel.resources.settings_section_help
 import io.github.zimbrel.qorvel.resources.settings_section_list
 import io.github.zimbrel.qorvel.resources.settings_section_playback
 import io.github.zimbrel.qorvel.resources.settings_section_remote
 import io.github.zimbrel.qorvel.resources.settings_section_tests
 import io.github.zimbrel.qorvel.resources.settings_shown_names
 import io.github.zimbrel.qorvel.resources.settings_shown_names_about
+import io.github.zimbrel.qorvel.resources.settings_ranking
+import io.github.zimbrel.qorvel.resources.settings_ranking_about
+import io.github.zimbrel.qorvel.resources.settings_start_screen
+import io.github.zimbrel.qorvel.resources.settings_start_screen_about
 import io.github.zimbrel.qorvel.resources.settings_subtitles
 import io.github.zimbrel.qorvel.resources.settings_subtitles_about
 import io.github.zimbrel.qorvel.resources.settings_test_versions
@@ -135,13 +144,20 @@ import io.github.zimbrel.qorvel.resources.settings_update_up_to_date
 import io.github.zimbrel.qorvel.resources.settings_version
 import io.github.zimbrel.qorvel.resources.sources_about
 import io.github.zimbrel.qorvel.resources.sources_title
+import io.github.zimbrel.qorvel.resources.start_screen_guide
+import io.github.zimbrel.qorvel.resources.start_screen_last_channel
+import io.github.zimbrel.qorvel.resources.start_screen_list
+import io.github.zimbrel.qorvel.resources.start_screen_where_i_was
 import io.github.zimbrel.qorvel.tv.channels.Brand
+import io.github.zimbrel.qorvel.core.model.ChannelRanking
 import io.github.zimbrel.qorvel.tv.channels.ChannelLists
+import io.github.zimbrel.qorvel.tv.channels.rankingName
 import io.github.zimbrel.qorvel.tv.channels.ListNotice
 import io.github.zimbrel.qorvel.tv.channels.Said
 import io.github.zimbrel.qorvel.tv.groups.GroupsScreen
 import io.github.zimbrel.qorvel.tv.live.LiveInset
 import io.github.zimbrel.qorvel.tv.live.backgroundAround
+import io.github.zimbrel.qorvel.tv.movies.isShownNoMovie
 import io.github.zimbrel.qorvel.tv.profiles.PinDialog
 import io.github.zimbrel.qorvel.tv.remote.RemoteControls
 import io.github.zimbrel.qorvel.tv.tests.testEntries
@@ -150,6 +166,7 @@ import io.github.zimbrel.qorvel.tv.ui.LINES_TOP
 import io.github.zimbrel.qorvel.tv.ui.LineColumn
 import io.github.zimbrel.qorvel.tv.ui.LocalMarginTrial
 import io.github.zimbrel.qorvel.tv.ui.ScreenLine
+import io.github.zimbrel.qorvel.tv.ui.helpWithArrows
 import io.github.zimbrel.qorvel.tv.ui.language.LocalFormats
 import io.github.zimbrel.qorvel.tv.ui.language.LocaleFormats
 import io.github.zimbrel.qorvel.tv.ui.language.OFFERED_LANGUAGES
@@ -171,6 +188,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /** The parts of the settings, from the top; one without any entry does not show. */
 private enum class Section(val title: StringResource) {
+    HELP(Res.string.settings_section_help),
     PLAYBACK(Res.string.settings_section_playback),
     LIST(Res.string.settings_section_list),
     APPEARANCE(Res.string.settings_section_appearance),
@@ -196,9 +214,12 @@ private sealed interface Over {
     data object ChoosingAudio : Over
     data object ChoosingSubtitles : Over
     data object ChoosingIdleStop : Over
+    data object ChoosingStart : Over
+    data object ChoosingRanking : Over
     data object ChoosingColors : Over
     data object SettingButtons : Over
     data object Groups : Over
+    data object GestureHelp : Over
     data object ChoosingDoublePress : Over
     data object ResettingRemote : Over
     data object ClearingRecent : Over
@@ -220,9 +241,11 @@ private val Over.Unlocking.under: Over? get() = Over.SettingButtons.takeIf { isO
  *
  * @param inset where the channel that plays on under it has its picture: nothing is painted there.
  * @param onTop Back, or Left, from the sections: nothing of the settings is above them.
+ * @param hasRemote false while what is above the settings has the keys: they only show.
  * @param profile the name of the one in use.
  * @param onProfiles opens the profiles over the settings.
  * @param lists the channels of the profile, null when they are not known.
+ * @param ranking how the list and the guide group them; [onRanking], another way was chosen.
  * @param isChild the profile is a child's: its PIN is asked for, then given to [onSources].
  * @param onSources opens the sources and the guides in the place of the settings.
  * @param isBackFromSources the remote starts there, as it left them.
@@ -239,7 +262,10 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     isBackFromSources: Boolean = false,
     lists: ChannelLists? = null,
+    ranking: ChannelRanking = ChannelRanking.COUNTRY,
+    onRanking: (ChannelRanking) -> Unit = {},
     inset: LiveInset? = null,
+    hasRemote: Boolean = true,
 ) {
     val channels = lists?.channels.orEmpty()
     val hidden by source.organizer.hidden.collectAsState(null)
@@ -248,6 +274,7 @@ fun SettingsScreen(
     val colors by source.colors.collectAsState()
     val margin by source.margin.collectAsState()
     val idleStop by source.idleStop.collectAsState()
+    val startScreen by source.startScreen.collectAsState()
     val remote by source.remote.collectAsState()
     var tableMode by remember { mutableStateOf(TableMode.GRID) }
     val tag = LocalConfiguration.current.locales[0].toLanguageTag()
@@ -296,6 +323,7 @@ fun SettingsScreen(
     val subtitles = tracks?.subtitleLanguages?.take(1)
     val tests = testEntries(source.tests, notice, isFree = { over == null }) { change, onDone -> write(change = change, onDone = onDone) }
     val entries = listOfNotNull(
+        Entry(Section.HELP, Res.string.gesture_help_title, stringResource(Res.string.gesture_help_about)) { over = Over.GestureHelp },
         Entry(Section.PLAYBACK, Res.string.settings_audio, stringResource(Res.string.settings_audio_about), audio?.let { trackLanguageName(it) } ?: stringResource(Res.string.settings_language_device)) {
             over = Over.ChoosingAudio
         },
@@ -314,6 +342,7 @@ fun SettingsScreen(
         Entry(Section.LIST, Res.string.renames_title, stringResource(Res.string.renames_about), renames?.let { formats.number(it.size) }) {
             if (renames != null) over = Over.Panel.RENAMES
         },
+        Entry(Section.LIST, Res.string.settings_ranking, stringResource(Res.string.settings_ranking_about), rankingName(ranking)) { over = Over.ChoosingRanking },
         Entry(
             Section.LIST, Res.string.settings_group_variants, stringResource(Res.string.settings_group_variants_about),
             groupsVariants?.let { stringResource(if (it) Res.string.settings_on else Res.string.settings_off) },
@@ -372,21 +401,32 @@ fun SettingsScreen(
                 over = Over.DeletingCopy
             }
         },
+        Entry(Section.APPLICATION, Res.string.settings_start_screen, stringResource(Res.string.settings_start_screen_about), stringResource(startScreen.title())) {
+            over = Over.ChoosingStart
+        },
     ) + tests.map { Entry(Section.TESTS, it.title, it.about, onOpen = it.onOpen) }
     val sections = entries.map { it.section }.distinct().sorted()
     var section by remember { mutableStateOf(if (isBackFromSources) Section.ACCOUNTS else sections.first()) }
     // The entry the remote is on, null on the sections.
     var onEntry by remember { mutableStateOf(Res.string.sources_title.takeIf { isBackFromSources }) }
+    var isLeft by remember { mutableStateOf(false) }
     val onSection = remember { FocusRequester() }
     val onFirstEntry = remember { FocusRequester() }
     // The entry a screen took the place of.
     val onCovered = remember { FocusRequester() }
-    LaunchedEffect(onSection) { (if (isBackFromSources) onCovered else onSection).requestFocus() }
+    LaunchedEffect(onSection, hasRemote) {
+        when {
+            !hasRemote -> isLeft = true
+            // They are left from their sections alone.
+            isLeft || !isBackFromSources -> onSection.requestFocus()
+            else -> onCovered.requestFocus()
+        }
+    }
 
     // By a screen of its own in the place of the entries, not by a window.
     val isOnButtons = over == Over.SettingButtons || (over as? Over.Unlocking)?.isOnButtons == true
     // So are the sections.
-    val isWhole = isOnButtons || over == Over.Groups
+    val isWhole = isOnButtons || over == Over.Groups || over == Over.GestureHelp
     val isCovered = over is Over.Panel || over == Over.ChoosingColors || isWhole
     // What covers the entries has its own, which comes first.
     BackHandler { if (onEntry == null) onTop() else onSection.requestFocus() }
@@ -395,7 +435,7 @@ fun SettingsScreen(
         Brand(Modifier.padding(start = 32.dp, top = 22.dp))
         // The longest names would be cut within a word.
         WithBoundedText {
-            LineColumn(Modifier.padding(start = 24.dp).width(190.dp).alpha(if (isWhole) 0f else 1f).onKeyEvent(stepBack::onKey)) {
+            LineColumn(Modifier.padding(start = 24.dp).width(190.dp).alpha(if (isWhole || !hasRemote) 0f else 1f).onKeyEvent(stepBack::onKey)) {
                 sections.forEach { its ->
                     val isShown = its == section
                     ScreenLine(
@@ -437,17 +477,18 @@ fun SettingsScreen(
         }
         WithBoundedText { scale ->
             // It says its keys by itself.
-            if (over != Over.Groups) Text(
-                stringResource(
+            if (over != Over.Groups && hasRemote) Text(
+                helpWithArrows(
                     when {
                         over is Over.Panel -> Res.string.hidden_items_help
                         over == Over.ChoosingColors -> Res.string.settings_colors_help
                         isOnButtons -> if (tableMode == TableMode.PICKING) Res.string.settings_remote_help_pick else Res.string.settings_remote_help
+                        over == Over.GestureHelp -> Res.string.gesture_help_keys
                         onEntry == null -> Res.string.settings_help_sections
                         else -> Res.string.settings_help
                     },
                 ),
-                Modifier.align(Alignment.BottomStart).padding(start = if (isOnButtons) 31.dp else 235.dp, end = 20.dp, bottom = 6.dp),
+                Modifier.align(Alignment.BottomStart).padding(start = if (isWhole) 31.dp else 235.dp, end = 20.dp, bottom = 6.dp),
                 color = CadranColors.TextSecondary, style = cadranText(10.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             val panel = over as? Over.Panel
@@ -468,6 +509,7 @@ fun SettingsScreen(
                 )
             }
             if (over == Over.Groups && lists != null) GroupsScreen(lists, source.groups, source.organizer, level, scale, inset, notice, close)
+            if (over == Over.GestureHelp) GestureHelpPanel(remote.mapping, hasMovies = tracks?.isShownNoMovie() == false, scale, inset, close)
             if (isOnButtons) {
                 RemoteTable(
                     remote.mapping, level, scale, inset,
@@ -480,7 +522,7 @@ fun SettingsScreen(
         }
     }
     when (val at = over) {
-        null, is Over.Panel, Over.ChoosingColors, Over.SettingButtons, Over.Groups -> Unit
+        null, is Over.Panel, Over.ChoosingColors, Over.SettingButtons, Over.Groups, Over.GestureHelp -> Unit
         Over.DeletingCopy -> ConfirmDialog(Res.string.settings_copy_ask, Res.string.settings_copy_ask_message, Res.string.settings_copy_delete, onCancel = { over = null }, onConfirm = {
             over = null
             write(change = source.deleteDamagedCopy) {
@@ -521,6 +563,28 @@ fun SettingsScreen(
             onChoose = { hours ->
                 over = null
                 write(change = { source.chooseIdleStop(hours, it) }) {}
+            },
+            onCancel = { over = null },
+        )
+        Over.ChoosingStart -> ChoiceDialog(
+            stringResource(Res.string.settings_start_screen),
+            StartScreen.entries.map { Choice(it, stringResource(it.title())) },
+            startScreen,
+            onChoose = { choice ->
+                over = null
+                write(change = { source.chooseStartScreen(choice, it) }) {}
+            },
+            onCancel = { over = null },
+            help = stringResource(Res.string.settings_start_screen_about),
+        )
+        Over.ChoosingRanking -> ChoiceDialog(
+            stringResource(Res.string.settings_ranking),
+            ChannelRanking.entries.map { Choice(it, rankingName(it)) },
+            ranking,
+            onChoose = { chosen ->
+                over = null
+                notice.hide()
+                onRanking(chosen)
             },
             onCancel = { over = null },
         )
@@ -652,6 +716,13 @@ internal fun ConfirmDialog(title: StringResource, message: StringResource, confi
 @Composable
 private fun idleStopText(hours: Int?): String =
     if (hours == null) stringResource(Res.string.settings_off) else pluralStringResource(Res.plurals.settings_idle_stop_hours, hours, hours)
+
+private fun StartScreen.title(): StringResource = when (this) {
+    StartScreen.LIST -> Res.string.start_screen_list
+    StartScreen.GUIDE -> Res.string.start_screen_guide
+    StartScreen.LAST_CHANNEL -> Res.string.start_screen_last_channel
+    StartScreen.WHERE_I_WAS -> Res.string.start_screen_where_i_was
+}
 
 @Composable
 private fun millis(value: Long, formats: LocaleFormats) = stringResource(Res.string.settings_double_press_value, formats.number(value))

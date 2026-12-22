@@ -50,7 +50,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.MaterialTheme
 import io.github.zimbrel.qorvel.core.catchup.ReplaySlot
 import io.github.zimbrel.qorvel.core.db.OnAir
+import io.github.zimbrel.qorvel.core.device.EngineChoice
 import io.github.zimbrel.qorvel.core.device.RenderLevel
+import io.github.zimbrel.qorvel.core.device.ofLine
 import io.github.zimbrel.qorvel.core.model.ChannelRanking
 import io.github.zimbrel.qorvel.core.overlay.Channel
 import io.github.zimbrel.qorvel.core.overlay.ChannelNumbers
@@ -72,6 +74,7 @@ import io.github.zimbrel.qorvel.tv.player.PlaybackEngine
 import io.github.zimbrel.qorvel.tv.player.PlaybackItem
 import io.github.zimbrel.qorvel.tv.player.PlaybackTrack
 import io.github.zimbrel.qorvel.tv.player.TrackKind
+import io.github.zimbrel.qorvel.tv.player.libvlc.isBehindProxy
 import io.github.zimbrel.qorvel.tv.logo.LogoLoader
 import io.github.zimbrel.qorvel.tv.profiles.PinDialog
 import io.github.zimbrel.qorvel.tv.remote.LocalRemoteControls
@@ -93,6 +96,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.launch
 
@@ -102,6 +106,14 @@ class WatchedChannels(
     val latest: Flow<List<Channel>>,
     /** Adds the time one of them just played. */
     val add: (channel: Channel, time: Duration) -> Unit,
+)
+
+/** What reads the channels, where there is a choice. */
+class LiveEngines(
+    /** What was chosen for them, now and each time it changes. Behind a proxy, Media3 reads them all and libVLC is not proposed. */
+    val chosen: Flow<Map<Channel, EngineChoice>>,
+    /** Has libVLC read a line, given with its qualities, from now on: what plays then changes with [chosen]. */
+    val useLibVlc: (line: List<Channel>) -> Unit,
 )
 
 /** What the live screen takes from the app. */
@@ -127,6 +139,10 @@ class LiveSource(
     val logoUrl: suspend (channel: Channel) -> String? = { null },
     /** What loads the logos, for the render level in use; null where none are shown. */
     val logos: (suspend () -> LogoLoader)? = null,
+    /** Null where one engine reads everything. */
+    val engines: LiveEngines? = null,
+    /** Where the position of a replay is kept, null where it is not. */
+    val positions: PositionSink? = null,
 )
 
 /**
@@ -163,8 +179,9 @@ fun LiveScreen(
     val engine = remember { source.engine(context) }
     val gate = remember { source.cap?.let { RatingGate(it.profileId, it.age, it.rated) } }
     val lines by rememberUpdatedState(lists.channels)
+    fun qualitiesOf(line: Channel) = (listOf(line) + lines[line]?.variants.orEmpty().map { it.channel }).distinct()
     val player = remember {
-        LivePlayer(engine, wanted, gate?.let { it::of }, source.replayOf, qualitiesOf = { line -> lines[line]?.variants.orEmpty().map { it.channel } }, marks = TracedZap, itemOf = source.itemOf)
+        LivePlayer(engine, wanted, gate?.let { it::of }, source.replayOf, qualitiesOf = { line -> lines[line]?.variants.orEmpty().map { it.channel } }, marks = TracedZap, engineOf = source.engines?.let { engines -> { line -> engines.chosen.map { if (isBehindProxy()) EngineChoice.MEDIA3 else it.ofLine(qualitiesOf(line)) } } }, itemOf = source.itemOf)
     }
     val playback by player.playback.collectAsState()
     DisposableEffect(engine) { onDispose { engine.release() } }
@@ -175,6 +192,7 @@ fun LiveScreen(
     val idle = remember { source.idle?.let { IdleStop(it, wanted, player.playback) } }
     val currentOnLeave by rememberUpdatedState(onLeave)
     Plays(player, banner, opened, recorder, engine, idle, onIdle = { currentOnLeave() })
+    source.positions?.let { ReplayPositions(wanted, player.played, it) }
     idle?.left?.let { IdleWarning(it, onKey = idle::touch) }
 
     val ranked by rememberUpdatedState(lists.of(ranking))
@@ -310,6 +328,8 @@ fun LiveScreen(
             // What is blocked says no more of itself, and the window has no room.
         } else if (now is LivePlayback.Blocked && (action == RemoteAction.INFO_BANNER || action == RemoteAction.PAUSE_LIVE)) {
             opening = now
+        } else if (now is LivePlayback.Failed && now.offersLibVlc && action == RemoteAction.INFO_BANNER) {
+            source.engines?.useLibVlc?.invoke(qualitiesOf(wanted.value.channel))
         } else if (now is LivePlayback.Failed && (action == RemoteAction.PAUSE_LIVE || (action == RemoteAction.INFO_BANNER && now.retrying))) {
             player.retry()
         } else if (item != null && panelOf(item) != null) {

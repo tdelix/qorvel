@@ -8,15 +8,10 @@ import io.github.zimbrel.qorvel.core.overlay.Country
 import io.github.zimbrel.qorvel.tv.channels.ChannelListFocus.CHANNELS
 import io.github.zimbrel.qorvel.tv.channels.ChannelListFocus.COUNTRIES
 import io.github.zimbrel.qorvel.tv.channels.ChannelListFocus.GROUPS
-import io.github.zimbrel.qorvel.tv.channels.ChannelListFocus.PROFILE
 import io.github.zimbrel.qorvel.tv.channels.ChannelListFocus.PROGRAMMES
-import io.github.zimbrel.qorvel.tv.channels.ChannelListFocus.RANKING
-import io.github.zimbrel.qorvel.tv.channels.ChannelListFocus.SEARCH
-import io.github.zimbrel.qorvel.tv.channels.ChannelListFocus.SETTINGS
 import io.github.zimbrel.qorvel.tv.channels.ChannelListKey.BACK
 import io.github.zimbrel.qorvel.tv.channels.ChannelListKey.DOWN
 import io.github.zimbrel.qorvel.tv.channels.ChannelListKey.LEFT
-import io.github.zimbrel.qorvel.tv.channels.ChannelListKey.MENU
 import io.github.zimbrel.qorvel.tv.channels.ChannelListKey.NEXT_GROUP
 import io.github.zimbrel.qorvel.tv.channels.ChannelListKey.OK
 import io.github.zimbrel.qorvel.tv.channels.ChannelListKey.PREVIOUS_GROUP
@@ -142,143 +137,52 @@ class ChannelListReducerTest {
     }
 
     @Test
-    fun downOnTheLastGroupGoesBackToItsFirstChannel() {
-        assertEquals(Seen(GROUPS, "ES", SOL_TV), opened(RITMO).press(LEFT, DOWN).seen())
+    fun aKeyHeldDownOnTheLastGroupLeavesItsChannel() {
+        val last = opened(RITMO).press(LEFT)
+        assertEquals(ChannelListStep(last), held(last, DOWN))
     }
 
+    private fun held(state: ChannelListState<Int>, key: ChannelListKey) =
+        stepChannelList(SampleChannels.groups(state.ranking), state, key, NOW, SampleChannels::programmes, isHeld = true)
+
+    /** As the rail: the last group is a single press above the first one. A key held down stops at the end. */
     @Test
-    fun theSelectorTopsTheGroupsAndKeepsTheChannel() {
-        val selector = opened().press(LEFT, UP, UP, UP)
-        assertEquals(Seen(RANKING, "FAV", INFO_24), selector.seen())
-        assertEquals(selector, selector.press(LEFT))
-        for (key in listOf(RIGHT, DOWN)) assertEquals(Seen(GROUPS, "FAV", INFO_24), selector.press(key).seen())
+    fun upAndDownGoRoundTheGroupsButUnderAKeyHeldDown() = listOf(COUNTRY, COUNTRY_THEME).forEach { ranking ->
+        val groups = SampleChannels.groups(ranking)
+        val first = ChannelListState(ranking, GROUPS, INFO_24, "FAV")
+        val last = first.press(UP)
+        assertEquals("$ranking", groups.last { it.key.startsWith("ES") }.country, groups.single { it.key == last.group }.country)
+        assertTrue("$ranking ${last.group}", last.group.orEmpty().startsWith("ES"))
+        assertEquals("$ranking", first.seen(), last.press(DOWN).seen())
+        assertEquals(ChannelListStep(first), held(first, UP))
+        assertEquals(ChannelListStep(last), held(last, DOWN))
+        assertEquals("away from the end, as a press", last.press(UP), held(last, UP).state)
     }
 
+    /** One line has nothing to go round to: the channel stays. */
     @Test
-    fun theSearchTopsTheSelectorAndKeepsTheRow() {
-        val selector = opened(7).press(LEFT, LEFT)
-        val search = selector.press(UP)
-        assertEquals(Seen(SEARCH, "FR", 7), search.seen())
-        assertEquals(search, search.press(UP, LEFT, MENU))
-        assertEquals(selector, search.press(DOWN))
-        assertEquals(selector.press(RIGHT), search.press(RIGHT))
-        assertEquals(ChannelListStep(search, ChannelListOutcome.Search), step(search, OK))
-        assertEquals(ChannelListOutcome.Top, step(search, BACK).outcome)
-        assertEquals(Seen(CHANNELS, "UK", 10), search.press(NEXT_GROUP).seen())
+    fun aGroupAloneStaysOnItsChannel() {
+        val alone = listOf(ChannelGroup("BE", listOf(1, 2, 3)))
+        val on = ChannelListState(COUNTRY, GROUPS, 2, "BE", row = 1)
+        for (key in listOf(UP, DOWN)) assertEquals("$key", ChannelListStep(on), step(on, key, alone))
     }
 
-    /** A list without a channel still leads to the search, and back. */
+    /** Left leaves the column as Back does, from any group: what is above the list is the app's, which has the row to come back to. */
     @Test
-    fun theSearchIsReachedAboveAnEmptyList() {
-        val press = { state: ChannelListState<Int>, key: ChannelListKey -> stepChannelList(emptyList(), state, key, NOW, programmesOf = { null }) }
-        val search = listOf(LEFT, LEFT, UP).fold(openChannelList(2, COUNTRY)) { state, key -> press(state, key).state }
-        assertEquals(SEARCH, search.focus)
-        assertEquals(ChannelListOutcome.Search, press(search, OK).outcome)
-        assertEquals(RANKING, press(search, DOWN).state.focus)
-    }
-
-    @Test
-    fun leftFromAnyGroupLeadsToTheSelectorAndBackToTheSameRow() {
-        val groups = opened(7).press(LEFT)
-        val selector = groups.press(LEFT)
-        assertEquals(Seen(RANKING, "FR", 7), selector.seen())
-        for (key in listOf(RIGHT, DOWN)) assertEquals(groups, selector.press(key))
-        // Through the other rankings too: the channel is in a group of each.
-        assertEquals(Seen(GROUPS, "FR", 7), selector.press(OK, OK, OK, DOWN).seen())
-    }
-
-    @Test
-    fun theProfileTopsTheSearchWhereItShows() {
-        fun step(state: ChannelListState<Int>, key: ChannelListKey) =
-            stepChannelList(SampleChannels.groups(state.ranking), state, key, NOW, SampleChannels::programmes, hasProfile = true)
-        val search = opened(7).press(LEFT, LEFT, UP)
-        assertEquals(ChannelListStep(search), step(search, LEFT))
-        val profile = step(search, UP).state
-        assertEquals(Seen(PROFILE, "FR", 7), profile.seen())
-        // The search is under it, and on its left.
-        for (key in listOf(LEFT, DOWN)) assertEquals(search, step(profile, key).state)
-        assertEquals(Seen(GROUPS, "FR", 7), step(profile, RIGHT).state.seen())
-        assertEquals(ChannelListStep(profile), step(profile, UP))
-        assertEquals(ChannelListStep(profile, ChannelListOutcome.Profiles), step(profile, OK))
-        assertEquals(ChannelListStep(profile, ChannelListOutcome.Top), step(profile, BACK))
-        assertEquals(Seen(CHANNELS, "UK", 10), step(profile, NEXT_GROUP).state.seen())
-    }
-
-    /**
-     * Under the groups, however many they are, and one Left from any of them, from the search too: the settings are near wherever the
-     * remote is in the column. The selector and the settings are one Left from each other.
-     */
-    @Test
-    fun theSettingsAreOneLeftFromTheColumnAndFromTheSelector() {
-        fun step(state: ChannelListState<Int>, key: ChannelListKey) =
-            stepChannelList(SampleChannels.groups(state.ranking), state, key, NOW, SampleChannels::programmes, hasProfile = true, hasSettings = true)
-        fun ChannelListState<Int>.press(vararg keys: ChannelListKey) = keys.fold(this) { state, key -> step(state, key).state }
+    fun leftFromTheColumnLeavesTheListAsItIs() {
         val column = opened(7).press(LEFT)
         assertEquals(Seen(GROUPS, "FR", 7), column.seen())
-        val settings = column.press(LEFT)
-        assertEquals(Seen(SETTINGS, "FR", 7), settings.seen())
-        val selector = settings.press(LEFT)
-        assertEquals(Seen(RANKING, "FR", 7), selector.seen())
-        assertEquals("one Left from each other", settings, selector.press(LEFT))
-        assertEquals("the column is one Down from the selector", column.seen(), selector.press(DOWN).seen())
-        assertEquals("from the search", settings, selector.press(UP).press(LEFT))
-        assertEquals(ChannelListStep(settings, ChannelListOutcome.Settings), step(settings, OK))
-        assertEquals(ChannelListStep(settings, ChannelListOutcome.Top), step(settings, BACK))
-        for (key in listOf(DOWN, MENU)) assertEquals(ChannelListStep(settings), step(settings, key))
-        for (key in listOf(UP, RIGHT)) assertEquals(Seen(GROUPS, "FR", 7), settings.press(key).seen())
-        assertEquals(Seen(CHANNELS, "UK", 10), settings.press(NEXT_GROUP).seen())
-
-        val groups = SampleChannels.groups(COUNTRY)
-        val last = (1..groups.size).fold(column.press(DOWN)) { state, _ -> if (state.group == groups.last().key) state else state.press(DOWN) }
-        assertEquals(GROUPS to groups.last().key, last.focus to last.group)
-        assertEquals(last.copy(focus = SETTINGS), last.press(DOWN))
-        assertEquals(last.copy(focus = SETTINGS), last.press(LEFT))
-        assertEquals(last, last.press(DOWN, UP))
-    }
-
-    /** Where the column shows no settings, as in the guide's, Left from a group still leads to the selector, and the search keeps it. */
-    @Test
-    fun withoutTheSettingsLeftFromAGroupLeadsToTheSelector() {
-        val column = opened(7).press(LEFT)
-        assertEquals(Seen(RANKING, "FR", 7), column.press(LEFT).seen())
-        val search = column.press(LEFT, UP)
-        assertEquals(SEARCH, search.focus)
-        assertEquals(search, search.press(LEFT))
-    }
-
-    @Test
-    fun theSettingsAreReachedFromAnEmptyList() {
-        fun step(state: ChannelListState<Int>, key: ChannelListKey) = stepChannelList(emptyList(), state, key, NOW, { null }, hasSettings = true)
-        for (keys in listOf(listOf(LEFT, LEFT), listOf(LEFT, LEFT, LEFT, LEFT), listOf(LEFT, DOWN))) {
-            val settings = keys.fold(openChannelList(1, COUNTRY)) { state, key -> step(state, key).state }
-            assertEquals(ChannelListOutcome.Settings, step(settings, OK).outcome)
+        for (state in listOf(column, column.press(DOWN), column.press(UP), column.press(UP, UP))) {
+            for (key in listOf(LEFT, BACK)) assertEquals("$key on ${state.focus} ${state.group}", ChannelListStep(state, ChannelListOutcome.Top), step(state, key))
         }
     }
 
-    /** Where nothing is left to show, another profile may have more. */
+    /** Without any group, there is no column to go to: one press is enough either way. */
     @Test
-    fun theProfileIsReachedFromAnEmptyList() {
-        fun step(state: ChannelListState<Int>, key: ChannelListKey) = stepChannelList(emptyList(), state, key, NOW, { null }, hasProfile = true)
-        val profile = listOf(LEFT, LEFT, UP, UP).fold(openChannelList(1, COUNTRY)) { state, key -> step(state, key).state }
-        assertEquals(ChannelListOutcome.Profiles, step(profile, OK).outcome)
-    }
-
-    /** A personal group may be empty: the selector does not lose it for the row that follows. */
-    @Test
-    fun anEmptyGroupIsFoundAgainBelowTheSelector() {
-        val mine = listOf(ChannelGroup("FAV", listOf(1), favourites = true), ChannelGroup("M1", emptyList<Int>(), personal = true), ChannelGroup("BE", listOf(2)))
-        val press = { state: ChannelListState<Int>, key: ChannelListKey -> stepChannelList(mine, state, key, NOW, programmesOf = { null }).state }
-        val group = listOf(LEFT, UP).fold(openChannelList(2, COUNTRY), press)
-        assertEquals("M1" to null, group.group to group.channel)
-        assertEquals(group, listOf(LEFT, DOWN).fold(group, press))
-    }
-
-    @Test
-    fun okOnTheSelectorGoesThroughTheRankingsWithTheSameChannelOutOfTheFavourites() {
-        var state = opened().press(LEFT, UP, UP, UP)
-        val visited = List(3) { state = state.press(OK); state.ranking to state.seen() }
-        val expected = listOf(THEME to "Tinfo", COUNTRY_THEME to "FR/info", COUNTRY to "FR")
-        assertEquals(expected.map { (ranking, group) -> ranking to Seen(RANKING, group, INFO_24) }, visited)
+    fun anEmptyListIsLeftAtOnce() {
+        for (key in listOf(LEFT, BACK)) {
+            assertEquals("$key", ChannelListOutcome.Top, stepChannelList(emptyList(), openChannelList(2, COUNTRY), key, NOW, programmesOf = { null }).outcome)
+        }
     }
 
     @Test
@@ -288,9 +192,6 @@ class ChannelListReducerTest {
             assertEquals(Seen(CHANNELS, "UK", 10), state.press(NEXT_GROUP).seen())
             assertEquals(Seen(CHANNELS, "BE", 0), state.press(PREVIOUS_GROUP).seen())
         }
-        val selector = channels.press(LEFT, UP, UP, UP)
-        assertEquals(Seen(CHANNELS, "BE", 0), selector.press(NEXT_GROUP).seen())
-        assertEquals(Seen(CHANNELS, "FAV", INFO_24), selector.press(PREVIOUS_GROUP).seen())
     }
 
     @Test
@@ -372,12 +273,9 @@ class ChannelListReducerTest {
     }
 
     @Test
-    fun backAloneLeavesTheListFromTheColumnOfTheGroups() {
+    fun leftAndBackLeaveTheListFromItsFirstColumn() {
         val groups = opened().press(LEFT)
-        for (state in listOf(groups, groups.press(LEFT))) {
-            assertEquals("from ${state.focus}", ChannelListOutcome.Top, step(state, BACK).outcome)
-            assertNull("from ${state.focus}", step(state, LEFT).outcome)
-        }
+        for (key in listOf(LEFT, BACK)) assertEquals("$key", ChannelListStep(groups, ChannelListOutcome.Top), step(groups, key))
     }
 
     /** From the programmes to the channel, then to its group: what the window shows is not touched, and the channel is come back to. */
@@ -420,11 +318,11 @@ class ChannelListReducerTest {
         val france = inCountries().press(LEFT, LEFT)
         assertEquals(Seen(COUNTRIES, "FR/gen", HEXA), france.seen())
         assertEquals(Seen(COUNTRIES, "UK/gen", 10), france.press(DOWN).seen())
-        assertEquals(Seen(COUNTRIES, "ES/gen", SOL_TV), france.press(DOWN, DOWN, DOWN, DOWN).seen())
-        assertEquals("the last one stays", Seen(COUNTRIES, "ES/gen", SOL_TV), france.press(DOWN, DOWN, DOWN, DOWN, DOWN).seen())
+        assertEquals(Seen(COUNTRIES, "ES/gen", SOL_TV), france.press(DOWN, DOWN, DOWN).seen())
+        assertEquals("round to the first line", Seen(GROUPS, "FAV", INFO_24), france.press(DOWN, DOWN, DOWN, DOWN).seen())
         assertEquals(Seen(COUNTRIES, "BE/gen", 0), france.press(UP).seen())
         assertEquals("the favourites above the first country", Seen(GROUPS, "FAV", INFO_24), france.press(UP, UP).seen())
-        assertEquals(Seen(RANKING, "FAV", INFO_24), france.press(UP, UP, UP).seen())
+        assertEquals("and round to the last country", Seen(COUNTRIES, "ES/gen", SOL_TV), france.press(UP, UP, UP).seen())
         assertEquals("and down from them to the first country", Seen(COUNTRIES, "BE/gen", 0), france.press(UP, UP, DOWN).seen())
     }
 
@@ -466,40 +364,12 @@ class ChannelListReducerTest {
         }
     }
 
-    /** At the level of the countries, Left goes to the ranking selector and Back closes the list, as from the column of the groups; and back. */
+    /** At the level of the countries, Left and Back leave the list, as from the column of the groups. */
     @Test
     fun leftAndBackOnACountryAreThoseOfTheColumn() {
         val france = inCountries().press(LEFT, DOWN, LEFT)
-        assertEquals(ChannelListOutcome.Top, step(france, BACK).outcome)
-        val selector = france.press(LEFT)
-        assertEquals(Seen(RANKING, "FR/info", INFO_24), selector.seen())
-        for (key in listOf(DOWN, RIGHT)) assertEquals("back to the country folded", Seen(COUNTRIES, "FR/info", INFO_24), selector.press(key).seen())
-        assertEquals("then into it on the same theme", Seen(GROUPS, "FR/info", INFO_24), selector.press(RIGHT, RIGHT).seen())
+        for (key in listOf(LEFT, BACK)) assertEquals(ChannelListStep(france, ChannelListOutcome.Top), step(france, key))
         assertEquals(ChannelListOutcome.Top, step(inCountries().press(LEFT, LEFT, UP, UP), BACK).outcome)
-    }
-
-    /** From the settings, the search and the profile, back into the column on the country folded; the settings under the last country. */
-    @Test
-    fun theColumnIsComeBackToOnItsCountryFolded() {
-        fun ChannelListState<Int>.press(vararg keys: ChannelListKey) = keys.fold(this) { state, key ->
-            stepChannelList(SampleChannels.groups(COUNTRY_THEME), state, key, NOW, SampleChannels::programmes, hasProfile = true, hasSettings = true).state
-        }
-        val france = inCountries().press(LEFT, DOWN, LEFT)
-        val folded = Seen(COUNTRIES, "FR/info", INFO_24)
-        val settings = france.press(LEFT)
-        assertEquals(SETTINGS, settings.focus)
-        for (key in listOf(UP, RIGHT)) assertEquals("from the settings", folded, settings.press(key).seen())
-        val search = france.press(LEFT, LEFT, UP)
-        assertEquals(SEARCH, search.focus)
-        assertEquals("from the search", folded, search.press(RIGHT).seen())
-        val profile = search.press(UP)
-        assertEquals(PROFILE, profile.focus)
-        assertEquals("from the profile", folded, profile.press(RIGHT).seen())
-
-        val spain = france.press(DOWN, DOWN, DOWN)
-        assertEquals(Seen(COUNTRIES, "ES/gen", SOL_TV), spain.seen())
-        assertEquals(SETTINGS, spain.press(DOWN).focus)
-        assertEquals("and up from them to it", Seen(COUNTRIES, "ES/gen", SOL_TV), spain.press(DOWN, UP).seen())
     }
 
     /** Opened on the channel playing, in its theme: Left reaches that theme, its country open. */
@@ -546,10 +416,10 @@ class ChannelListReducerTest {
 
     /**
      * step-list-trace.txt: 4,000 keys drawn at random and where each must lead. Each line: key, ranking (p, t, c), column
-     * (-1 selector, 0 groups, 1 channels, 2 programmes, 3 countries folded), group key, channel index, start of the selected programme
+     * (0 groups, 1 channels, 2 programmes, 3 countries folded), group key, channel index, start of the selected programme
      * (minutes, - out of the programmes), outcome (-, close, play:channel, replay:channel:start). A key that closes the
-     * list leaves the first columns as they were; the list then opens again on the channel left playing. Nothing is above
-     * the selector there: the way to the search is left at once. Up and Down go round the group of the channel, never to another.
+     * list leaves the first columns as they were; the list then opens again on the channel left playing, in a ranking of its own. Left
+     * leaves the list from the first column as Back does. Up and Down go round the group of the channel, never to another, and round the groups.
      */
     @Test
     fun followsTheRecordedKeysStepByStep() {
@@ -558,7 +428,7 @@ class ChannelListReducerTest {
             "P" to NEXT_GROUP, "M" to PREVIOUS_GROUP, "OK" to OK, "B" to BACK,
         )
         val rankings = mapOf("p" to COUNTRY, "t" to THEME, "c" to COUNTRY_THEME)
-        val focuses = mapOf("-1" to RANKING, "0" to GROUPS, "1" to CHANNELS, "2" to PROGRAMMES, "3" to COUNTRIES)
+        val focuses = mapOf("0" to GROUPS, "1" to CHANNELS, "2" to PROGRAMMES, "3" to COUNTRIES)
         val trace = checkNotNull(javaClass.getResource("/channels/step-list-trace.txt")).readText().trim().lines()
         assertEquals(4000, trace.size)
         val visited = hashSetOf<Pair<ChannelRanking, ChannelListFocus>>()
@@ -567,7 +437,7 @@ class ChannelListReducerTest {
         trace.forEachIndexed { index, line ->
             val (key, ranking, focus, group, channel) = line.split(' ')
             val (programme, outcome) = line.split(' ').drop(5)
-            val result = step(state, keys.getValue(key)).let { if (it.state.focus == SEARCH) step(it.state, DOWN) else it }
+            val result = step(state, keys.getValue(key))
             state = result.state
             val expected = Seen(focuses.getValue(focus), group, channel.toInt(), programme.toIntOrNull()?.let { at(0, it) })
             assertEquals("step ${index + 1}: $line", rankings.getValue(ranking) to expected, state.ranking to state.seen())
@@ -577,11 +447,12 @@ class ChannelListReducerTest {
                 null, is ChannelListOutcome.Remind -> return@forEachIndexed
                 is ChannelListOutcome.Play -> playing = it.channel
                 is ChannelListOutcome.Replay -> playing = it.channel
-                ChannelListOutcome.Top, ChannelListOutcome.Search, ChannelListOutcome.Profiles, ChannelListOutcome.Settings -> Unit
+                ChannelListOutcome.Top -> Unit
             }
-            state = openChannelList(playing, state.ranking)
+            val next = trace.getOrNull(index + 1) ?: return@forEachIndexed
+            state = openChannelList(playing, rankings.getValue(next.split(' ')[1]))
         }
-        val columns = ChannelRanking.entries.flatMap { ranking -> listOf(RANKING, GROUPS, CHANNELS, PROGRAMMES).map { ranking to it } } + (COUNTRY_THEME to COUNTRIES)
+        val columns = ChannelRanking.entries.flatMap { ranking -> listOf(GROUPS, CHANNELS, PROGRAMMES).map { ranking to it } } + (COUNTRY_THEME to COUNTRIES)
         assertEquals("every column in every ranking", columns.toSet(), visited)
     }
 
@@ -589,9 +460,6 @@ class ChannelListReducerTest {
         // The trace is from before the reminders.
         null, is ChannelListOutcome.Remind -> "-"
         ChannelListOutcome.Top -> "close"
-        ChannelListOutcome.Search -> "search"
-        ChannelListOutcome.Profiles -> "profiles"
-        ChannelListOutcome.Settings -> "settings"
         is ChannelListOutcome.Play -> "play:$channel"
         is ChannelListOutcome.Replay -> "replay:$channel:${programme.start / 60_000}"
     }

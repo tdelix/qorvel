@@ -1,7 +1,6 @@
 package io.github.zimbrel.qorvel.tv.channels
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -23,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,7 +110,7 @@ private fun rememberTimeWidth(): Dp {
 }
 
 @Composable
-private fun timeStyle() = cadranTitle(10.5.sp)
+private fun timeStyle() = cadranTitle(11.5.sp)
 
 @Composable
 private fun ProgrammeLine(line: ShownProgrammes.Line, reminder: ReminderState?, mark: LineMark, context: RowContext, height: Dp, timeWidth: Dp) {
@@ -127,7 +128,7 @@ private fun ProgrammeLine(line: ShownProgrammes.Line, reminder: ReminderState?, 
             Text(
                 programme.title ?: stringResource(Res.string.list_no_title),
                 color = CadranColors.Text,
-                style = cadranText(11.sp).copy(fontWeight = FontWeight.Bold),
+                style = cadranText(12.5.sp).copy(fontWeight = FontWeight.Bold),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -137,7 +138,7 @@ private fun ProgrammeLine(line: ShownProgrammes.Line, reminder: ReminderState?, 
     }
 }
 
-/** What a programme is, or what became of its [reminder] if it is still to come. */
+/** What a programme is, a sign alone where it can be seen again, or what became of its [reminder] if it is still to come. */
 @Composable
 internal fun ProgrammeTag(kind: ProgrammeKind, reminder: ReminderState?, modifier: Modifier) {
     if (kind == ProgrammeKind.TO_COME && reminder != null) {
@@ -145,21 +146,13 @@ internal fun ProgrammeTag(kind: ProgrammeKind, reminder: ReminderState?, modifie
         return
     }
     val text = kindName(kind) ?: return
-    val accent = MaterialTheme.colorScheme.primary
-    val isReplayable = kind == ProgrammeKind.REPLAYABLE
-    Row(
-        modifier.then(if (isReplayable) Modifier.border(0.5.dp, accent, RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp) else Modifier),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val color = when (kind) {
-            ProgrammeKind.REPLAYABLE -> accent
-            ProgrammeKind.ON_AIR -> CadranColors.OnAir
-            else -> CadranColors.TextSecondary
-        }
-        if (isReplayable) ReplaySign(accent, size = 8.dp)
-        Text(text, color = color, style = cadranText(9.5.sp).copy(fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false)
+    if (kind == ProgrammeKind.REPLAYABLE) {
+        // Most of the programmes of the past have it: a sign says it without filling the column, its name is for what is read aloud.
+        ReplaySign(MaterialTheme.colorScheme.primary, REPLAY_SIZE, modifier.semantics { contentDescription = text })
+        return
     }
+    val color = if (kind == ProgrammeKind.ON_AIR) CadranColors.OnAir else CadranColors.TextSecondary
+    Text(text, modifier, color = color, style = cadranText(9.5.sp).copy(fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false)
 }
 
 @Composable
@@ -212,6 +205,7 @@ private fun titleOf(channel: EffectiveChannel) = "${channel.number} · ${channel
 
 private val HEADER_HEIGHT = 30.dp
 private val PROGRAMME_HEIGHT = 30.dp
+private val REPLAY_SIZE = 11.dp
 private val GAP = 2.dp
 
 /** The least of it. */

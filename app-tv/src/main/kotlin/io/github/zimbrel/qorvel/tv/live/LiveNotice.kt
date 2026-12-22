@@ -41,6 +41,7 @@ import io.github.zimbrel.qorvel.resources.live_error_network
 import io.github.zimbrel.qorvel.resources.live_error_refused
 import io.github.zimbrel.qorvel.resources.live_error_replay
 import io.github.zimbrel.qorvel.resources.live_error_status
+import io.github.zimbrel.qorvel.resources.live_libvlc_ok
 import io.github.zimbrel.qorvel.resources.live_loading
 import io.github.zimbrel.qorvel.resources.live_paused
 import io.github.zimbrel.qorvel.resources.live_not_responding
@@ -90,7 +91,7 @@ fun LiveNotice(
         playback is LivePlayback.Failed -> {
             // What the provider answered tells why; its address and the account never.
             val status = playback.cause.httpStatus()?.let { stringResource(Res.string.live_error_status, it) }
-            val next = if (answersKeys) stringResource(Res.string.live_retry_hint) else null
+            val next = if (answersKeys) stringResource(if (playback.offersLibVlc) Res.string.live_libvlc_ok else Res.string.live_retry_hint) else null
             Notice(
                 failureText(playback.cause, isReplay),
                 modifier,

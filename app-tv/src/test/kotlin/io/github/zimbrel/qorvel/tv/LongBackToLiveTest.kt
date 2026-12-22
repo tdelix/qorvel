@@ -41,6 +41,7 @@ import io.github.zimbrel.qorvel.tv.reminders.REMINDER_TAG
 import io.github.zimbrel.qorvel.tv.search.SEARCH_TAG
 import io.github.zimbrel.qorvel.tv.search.SEARCH_TEXT_TAG
 import io.github.zimbrel.qorvel.tv.settings.REMINDERS_TAG
+import io.github.zimbrel.qorvel.tv.settings.GESTURE_HELP_TAG
 import io.github.zimbrel.qorvel.tv.settings.REMOTE_TABLE_TAG
 import io.github.zimbrel.qorvel.tv.settings.SETTINGS_TAG
 import io.github.zimbrel.qorvel.tv.sources.SOURCES_TAG
@@ -218,13 +219,15 @@ class LongBackToLiveTest : ProfilesAppTest() {
         goesToLive()
 
         tap(KeyEvent.KEYCODE_DPAD_RIGHT)
-        awaitTag(GUIDE_TAG)
+        // Read, and not only open: until then nothing is under the remote for OK to show the sheet of.
+        awaitGuide()
         holdOk()
         awaitTag(GUIDE_SHEET_TAG)
         goesToLive()
 
         tap(KeyEvent.KEYCODE_DPAD_RIGHT)
-        awaitTag(GUIDE_TAG)
+        // Left as well: it leads to the groups from a line that was read.
+        awaitGuide()
         repeat(20) { if (!has(GUIDE_GROUPS_TAG)) press(Remote.LEFT) }
         assertTrue(has(GUIDE_GROUPS_TAG))
         goesToLive()
@@ -296,16 +299,31 @@ class LongBackToLiveTest : ProfilesAppTest() {
         press(Remote.OK)
         awaitTag(REMOTE_TABLE_TAG)
         goesToLive()
+    }
 
+    /** What the help says of a long Back holds on the help itself. */
+    @Test
+    fun fromTheHelpOfTheRemote() {
+        openAndPlay()
+        openSettings("Aide")
+        press(Remote.OK, Remote.OK)
+        awaitTag(GESTURE_HELP_TAG)
+        goesToLive()
+    }
+
+    /** Apart from the others: the stream sends nothing, and would be opened again after a while. */
+    @Test
+    fun fromTheScreensOfTheGuideAndTheListInTheSettings() {
+        openAndPlay()
         for ((line, tag) in listOf("Rappels" to REMINDERS_TAG, "Groupes" to GROUPS_TAG)) {
-            tap(KeyEvent.KEYCODE_DPAD_LEFT)
-            awaitCursor("Alpha")
             openSettings("Guide et liste")
             press(Remote.RIGHT)
             downTo(line)
             press(Remote.OK)
             awaitTag(tag)
             goesToLive()
+            tap(KeyEvent.KEYCODE_DPAD_LEFT)
+            awaitCursor("Alpha")
         }
     }
 
@@ -480,6 +498,7 @@ class LongBackToLiveTest : ProfilesAppTest() {
         awaitNoDialog()
         assertTrue("found as it was", has(SEARCH_TAG))
         back()
+        fromTheRailToTheList()
         awaitCursor("Alpha")
         holdOk()
         awaitTag(MENU_TAG)
@@ -495,7 +514,7 @@ class LongBackToLiveTest : ProfilesAppTest() {
         asksToLeave { compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog().window).callback.dispatchKeyEvent(KeyEvent(back, back + 700, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0)) } }
         press(Remote.LEFT, Remote.OK)
         awaitNoDialog()
-        awaitCursor("Profil principal")
+        awaitFocus("Profil principal")
         assertFalse(isFinishing())
     }
 
@@ -515,6 +534,6 @@ class LongBackToLiveTest : ProfilesAppTest() {
         val XMLTV: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss Z")
         val RED = RemoteKeys.COLOURS.first()
         const val IDLE_STOP = "Arrêter si personne"
-        val COVERS = listOf(CHANNEL_LIST_TAG, GUIDE_TAG, GUIDE_SHEET_TAG, SEARCH_TAG, SETTINGS_TAG, SOURCES_TAG, REMOTE_TABLE_TAG, GROUPS_TAG, REMINDERS_TAG, SHORT_MENU_TAG, MENU_TAG, INSET_TAG)
+        val COVERS = listOf(CHANNEL_LIST_TAG, GUIDE_TAG, GUIDE_SHEET_TAG, SEARCH_TAG, SETTINGS_TAG, SOURCES_TAG, REMOTE_TABLE_TAG, GESTURE_HELP_TAG, GROUPS_TAG, REMINDERS_TAG, SHORT_MENU_TAG, MENU_TAG, INSET_TAG)
     }
 }

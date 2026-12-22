@@ -8,12 +8,10 @@ import io.github.zimbrel.qorvel.tv.guide.GuideProgramme
 enum class ChannelListKey { UP, DOWN, LEFT, RIGHT, NEXT_GROUP, PREVIOUS_GROUP, OK, MENU, BACK }
 
 /**
- * The part of the list the keys act on: the profile in use where it shows, the way to the search, then the ranking selector, top the column of
- * the groups; the way to the settings, where there is one, is under it, one Left from any line of the column. Where the groups are themes
- * of countries, the column first shows the countries alone, folded: [COUNTRIES] is on one of them, [GROUPS] on a theme of the country
- * open, or on a group of its own.
+ * The part of the list the keys act on. Where the groups are themes of countries, their column first shows the countries alone, folded: [COUNTRIES] is on one of them, [GROUPS] on a theme of the country open, or on a group
+ * of its own.
  */
-enum class ChannelListFocus { PROFILE, SEARCH, RANKING, SETTINGS, COUNTRIES, GROUPS, CHANNELS, PROGRAMMES }
+enum class ChannelListFocus { COUNTRIES, GROUPS, CHANNELS, PROGRAMMES }
 
 /**
  * A group of the list, its channels in the order they are shown: the reducer sorts nothing.
@@ -67,13 +65,8 @@ data class ChannelListState<C : Any>(
 data class ChannelListPosition(val group: Int, val channel: Int?)
 
 sealed interface ChannelListOutcome<out C : Any> {
-    /** Back from the top of the list, where nothing in it is left to go up to: what is above it is the app's. */
+    /** Back or Left from the first column, where nothing in the list is left to go up to: what is above it is the app's. */
     data object Top : ChannelListOutcome<Nothing>
-    data object Search : ChannelListOutcome<Nothing>
-
-    /** The profiles, to change the one in use. */
-    data object Profiles : ChannelListOutcome<Nothing>
-    data object Settings : ChannelListOutcome<Nothing>
 
     /** The live of [channel], in the window above the list, or on the whole screen where the window shows it already. */
     data class Play<C : Any>(val channel: C, val fullScreen: Boolean = false) : ChannelListOutcome<C>
@@ -104,11 +97,10 @@ fun <C : Any> openChannelList(channel: C, ranking: ChannelRanking): ChannelListS
  * [programmesOf] gives what is known of a channel's programmes, null while they are not read yet.
  * Nothing leads to an empty place: Right stays on a channel without a guide, Channel + / − skip a group without
  * channels, and a hole in the guide selects the next programme. Back goes up one level at a time, from the programmes to the channel, its
- * group, then its country where it is folded under it; from the top, [ChannelListOutcome.Top] leaves it to the app to go further up.
+ * group, then its country where it is folded under it; from the top, [ChannelListOutcome.Top] leaves it to the app to go further up. So does
+ * Left from the column, whose Up and Down go round as those of the rail do.
  *
- * @param hasProfile whether the profile in use shows above the search, for Up to reach it.
- * @param hasSettings whether the way to the settings shows under the groups: Left from the edge of the column leads to it, from any
- *   group, country folded or the search, and it is one Left from the ranking selector.
+ * @param isHeld the key is a repeat of one kept down: it stops at the ends of the column.
  * @param shown what the window above the list plays, null where nothing does: OK on it gives it the whole screen, OK elsewhere puts in it.
  */
 fun <C : Any> stepChannelList(
@@ -117,9 +109,8 @@ fun <C : Any> stepChannelList(
     key: ChannelListKey,
     now: Long,
     programmesOf: (C) -> ChannelProgrammes?,
-    hasProfile: Boolean = false,
-    hasSettings: Boolean = false,
     shown: InsetShows<C>? = null,
+    isHeld: Boolean = false,
 ): ChannelListStep<C> {
     val position = state.positionIn(groups)
     val current = position?.let { state.at(groups, it) } ?: state
@@ -127,16 +118,12 @@ fun <C : Any> stepChannelList(
         key == ChannelListKey.NEXT_GROUP -> ChannelListStep(current.jump(groups, position, forward = true))
         key == ChannelListKey.PREVIOUS_GROUP -> ChannelListStep(current.jump(groups, position, forward = false))
         // Without a channel anywhere, nothing in the list is above anything else.
-        position == null && key == ChannelListKey.BACK -> ChannelListStep(current, ChannelListOutcome.Top)
+        position == null && (key == ChannelListKey.BACK || (key == ChannelListKey.LEFT && groups.isEmpty())) -> ChannelListStep(current, ChannelListOutcome.Top)
         // The list is empty or not read yet: the channel of the state is not on the screen.
-        position == null && key == ChannelListKey.OK && !current.focus.isAroundTheGroups -> ChannelListStep(current)
-        current.focus == ChannelListFocus.PROFILE -> current.onProfile(groups, key)
-        current.focus == ChannelListFocus.SEARCH -> current.onSearch(groups, key, hasProfile, hasSettings)
-        current.focus == ChannelListFocus.RANKING -> current.onRanking(groups, key, hasSettings)
-        current.focus == ChannelListFocus.SETTINGS -> current.onSettings(groups, key)
+        position == null && key == ChannelListKey.OK -> ChannelListStep(current)
         position != null && current.focus.isInTheColumn && groups[position.group].country != null ->
-            if (current.focus == ChannelListFocus.COUNTRIES) current.onCountries(groups, position, key, hasSettings, shown?.channel) else current.onTheme(groups, position, key)
-        current.focus.isInTheColumn -> current.onGroups(groups, position, key, hasSettings, shown?.channel)
+            if (current.focus == ChannelListFocus.COUNTRIES) current.onCountries(groups, position, key, shown?.channel, isHeld) else current.onTheme(groups, position, key)
+        current.focus.isInTheColumn -> current.onGroups(groups, position, key, shown?.channel, isHeld)
         current.focus == ChannelListFocus.CHANNELS -> current.onChannels(groups, key, now, programmesOf, shown)
         else -> current.onProgrammes(key, now, programmesOf, shown)
     }
@@ -152,8 +139,8 @@ fun <C : Any> ChannelListState<C>.positionIn(groups: List<ChannelGroup<C>>): Cha
         val channels = groups[at].channels
         val index = if (channel == null) 0 else channels.indexOf(channel)
         if (index in channels.indices) return ChannelListPosition(at, index)
-        // The column of the groups keeps its group, whatever happened to the channel, and what is above or under it too.
-        if (focus.isInTheColumn || focus.isAroundTheGroups) return ChannelListPosition(at, if (channels.isEmpty()) null else 0)
+        // The column of the groups keeps its group, whatever happened to the channel.
+        if (focus.isInTheColumn) return ChannelListPosition(at, if (channels.isEmpty()) null else 0)
         if (channels.isNotEmpty()) return ChannelListPosition(at, row.coerceIn(channels.indices))
     }
     return channel?.let { groups.rowOf(it, null) } ?: groups.firstWithChannels()
@@ -220,10 +207,6 @@ private fun List<GuideProgramme>.unchosen(now: Long): GuideProgramme? =
 private const val PAST_SHOWN_MS = 3 * 60 * 60_000L
 private const val FUTURE_SHOWN_MS = 4 * 60 * 60_000L
 
-private val ChannelListFocus.isAroundTheGroups get() = this in AROUND_THE_GROUPS
-
-private val AROUND_THE_GROUPS = setOf(ChannelListFocus.PROFILE, ChannelListFocus.SEARCH, ChannelListFocus.RANKING, ChannelListFocus.SETTINGS)
-
 /** On a line of the column of the groups: a country folded, a theme, or a group of its own. */
 internal val ChannelListFocus.isInTheColumn get() = this == ChannelListFocus.COUNTRIES || this == ChannelListFocus.GROUPS
 
@@ -237,47 +220,11 @@ internal fun <C : Any> ChannelListState<C>.intoTheColumn(groups: List<ChannelGro
     return at(groups, position).copy(focus = ChannelListFocus.COUNTRIES, left = groups[position.group].key)
 }
 
-/** It shows above the channels: the column of the search and of the groups is on its left. */
-private fun <C : Any> ChannelListState<C>.onProfile(groups: List<ChannelGroup<C>>, key: ChannelListKey): ChannelListStep<C> = when (key) {
-    ChannelListKey.OK -> ChannelListStep(this, ChannelListOutcome.Profiles)
-    ChannelListKey.DOWN, ChannelListKey.LEFT -> ChannelListStep(copy(focus = ChannelListFocus.SEARCH))
-    ChannelListKey.RIGHT -> ChannelListStep(intoTheColumn(groups))
-    ChannelListKey.BACK -> ChannelListStep(this, ChannelListOutcome.Top)
-    else -> ChannelListStep(this)
-}
-
-private fun <C : Any> ChannelListState<C>.onSearch(
-    groups: List<ChannelGroup<C>>,
-    key: ChannelListKey,
-    hasProfile: Boolean,
-    hasSettings: Boolean,
-): ChannelListStep<C> = when (key) {
-    ChannelListKey.OK -> ChannelListStep(this, ChannelListOutcome.Search)
-    ChannelListKey.UP -> ChannelListStep(if (hasProfile) copy(focus = ChannelListFocus.PROFILE) else this)
-    ChannelListKey.LEFT -> ChannelListStep(if (hasSettings) copy(focus = ChannelListFocus.SETTINGS) else this)
-    ChannelListKey.DOWN -> ChannelListStep(copy(focus = ChannelListFocus.RANKING))
-    ChannelListKey.RIGHT -> ChannelListStep(intoTheColumn(groups))
-    ChannelListKey.BACK -> ChannelListStep(this, ChannelListOutcome.Top)
-    else -> ChannelListStep(this)
-}
-
-/** The selected group and its channel stay as they are, but in another ranking. */
-private fun <C : Any> ChannelListState<C>.onRanking(groups: List<ChannelGroup<C>>, key: ChannelListKey, hasSettings: Boolean): ChannelListStep<C> = when (key) {
-    ChannelListKey.OK -> ChannelListStep(copy(ranking = ranking.next(), group = null, row = 0, left = null))
-    ChannelListKey.UP -> ChannelListStep(copy(focus = ChannelListFocus.SEARCH))
-    ChannelListKey.DOWN, ChannelListKey.RIGHT -> ChannelListStep(intoTheColumn(groups))
-    ChannelListKey.LEFT -> ChannelListStep(if (hasSettings) copy(focus = ChannelListFocus.SETTINGS) else this)
-    ChannelListKey.BACK -> ChannelListStep(this, ChannelListOutcome.Top)
-    else -> ChannelListStep(this)
-}
-
-/** The group stays selected, to go back to it. The ranking selector is one Left away, as the settings are from it. */
-private fun <C : Any> ChannelListState<C>.onSettings(groups: List<ChannelGroup<C>>, key: ChannelListKey): ChannelListStep<C> = when (key) {
-    ChannelListKey.OK -> ChannelListStep(this, ChannelListOutcome.Settings)
-    ChannelListKey.UP, ChannelListKey.RIGHT -> ChannelListStep(intoTheColumn(groups))
-    ChannelListKey.LEFT -> ChannelListStep(copy(focus = ChannelListFocus.RANKING))
-    ChannelListKey.BACK -> ChannelListStep(this, ChannelListOutcome.Top)
-    else -> ChannelListStep(this)
+/** The line [offset] lines away from the one at [line], going round but under a key held down; null where that is the same one. */
+private fun List<GroupLine>.next(line: Int, offset: Int, isHeld: Boolean): GroupLine? {
+    val wanted = line + offset
+    val next = if (isHeld) wanted.coerceIn(indices) else wanted.mod(size)
+    return if (next == line) null else this[next]
 }
 
 /** On a group of its own, or on any group where there are no countries: Up and Down go from line to line, a country folded being one. */
@@ -285,24 +232,18 @@ private fun <C : Any> ChannelListState<C>.onGroups(
     groups: List<ChannelGroup<C>>,
     position: ChannelListPosition?,
     key: ChannelListKey,
-    hasSettings: Boolean,
     playing: C?,
+    isHeld: Boolean,
 ): ChannelListStep<C> {
     val lines = groups.groupLines()
     val line = position?.let { lines.indexOfGroup(it.group) }
+    fun next(offset: Int) = ChannelListStep(line?.let { lines.next(it, offset, isHeld) }?.let { toLine(groups, it, playing) } ?: this)
     return when (key) {
-        ChannelListKey.UP -> ChannelListStep(if (line == null || line == 0) copy(focus = ChannelListFocus.RANKING) else toLine(groups, lines[line - 1], playing))
-        ChannelListKey.DOWN -> ChannelListStep(
-            when {
-                hasSettings && (line == null || line == lines.lastIndex) -> copy(focus = ChannelListFocus.SETTINGS)
-                line == null -> this
-                else -> toLine(groups, lines[(line + 1).coerceAtMost(lines.lastIndex)], playing)
-            },
-        )
+        ChannelListKey.UP -> next(-1)
+        ChannelListKey.DOWN -> next(1)
         ChannelListKey.RIGHT, ChannelListKey.OK ->
             ChannelListStep(if (position?.channel == null) this else copy(focus = ChannelListFocus.CHANNELS))
-        ChannelListKey.LEFT -> ChannelListStep(copy(focus = leftOfTheColumn(hasSettings)))
-        ChannelListKey.BACK -> ChannelListStep(this, ChannelListOutcome.Top)
+        ChannelListKey.LEFT, ChannelListKey.BACK -> ChannelListStep(this, ChannelListOutcome.Top)
         else -> ChannelListStep(this)
     }
 }
@@ -312,23 +253,16 @@ private fun <C : Any> ChannelListState<C>.onCountries(
     groups: List<ChannelGroup<C>>,
     position: ChannelListPosition,
     key: ChannelListKey,
-    hasSettings: Boolean,
     playing: C?,
+    isHeld: Boolean,
 ): ChannelListStep<C> {
     val lines = groups.groupLines()
-    val line = lines.indexOfGroup(position.group)
+    fun next(offset: Int) = ChannelListStep(lines.next(lines.indexOfGroup(position.group), offset, isHeld)?.let { toLine(groups, it, playing) } ?: this)
     return when (key) {
-        ChannelListKey.UP -> ChannelListStep(if (line == 0) copy(focus = ChannelListFocus.RANKING) else toLine(groups, lines[line - 1], playing))
-        ChannelListKey.DOWN -> ChannelListStep(
-            when {
-                line < lines.lastIndex -> toLine(groups, lines[line + 1], playing)
-                hasSettings -> copy(focus = ChannelListFocus.SETTINGS)
-                else -> this
-            },
-        )
+        ChannelListKey.UP -> next(-1)
+        ChannelListKey.DOWN -> next(1)
         ChannelListKey.RIGHT, ChannelListKey.OK -> ChannelListStep(copy(focus = ChannelListFocus.GROUPS))
-        ChannelListKey.LEFT -> ChannelListStep(copy(focus = leftOfTheColumn(hasSettings)))
-        ChannelListKey.BACK -> ChannelListStep(this, ChannelListOutcome.Top)
+        ChannelListKey.LEFT, ChannelListKey.BACK -> ChannelListStep(this, ChannelListOutcome.Top)
         else -> ChannelListStep(this)
     }
 }
@@ -345,9 +279,6 @@ private fun <C : Any> ChannelListState<C>.onTheme(groups: List<ChannelGroup<C>>,
         else -> ChannelListStep(this)
     }
 }
-
-/** Where Left from a line of the column leads: the settings, near whichever line, or the ranking selector where there are none. */
-private fun leftOfTheColumn(hasSettings: Boolean) = if (hasSettings) ChannelListFocus.SETTINGS else ChannelListFocus.RANKING
 
 /** The index of the line that has the group at [group]. */
 internal fun List<GroupLine>.indexOfGroup(group: Int): Int =
@@ -461,7 +392,5 @@ internal fun <C : Any> ChannelListState<C>.at(groups: List<ChannelGroup<C>>, pos
     val on = groups[position.group]
     return copy(channel = position.channel?.let { on.channels[it] }, group = on.key, row = position.channel ?: 0)
 }
-
-private fun ChannelRanking.next(): ChannelRanking = ChannelRanking.entries[(ordinal + 1) % ChannelRanking.entries.size]
 
 private fun GuideProgramme.isOnAt(time: Long): Boolean = time in start until end

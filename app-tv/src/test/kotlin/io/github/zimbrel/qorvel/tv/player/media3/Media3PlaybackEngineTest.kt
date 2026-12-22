@@ -17,9 +17,11 @@ import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.SocketEffect
 import okhttp3.Headers.Companion.headersOf
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -371,6 +373,48 @@ class Media3PlaybackEngineTest {
         }
     }
 
+    /** Too little came to tell what it is: the connection failed, not the format. */
+    @Test
+    fun aLiveCutShortBeforeItsTracksAreKnownIsAFailureOfTheNetwork() {
+        val requests = cutShort(served = { it.copyOf(TS_PACKET * 2) }) { it.size > 1 }
+        assertEquals(PlaybackState.Failed(PlaybackError.NETWORK), engine.state.value)
+        assertEquals(1, requests.size)
+    }
+
+    /** Media3 opens a stream of a known length twice, once to tell how long it lasts. */
+    @Test
+    fun aLiveCutShortIsNotAskedAgainEvenWithALength() {
+        val requests = cutShort(hasLength = true) { false }
+        assertEquals(PlaybackState.Failed(PlaybackError.NETWORK), engine.state.value)
+        assertTrue("${requests.size} requests", requests.size <= 2)
+    }
+
+    /** Plays a stream lost midway each time, until it fails or [isEnough] was asked, and gives what was. */
+    private fun cutShort(
+        hasLength: Boolean = false,
+        served: (ByteArray) -> ByteArray = { it },
+        isEnough: (List<mockwebserver3.RecordedRequest>) -> Boolean,
+    ): List<mockwebserver3.RecordedRequest> {
+        val stream = served(okHttp.newCall(Request.Builder().url(streams.playable.url).build()).execute().use { it.body.bytes() })
+        val asked = CopyOnWriteArrayList<mockwebserver3.RecordedRequest>()
+        MockWebServer().use { panel ->
+            panel.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: mockwebserver3.RecordedRequest): MockResponse {
+                    asked += request
+                    val body = Buffer().write(stream)
+                    return MockResponse.Builder().addHeader("Content-Type", "video/mp2t")
+                        .apply { if (hasLength) body(body) else chunkedBody(body, TS_PACKET) }
+                        .onResponseBody(SocketEffect.CloseSocket()).build()
+                }
+            }
+            panel.start()
+            engine.prepare(PlaybackItem(panel.url("/stream.ts").toString()))
+            engine.play()
+            RobolectricUtil.runMainLooperUntil(TIMEOUT_MS) { engine.state.value is PlaybackState.Failed || (asked.isNotEmpty() && isEnough(asked)) }
+        }
+        return asked
+    }
+
     /** A segment is a file of its own: the player asks for that one again, and nothing of it is seen. */
     @Test
     fun aSegmentCutShortIsAskedAgainWhileTheRestPlays() {
@@ -467,6 +511,7 @@ class Media3PlaybackEngineTest {
 
     private companion object {
         const val TIMEOUT_MS = 10_000L
+        const val TS_PACKET = 188
 
         /** About what a portal takes to compose an address. */
         const val RESOLVING_MS = 300L

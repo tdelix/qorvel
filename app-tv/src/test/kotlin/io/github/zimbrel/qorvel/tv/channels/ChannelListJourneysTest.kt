@@ -15,6 +15,8 @@ import io.github.zimbrel.qorvel.tv.guide.SampleGuide.at
 import io.github.zimbrel.qorvel.tv.live.LiveState
 import io.github.zimbrel.qorvel.tv.live.openLive
 import io.github.zimbrel.qorvel.tv.live.stepLive
+import io.github.zimbrel.qorvel.tv.rail.RailEntry
+import io.github.zimbrel.qorvel.tv.rail.next
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,15 +25,17 @@ import org.junit.Test
 class ChannelListJourneysTest {
 
     /**
-     * The live screen, the list above it when open in [ranking], and the programme replayed, if any; [inSettings] once the settings are
-     * opened.
+     * The live screen, the list above it when open in [ranking], and the programme replayed, if any; [rail] is where the remote is in the
+     * rail over the list, null while it is in the list; [inside] what the rail opened, over them all.
      */
     private data class Screen(
         val live: LiveState<Int>,
         val list: ChannelListState<Int>? = null,
         val replayed: Long? = null,
         val ranking: ChannelRanking = ChannelRanking.COUNTRY,
-        val inSettings: Boolean = false,
+        val rail: RailEntry? = null,
+        val inside: RailEntry? = null,
+        val isQuitAsked: Boolean = false,
     )
 
     private enum class Key(val code: Int, val inList: ChannelListKey) {
@@ -49,7 +53,21 @@ class ChannelListJourneysTest {
     private val live = Screen(openLive(HEXA))
     private val list = Screen(openLive(HEXA).copy(bannerVisible = false), openChannelList(HEXA, ChannelRanking.COUNTRY))
 
-    private fun Screen.press(key: Key): Screen = if (list == null) {
+    /** The rail, whose arrows and OK are those of its keys; what it opens is not some of these journeys. */
+    private fun Screen.inRail(on: RailEntry, key: Key): Screen = when (key) {
+        Key.U -> copy(rail = on.next(-1, isHeld = false))
+        Key.D -> copy(rail = on.next(1, isHeld = false))
+        Key.R -> copy(rail = null)
+        Key.OK -> if (on == RailEntry.TV) copy(rail = null) else copy(inside = on)
+        Key.L, Key.B -> copy(isQuitAsked = true)
+        Key.P, Key.M -> this
+    }
+
+    private fun Screen.press(key: Key): Screen = if (inside != null || isQuitAsked) {
+        this
+    } else if (rail != null) {
+        inRail(rail, key)
+    } else if (list == null) {
         val context = if (live.bannerVisible) RemoteContext.LIVE_OVERLAY else RemoteContext.LIVE
         val action = checkNotNull(mapping.actionFor(context, key.code, Gesture.SHORT))
         val step = stepLive(SampleChannels.groups(ranking), live, action)
@@ -62,13 +80,10 @@ class ChannelListJourneysTest {
         }
         copy(live = step.state, list = list, replayed = null)
     } else {
-        // In the app, the list always shows its way to the settings.
-        val step = stepChannelList(SampleChannels.groups(list.ranking), list, key.inList, NOW, SampleChannels::programmes, hasSettings = true)
+        val step = stepChannelList(SampleChannels.groups(list.ranking), list, key.inList, NOW, SampleChannels::programmes)
         when (val outcome = step.outcome) {
-            // The search and the profiles are other screens, not some of these journeys.
-            null, ChannelListOutcome.Search, ChannelListOutcome.Profiles, is ChannelListOutcome.Remind -> copy(list = step.state)
-            ChannelListOutcome.Settings -> copy(list = null, inSettings = true)
-            ChannelListOutcome.Top -> copy(list = null)
+            null, is ChannelListOutcome.Remind -> copy(list = step.state)
+            ChannelListOutcome.Top -> copy(list = step.state, rail = RailEntry.TV)
             is ChannelListOutcome.Play -> Screen(openLive(outcome.channel, step.state.group), ranking = ranking)
             is ChannelListOutcome.Replay -> Screen(openLive(outcome.channel), replayed = outcome.programme.start, ranking = ranking)
         }
@@ -83,15 +98,15 @@ class ChannelListJourneysTest {
         assertEquals(4, fewestPresses(list, reached))
     }
 
-    /** The ranking selector is two Lefts from a group, the settings being one: one press more than when it was the first. */
+    /** By Channel +, from the news to the sport after them. */
     @Test
-    fun sportInTheListByThemeIsSevenPressesAwayFromLive() {
-        val presses = fewestPresses(live) { screen ->
+    fun sportInTheListByThemeIsTwoPressesAwayFromLive() {
+        val presses = fewestPresses(live.copy(live = openLive(INFO_24), ranking = ChannelRanking.THEME)) { screen ->
             val state = screen.list
-            state != null && state.ranking == ChannelRanking.THEME && state.focus == ChannelListFocus.CHANNELS &&
+            state != null && state.focus == ChannelListFocus.CHANNELS &&
                 SampleChannels.groups(state.ranking).let { groups -> state.positionIn(groups)?.let { groups[it.group].key } } == "Tsport"
         }
-        assertEquals(7, presses)
+        assertEquals(2, presses)
     }
 
     /** The last channel of a group is one Up from its first: the list goes round the group. */
@@ -115,42 +130,48 @@ class ChannelListJourneysTest {
         assertEquals(6, fewestPresses(start, reached))
     }
 
-    /** From the channel that plays, through its group, and its country folded where there is one, to what plays, untouched. */
+    /** From the channel that plays, through its group, and its country folded where there is one, to the rail, then the question. */
     @Test
-    fun backGoesFromTheChannelToTheWholeScreenThroughItsGroup() {
+    fun backGoesFromTheChannelToTheRailThroughItsGroupThenAsksToLeave() {
         assertEquals(ChannelListFocus.GROUPS, list.press("B").list?.focus)
-        assertEquals(Screen(list.live), list.press("B B"))
+        assertEquals(RailEntry.TV, list.press("B B").rail)
+        assertEquals("what plays is untouched", list.live, list.press("B B").live)
+        assertTrue(list.press("B B B").isQuitAsked)
         val byTheme = Screen(list.live, openChannelList(HEXA, ChannelRanking.COUNTRY_THEME), ranking = ChannelRanking.COUNTRY_THEME)
         assertEquals(ChannelListFocus.COUNTRIES, byTheme.press("B B").list?.focus)
-        assertEquals(byTheme.copy(list = null), byTheme.press("B B B"))
-        assertEquals("opened by Back, the list is left by the next one", fullScreen, fullScreen.press("B B"))
+        assertEquals(RailEntry.TV, byTheme.press("B B B").rail)
+        assertEquals("opened by Back, the list has the rail one Back away", RailEntry.TV, fullScreen.press("B B").rail)
+        assertEquals("Left does as Back", list.press("B B B"), list.press("L L L"))
+        assertEquals(list.press("B"), list.press("B B R"))
     }
 
     private val fullScreen = Screen(openLive(HEXA).copy(bannerVisible = false))
 
-    /** From the whole screen, its banner hidden: Back opens the list on the column, the settings are one Left from there, then OK. */
+    private fun assertAway(presses: Int, start: Screen, keys: String, entry: RailEntry) {
+        assertEquals(presses, keys.split(' ').size)
+        assertEquals(entry, start.press(keys).inside)
+        assertEquals("$entry", presses, fewestPresses(start) { it.inside == entry })
+    }
+
+    /** From the whole screen, its banner hidden: Back opens the list on the column, one more the rail on « TV », and Up goes round it. */
     @Test
-    fun settingsAreThreePressesAwayFromLive() {
+    fun theEntriesOfTheRailAreAFewPressesAwayFromLive() {
         for (ranking in listOf(ChannelRanking.COUNTRY, ChannelRanking.COUNTRY_THEME)) {
             val start = fullScreen.copy(ranking = ranking)
-            assertTrue(ranking.name, start.press("B L OK").inSettings)
-            assertEquals(ranking.name, 3, fewestPresses(start) { it.inSettings })
+            assertAway(4, start, "B B U OK", RailEntry.SETTINGS)
+            assertAway(4, start, "B B D OK", RailEntry.MOVIES)
+            assertAway(5, start, "B B U U OK", RailEntry.PROFILE)
+            assertAway(6, start, "B B D D D OK", RailEntry.SEARCH)
         }
     }
 
     @Test
-    fun settingsAreThreePressesAwayFromTheList() {
-        assertTrue(list.press("L L OK").inSettings)
-        assertEquals(3, fewestPresses(list) { it.inSettings })
-    }
+    fun settingsAreFourPressesAwayFromTheList() = assertAway(4, list, "L L U OK", RailEntry.SETTINGS)
 
-    /** Left from the channel reaches its theme, the country open: one more Left folds it, as before. */
+    /** From the channel to its theme, the country open: one more folds it. */
     @Test
-    fun settingsAreFourPressesAwayFromTheListByCountryAndTheme() {
-        val start = Screen(list.live, openChannelList(HEXA, ChannelRanking.COUNTRY_THEME), ranking = ChannelRanking.COUNTRY_THEME)
-        assertTrue(start.press("L L L OK").inSettings)
-        assertEquals(4, fewestPresses(start) { it.inSettings })
-    }
+    fun settingsAreFivePressesAwayFromTheListByCountryAndTheme() =
+        assertAway(5, Screen(list.live, openChannelList(HEXA, ChannelRanking.COUNTRY_THEME), ranking = ChannelRanking.COUNTRY_THEME), "L L L U OK", RailEntry.SETTINGS)
 
     /** Breadth-first search; null when nothing more is reached. */
     private fun fewestPresses(start: Screen, matches: (Screen) -> Boolean): Int? {

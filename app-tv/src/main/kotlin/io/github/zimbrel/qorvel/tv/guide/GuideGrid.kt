@@ -173,7 +173,7 @@ private fun ChannelCell(cursor: GuideCursor, lines: GuideLines, line: Int, chann
                     details.name,
                     Modifier.alignByBaseline().weight(1f),
                     color = if (isSelected) CadranColors.Text else CadranColors.TextSecondary,
-                    style = cadranText(10.sp).copy(lineHeight = 13.sp),
+                    style = cadranText(11.5.sp).copy(lineHeight = 15.sp),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -232,7 +232,7 @@ private fun Programme(cursor: GuideCursor, lines: GuideLines, line: Int, channel
                     else -> CadranColors.Text
                 }
             },
-            style = cadranText(10.5.sp).copy(fontWeight = FontWeight.Bold, lineHeight = 14.sp),
+            style = cadranText(12.sp).copy(fontWeight = FontWeight.Bold, lineHeight = 16.sp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

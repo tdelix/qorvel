@@ -27,10 +27,10 @@ import io.github.zimbrel.qorvel.core.db.ShownProgramme
 import io.github.zimbrel.qorvel.core.device.RenderLevel
 import io.github.zimbrel.qorvel.core.model.ChannelRanking
 import io.github.zimbrel.qorvel.core.overlay.Channel
-import io.github.zimbrel.qorvel.core.overlay.EffectiveChannel
 import io.github.zimbrel.qorvel.core.overlay.ChannelCorrections
 import io.github.zimbrel.qorvel.core.overlay.Country
 import io.github.zimbrel.qorvel.core.overlay.CountryTheme
+import io.github.zimbrel.qorvel.core.overlay.EffectiveChannel
 import io.github.zimbrel.qorvel.core.overlay.OrderContainer
 import io.github.zimbrel.qorvel.core.overlay.ProviderGroup
 import io.github.zimbrel.qorvel.core.overlay.Theme
@@ -39,6 +39,8 @@ import io.github.zimbrel.qorvel.tv.channels.ChannelListFocus
 import io.github.zimbrel.qorvel.tv.channels.ChannelListScreen
 import io.github.zimbrel.qorvel.tv.channels.ChannelListSource
 import io.github.zimbrel.qorvel.tv.channels.ChannelListState
+import io.github.zimbrel.qorvel.tv.channels.InsetShows
+import io.github.zimbrel.qorvel.tv.channels.LIST_INSET
 import io.github.zimbrel.qorvel.tv.channels.ListedSample
 import io.github.zimbrel.qorvel.tv.channels.listsOf
 import io.github.zimbrel.qorvel.tv.channels.withQualities
@@ -47,6 +49,8 @@ import io.github.zimbrel.qorvel.tv.logo.FakeLogoLoader
 import io.github.zimbrel.qorvel.tv.organize.GestureEnd
 import io.github.zimbrel.qorvel.tv.organize.ListOrganizer
 import io.github.zimbrel.qorvel.tv.organize.MenuAction
+import io.github.zimbrel.qorvel.tv.rail.MainRail
+import io.github.zimbrel.qorvel.tv.rail.RailEntry
 import io.github.zimbrel.qorvel.tv.reminders.FakeReminders
 import io.github.zimbrel.qorvel.tv.reminders.reminderOf
 import io.github.zimbrel.qorvel.tv.ui.language.InterfaceLanguage
@@ -69,6 +73,7 @@ class ChannelListScreenshotTest : ScreenshotTest() {
     private val titles = mapOf(
         1 to "Questions pour tous", 2 to "Le Point éco", 3 to "Rugby : le Tournoi", 4 to "Football : Liège – Gand", 5 to "Mila et le dragon",
         11 to "Le Quiz du soir", 12 to "Le Journal", 13 to "Rugby : le Tournoi", 14 to "Orbitale", 15 to "La Route du sel",
+        101 to "Atelier bois", 115 to "Marées hautes", 12_345 to "La Grande Traversée des Alpes à pied, de Nice à Saint-Gingolph",
     )
 
     private fun programme(from: Int, to: Int, title: String?) = ListedProgramme(SAMPLE_TIME + from.minutes, SAMPLE_TIME + to.minutes, title)
@@ -77,6 +82,8 @@ class ChannelListScreenshotTest : ScreenshotTest() {
         programme(-176, -116, "Le Film du soir"), programme(-116, -71, "Talents"), programme(-71, -11, "Cuisine à quatre"), programme(-11, 19, "Le Quiz du soir"),
         programme(19, 49, "Les Voisins"), programme(49, 139, "Questions pour tous"), programme(139, 200, "Variétés du samedi"),
     )
+
+    private val next = ShownProgramme(SAMPLE_TIME + 30.minutes, SAMPLE_TIME + 60.minutes, "La Grande Évasion du chat", null, emptyList())
 
     @Composable
     private fun Listed(
@@ -93,14 +100,15 @@ class ChannelListScreenshotTest : ScreenshotTest() {
         personal: Map<String, List<Int>> = emptyMap(),
         favourites: List<Int> = listOf(12, 4, 23, 14),
         corrections: ChannelCorrections? = null,
-        profile: String? = null,
         reminders: FakeReminders = FakeReminders(),
-        hasSettings: Boolean = false,
         colors: ChosenColors = ChosenColors(),
         qualitiesOf: Int? = null,
         marks: Map<Int, String> = emptyMap(),
         recent: List<Int> = emptyList(),
         group: String? = null,
+        isUnderTheRail: Boolean = false,
+        inWindow: Int? = null,
+        hasNext: Boolean = true,
     ) = InterfaceLanguage(language) {
         CompositionLocalProvider(LocalLayoutDirection provides direction) { AppScreen(colors) {
             ChannelListScreen(
@@ -110,7 +118,7 @@ class ChannelListScreenshotTest : ScreenshotTest() {
                 initial = ChannelListState(ranking, focus, samples.single { it.number == number }.channel, group, programmeStart = programmeStart),
                 source = remember {
                     ChannelListSource(
-                        onAir = { channel, _ -> flowOf(onAir(channel)) },
+                        onAir = { channel, _ -> flowOf(onAir(channel, hasNext)) },
                         programmes = { _, _ -> flowOf(programmes) },
                         logoUrl = { null },
                         logos = { FakeLogoLoader() },
@@ -122,9 +130,13 @@ class ChannelListScreenshotTest : ScreenshotTest() {
                 },
                 onPlay = { _, _ -> },
                 onClose = {},
-                profile = profile,
-                onSettings = if (hasSettings) ({}) else null,
+                hasRemote = !isUnderTheRail,
+                inset = LIST_INSET,
+                shown = inWindow?.let { number -> InsetShows(samples.single { it.number == number }.channel, replayStart = null) },
+                // What plays is not drawn here: the window tells the channel under the remote.
+                isWindowEmpty = true,
             )
+            if (isUnderTheRail) MainRail(RailEntry.TV, "Léa", level, onOpen = {}, onScreen = {}, onQuit = {})
         } }
     }
 
@@ -162,10 +174,10 @@ class ChannelListScreenshotTest : ScreenshotTest() {
         compose.waitForIdle()
     }
 
-    private fun onAir(channel: Channel): OnAir {
+    private fun onAir(channel: Channel, hasNext: Boolean): OnAir {
         val number = channel.key.toInt()
         val title = titles[number] ?: return OnAir.NOTHING
-        return OnAir("g", ShownProgramme(SAMPLE_TIME - (10 + number).minutes, SAMPLE_TIME + 30.minutes, title, null, emptyList()), emptyList())
+        return OnAir("g", ShownProgramme(SAMPLE_TIME - (10 + number).minutes, SAMPLE_TIME + 30.minutes, title, null, emptyList()), listOfNotNull(next.takeIf { hasNext }))
     }
 
     @Test
@@ -201,6 +213,46 @@ class ChannelListScreenshotTest : ScreenshotTest() {
 
     @Test
     fun aLongGroupAfterARound() = screenshots("list-group-round", then = ::pressUp) { level -> Listed(number = 101, samples = GROUP, favourites = listOf(4, 103), level = level) }
+
+    /** At rest, with names and titles too long for their room. */
+    @Test
+    fun theChannelsInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
+        screenshot("list-rest-$language") { Listed(number = 12_345, samples = NAMES, favourites = listOf(12), language = language, qualitiesOf = 12_345, inWindow = 102) }
+    }
+
+    @Test
+    fun theChannelsInLargerTexts() = screenshot("list-rest-large") {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+            Listed(number = 12_345, samples = NAMES, favourites = listOf(12), qualitiesOf = 12_345, inWindow = 102)
+        }
+    }
+
+    @Test
+    fun theChannelsFromRightToLeft() = screenshot("list-rest-rtl") {
+        Listed(number = 12_345, samples = NAMES, favourites = listOf(12), language = "de", direction = LayoutDirection.Rtl, qualitiesOf = 12_345, inWindow = 12_345)
+    }
+
+    @Test
+    fun aCardWithoutWhatFollows() = screenshot("list-card-no-next") { Listed(number = 101, samples = GROUP, favourites = listOf(4, 103), hasNext = false, inWindow = 101) }
+
+    /** The groups over the channels, the channel in the window marked behind them. */
+    @Test
+    fun theGroupsOpen() = screenshots("list-groups-open") { level -> Listed(focus = ChannelListFocus.GROUPS, number = 101, samples = NAMES, inWindow = 102, level = level) }
+
+    @Test
+    fun theGroupsOpenInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
+        screenshot("list-groups-open-$language") { Listed(focus = ChannelListFocus.GROUPS, number = 101, samples = NAMES, language = language) }
+    }
+
+    @Test
+    fun theGroupsOpenInLargerTexts() = screenshot("list-groups-open-large") {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) { Listed(focus = ChannelListFocus.GROUPS, number = 101, samples = NAMES) }
+    }
+
+    @Test
+    fun theGroupsOpenFromRightToLeft() = screenshot("list-groups-open-rtl") {
+        Listed(focus = ChannelListFocus.GROUPS, number = 101, samples = NAMES, language = "de", direction = LayoutDirection.Rtl)
+    }
 
     private fun pressUp() {
         compose.onAllNodesWithTag(CHANNEL_LIST_TAG).onLast().performKeyInput { pressKey(Key.DirectionUp) }
@@ -262,58 +314,10 @@ class ChannelListScreenshotTest : ScreenshotTest() {
     }
 
     @Test
-    fun byThemeOnTheRanking() = screenshot("list-theme") { Listed(ChannelRanking.THEME, ChannelListFocus.RANKING, number = 3) }
+    fun byThemeInTheColumn() = screenshot("list-theme") { Listed(ChannelRanking.THEME, ChannelListFocus.GROUPS, number = 3) }
 
     @Test
-    fun onTheSearch() = screenshots("list-search") { level -> Listed(focus = ChannelListFocus.SEARCH, level = level) }
-
-    @Test
-    fun onTheSearchInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
-        screenshot("list-search-$language") { Listed(focus = ChannelListFocus.SEARCH, language = language) }
-    }
-
-    @Test
-    fun onTheSearchRightToLeft() = screenshot("list-search-rtl") { Listed(focus = ChannelListFocus.SEARCH, direction = LayoutDirection.Rtl) }
-
-    @Test
-    fun onTheSearchInLargeTexts() = screenshot("list-search-large") {
-        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) { Listed(focus = ChannelListFocus.SEARCH) }
-    }
-
-    @Test
-    fun onTheSettings() = screenshots("list-settings") { level -> Listed(focus = ChannelListFocus.SETTINGS, level = level, hasSettings = true) }
-
-    @Test
-    fun onTheSettingsInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
-        screenshot("list-settings-$language") { Listed(focus = ChannelListFocus.SETTINGS, language = language, hasSettings = true) }
-    }
-
-    @Test
-    fun onTheSettingsRightToLeft() = screenshot("list-settings-rtl") { Listed(focus = ChannelListFocus.SETTINGS, direction = LayoutDirection.Rtl, hasSettings = true) }
-
-    @Test
-    fun onTheSettingsInLargeTexts() = screenshot("list-settings-large") {
-        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) { Listed(focus = ChannelListFocus.SETTINGS, hasSettings = true) }
-    }
-
-    @Test
-    fun theProfileInUseAboveTheList() = screenshot("list-profile") { Listed(profile = "Léa") }
-
-    @Test
-    fun onTheProfileInUse() = screenshots("list-profile-focused") { level -> Listed(focus = ChannelListFocus.PROFILE, level = level, profile = "Léa") }
-
-    @Test
-    fun onAProfileWithALongNameInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
-        screenshot("list-profile-$language") { Listed(focus = ChannelListFocus.PROFILE, language = language, profile = "Les petits-enfants du dimanche") }
-    }
-
-    @Test
-    fun onTheProfileRightToLeft() = screenshot("list-profile-rtl") { Listed(focus = ChannelListFocus.PROFILE, direction = LayoutDirection.Rtl, profile = "Léa") }
-
-    @Test
-    fun onTheProfileInLargeTexts() = screenshot("list-profile-large") {
-        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) { Listed(focus = ChannelListFocus.PROFILE, profile = "Les petits-enfants du dimanche") }
-    }
+    fun underTheRail() = screenshots("rail-over-list") { level -> Listed(focus = ChannelListFocus.GROUPS, level = level, isUnderTheRail = true) }
 
     @Test
     fun aPastProgramme() = screenshot("list-programmes") {
@@ -377,6 +381,20 @@ class ChannelListScreenshotTest : ScreenshotTest() {
 
     @Test
     fun theMenuOfAChannel() = screenshots("list-menu-channel", then = ::openMenu) { level -> Listed(ChannelRanking.COUNTRY_THEME, number = 13, level = level) }
+
+    /** The entry before the last two, once they do not hide it. */
+    private fun openEngines() {
+        openMenu()
+        compose.onAllNodesWithTag(CHANNEL_LIST_TAG).onLast().performKeyInput {
+            repeat(MenuAction.entries.size) { pressKey(Key.DirectionDown) }
+            repeat(2) { pressKey(Key.DirectionUp) }
+            pressKey(Key.DirectionCenter)
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun whatMayReadAChannel() = screenshots("list-menu-engines", then = ::openEngines) { level -> Listed(level = level) }
 
     @Test
     fun theMenuOfAGroup() = screenshot("list-menu-group", then = ::openMenu) { Listed(focus = ChannelListFocus.GROUPS) }
@@ -698,6 +716,9 @@ class ChannelListScreenshotTest : ScreenshotTest() {
             ListedSample(12_345, "France Télévisions Grand Est Alsace Champagne-Ardenne Lorraine HD", "FR", "documentary", replayDays = 14),
             ListedSample(12, "Info 24", "FR", "music"), ListedSample(4, "Arena 2", "BE", null), ListedSample(23, "Pitch TV", "GB", "news"), ListedSample(14, "Ciné Rive", null, null),
         )
+
+        /** Channels enough for the column, among them [LONG]. */
+        val NAMES by lazy { LONG + List(9) { ListedSample(101 + it, "Chaîne ${it + 1}", "FR", "news", replayDays = 7) } }
     }
 }
 

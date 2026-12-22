@@ -67,7 +67,7 @@ class GuideJourneysTest {
         assertEquals(ChannelListFocus.GROUPS to "FR/gen", theme.focus to theme.group)
         val country = theme.press(GuideKey.BACK)
         assertEquals(ChannelListFocus.COUNTRIES to "FR/gen", country.focus to country.group)
-        assertEquals(ChannelListOutcome.Top, stepChannelList(groups, country, columnKeyOf(GuideKey.BACK), 0, { null }).outcome)
+        for (key in listOf(GuideKey.BACK, GuideKey.LEFT)) assertEquals("$key", ChannelListOutcome.Top, stepChannelList(groups, country, columnKeyOf(key), 0, { null }).outcome)
     }
 
     /** Breadth-first search; null when nothing more is reached. */

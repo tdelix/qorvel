@@ -294,7 +294,7 @@ private fun Programme(
     val country = countryName(content.channel.place.country)
     val about = listOfNotNull(programme?.let { span(it) }, programme?.let { remaining(it, now) }, theme, country).joinToString(BANNER_SEPARATOR)
     if (about.isNotEmpty()) BannerLine(about, size = 13.sp, lines = if (open) 2 else 1)
-    programme?.summary?.let { BannerLine(it, size = 11.5.sp, lines = if (open) 6 else 1) }
+    programme?.summary?.let { BannerLine(it, size = 13.sp, lines = if (open) 6 else 1) }
     if (open) {
         if (BannerItem.QUALITIES in row.items) QualityLine(content, isFocused = row.focused == BannerItem.QUALITIES) { onItem(BannerItem.QUALITIES) }
         OpenHint(row)
@@ -484,8 +484,8 @@ private fun WhatFollows(content: LiveBannerContent, minute: State<Instant>, acce
     // After a replay comes the live.
     content.onAir?.next?.takeIf { content.replay == null }?.forEach { next ->
         Row(Modifier.padding(top = 1.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text(formats.time(next.start), color = accent, style = bannerLineStyle(11.5.sp).copy(fontWeight = FontWeight.Bold), maxLines = 1)
-            Text(next.title.orEmpty(), color = CadranColors.Text, style = bannerLineStyle(11.5.sp), maxLines = if (open) 4 else 1, overflow = TextOverflow.Ellipsis)
+            Text(formats.time(next.start), color = accent, style = bannerLineStyle(13.sp).copy(fontWeight = FontWeight.Bold), maxLines = 1)
+            Text(next.title.orEmpty(), color = CadranColors.Text, style = bannerLineStyle(13.sp), maxLines = if (open) 4 else 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

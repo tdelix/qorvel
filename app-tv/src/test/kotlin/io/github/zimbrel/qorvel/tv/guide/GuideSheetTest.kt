@@ -55,7 +55,7 @@ class GuideSheetTest {
         ) { sample -> listOf(listed(-10 + sample.number, 30, if (sample.number == 1) "Film un" else "Film deux")) }
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         activity.get().setContent {
-            InterfaceLanguage("fr") { QorvelTheme { SearchScreen(listsOf(samples), ChannelRanking.COUNTRY, source, onPlay = {}, onReplay = { _, _ -> }, onClose = {}) } }
+            InterfaceLanguage("fr") { QorvelTheme { SearchScreen(listsOf(samples), ChannelRanking.COUNTRY, source, onPlay = {}, onReplay = { _, _ -> }, onTop = {}) } }
         }
         activity.windowFocusChanged(true)
         compose.waitForIdle()

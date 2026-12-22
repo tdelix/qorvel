@@ -1,22 +1,26 @@
 package io.github.zimbrel.qorvel.tv.player
 
+import io.github.zimbrel.qorvel.core.device.EngineChoice
+
 /**
  * The fake engine passes the contract suite too, which keeps the suite honest: an assertion only
  * a real engine could meet would show here. The harness plays the stream's part.
  */
 class FakePlaybackEngineContractTest : PlaybackEngineContract<String>() {
-    override fun harness(): PlaybackEngineHarness<String> = FakeHarness()
+    override fun harness(): PlaybackEngineHarness<String> = FakeHarness { it }
 
-    private class FakeHarness : PlaybackEngineHarness<String> {
+    /** @param within what the suite is given, the engine it drives being in it; its items are for [read] to read. */
+    internal class FakeHarness(read: EngineChoice = EngineChoice.AUTOMATIC, private val within: (FakePlaybackEngine<String>) -> PlaybackEngine<String>) :
+        PlaybackEngineHarness<String> {
         private lateinit var engine: FakePlaybackEngine<String>
 
-        override val playable = PlaybackItem("http://127.0.0.1/streams/a.ts")
-        override val otherPlayable = PlaybackItem("http://127.0.0.1/streams/b/index.m3u8")
-        override val subtitled = PlaybackItem("http://127.0.0.1/streams/subtitled.ts")
-        override val lostMidway = PlaybackItem("http://127.0.0.1/streams/lost.ts")
-        override val unreachable = PlaybackItem("http://127.0.0.1/streams/none.ts")
+        override val playable = PlaybackItem("http://127.0.0.1/streams/a.ts").readBy(read)
+        override val otherPlayable = PlaybackItem("http://127.0.0.1/streams/b/index.m3u8").readBy(read)
+        override val subtitled = PlaybackItem("http://127.0.0.1/streams/subtitled.ts").readBy(read)
+        override val lostMidway = PlaybackItem("http://127.0.0.1/streams/lost.ts").readBy(read)
+        override val unreachable = PlaybackItem("http://127.0.0.1/streams/none.ts").readBy(read)
 
-        override fun newEngine(): PlaybackEngine<String> = FakePlaybackEngine<String>().also { engine = it }
+        override fun newEngine(): PlaybackEngine<String> = within(FakePlaybackEngine<String>().also { engine = it })
 
         override fun surface(): String = "surface"
 
@@ -49,6 +53,8 @@ class FakePlaybackEngineContractTest : PlaybackEngineContract<String>() {
                     )
                     engine.describe(StreamInfo(hasPicture = true, audioChannels = 1))
                     engine.offerVideoSize(VideoSize(64, 64))
+                    engine.durationMs = 6_000
+                    engine.positionMs = maxOf(engine.positionMs, item.startMs)
                 }
                 item == lostMidway -> engine.fail(PlaybackError.NETWORK)
             }

@@ -85,7 +85,7 @@ class SearchChannelMenuTest {
         activity.get().setContent {
             InterfaceLanguage("fr") {
                 QorvelTheme {
-                    SearchScreen(lists, ChannelRanking.COUNTRY, source, onPlay = { led += "play ${it.key}" }, onReplay = { _, _ -> led += "replay" }, onClose = { led += "close" })
+                    SearchScreen(lists, ChannelRanking.COUNTRY, source, onPlay = { led += "play ${it.key}" }, onReplay = { _, _ -> led += "replay" }, onTop = { led += "close" })
                 }
             }
         }
@@ -169,7 +169,7 @@ class SearchChannelMenuTest {
         assertTrue(exists("OK : choisir · Gauche ou Retour : fermer"))
         assertEquals(
             "its group is the one a number leads to, and nothing is moved, ticked nor shown again from here",
-            listOf("Ajouter aux favoris", "Ajouter à « Soir »", "Nouveau groupe avec cette chaîne", "Renommer", "Changer le logo", "Masquer Info Un", "Masquer le groupe « Belgique »", "Masquer le thème « Infos »"),
+            listOf("Ajouter aux favoris", "Ajouter à « Soir »", "Nouveau groupe avec cette chaîne", "Renommer", "Changer le logo", "Masquer Info Un", "Masquer le groupe « Belgique »", "Masquer le thème « Infos »", "Moteur de lecture…"),
             entries(),
         )
         assertEquals(emptyList<Any>(), led + gestures)

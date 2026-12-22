@@ -6,7 +6,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import io.github.zimbrel.qorvel.core.model.ChannelRanking
 import io.github.zimbrel.qorvel.core.overlay.Channel
 import io.github.zimbrel.qorvel.core.overlay.Country
 import io.github.zimbrel.qorvel.tv.channels.ChannelListFocus
@@ -18,6 +17,7 @@ import io.github.zimbrel.qorvel.tv.channels.ChannelLists
 import io.github.zimbrel.qorvel.tv.channels.GroupsColumnState
 import io.github.zimbrel.qorvel.tv.channels.InsetShows
 import io.github.zimbrel.qorvel.tv.channels.RankedList
+import io.github.zimbrel.qorvel.tv.channels.isInTheColumn
 import io.github.zimbrel.qorvel.tv.channels.isOnCountryAt
 import io.github.zimbrel.qorvel.tv.channels.openCountryAt
 import io.github.zimbrel.qorvel.tv.channels.positionIn
@@ -28,21 +28,16 @@ import io.github.zimbrel.qorvel.tv.channels.stepChannelList
  * same way. The remote is in the grid while the state is on the channels.
  *
  * @param lists the list on the screen, which may be replaced at any time.
- * @param hasProfile whether Up from the search reaches the profile in use.
  */
 @Stable
 internal class GuideColumn(
     initial: ChannelListState<Channel>,
     private val lists: State<ChannelLists>,
-    private val hasProfile: Boolean = false,
-    override val hasSettings: Boolean = false,
 ) : GroupsColumnState {
     var state: ChannelListState<Channel> by mutableStateOf(initial)
         private set
 
     override val focus: ChannelListFocus by derivedStateOf { state.focus }
-
-    override val ranking: ChannelRanking by derivedStateOf { state.ranking }
 
     override val ranked: RankedList by derivedStateOf { lists.value.of(state.ranking) }
 
@@ -55,15 +50,14 @@ internal class GuideColumn(
     /** Nothing is moved from the guide. */
     override val isMoving: Boolean get() = false
 
-    /** Whether the remote is in the column rather than in the grid: only then is the column shown. */
-    val isOpen: Boolean by derivedStateOf { focus != ChannelListFocus.CHANNELS && focus != ChannelListFocus.PROGRAMMES }
+    override val isOpen: Boolean by derivedStateOf { focus.isInTheColumn }
 
     /** The group whose grid shows, the first one while the list has no channel; null without any group. */
     val group: Int? by derivedStateOf { position?.group ?: 0.takeIf { ranked.groups.isNotEmpty() } }
 
     /** Takes a key as the column of the list does, [shown] being what the window plays, and says what it leads to beside the column. */
-    fun press(key: ChannelListKey, shown: InsetShows<Channel>?): ChannelListOutcome<Channel>? {
-        val step = stepChannelList(ranked.groups, state, key, now = 0, programmesOf = { null }, hasProfile, hasSettings, shown)
+    fun press(key: ChannelListKey, shown: InsetShows<Channel>?, isHeld: Boolean = false): ChannelListOutcome<Channel>? {
+        val step = stepChannelList(ranked.groups, state, key, now = 0, programmesOf = { null }, shown, isHeld)
         state = step.state
         return step.outcome
     }

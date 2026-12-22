@@ -38,7 +38,7 @@ data class SampleOrganization(
         is OrganizeGesture.AddToGroup -> copy(personal = personal + (gesture.group to personal.getValue(gesture.group) + gesture.channel))
         is OrganizeGesture.RemoveFromGroup -> copy(personal = personal + (gesture.group to personal.getValue(gesture.group) - gesture.channel))
         is OrganizeGesture.NewGroup -> copy(personal = personal + ("M${made + 1}" to listOfNotNull(gesture.channel)), made = made + 1)
-        is OrganizeGesture.RenameChannel, is OrganizeGesture.ChangeLogo, is OrganizeGesture.RenameGroup, is OrganizeGesture.SetAlone -> this
+        is OrganizeGesture.RenameChannel, is OrganizeGesture.ChangeLogo, is OrganizeGesture.RenameGroup, is OrganizeGesture.SetAlone, is OrganizeGesture.ChooseEngine -> this
         is OrganizeGesture.MoveChannel -> {
             val channels = groups(ranking).first { it.key == gesture.group }.channels
             copy(channelOrders = channelOrders + (gesture.group to channels.moved(gesture.channel, gesture.after, gesture.before)))

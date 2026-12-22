@@ -53,6 +53,7 @@ private val OFFERED = mapOf(
         RemoteAction.SWITCH_PROFILE, RemoteAction.GO_BACK, RemoteAction.BACK_TO_LIVE, RemoteAction.NUMBER_ENTRY,
     ),
     RemoteContext.BROWSE to listOf(RemoteAction.GO_BACK, RemoteAction.MENU),
+    RemoteContext.SETTINGS to listOf(RemoteAction.GO_BACK),
     RemoteContext.VOD_PLAYER to listOf(
         RemoteAction.PLAY_PAUSE, RemoteAction.SEEK_BACK, RemoteAction.SEEK_FORWARD, RemoteAction.SHOW_PLAYBACK_BAR, RemoteAction.MENU,
         RemoteAction.PREVIOUS_EPISODE, RemoteAction.NEXT_EPISODE, RemoteAction.STOP,

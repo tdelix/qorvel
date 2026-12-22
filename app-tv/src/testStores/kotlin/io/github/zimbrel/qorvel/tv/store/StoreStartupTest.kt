@@ -30,23 +30,26 @@ class StoreStartupTest : ProfilesAppTest() {
         assertEquals("requests to the update API", emptyList<String>(), updateRequests())
     }
 
+    /** Between the version and the last setting of the section, where Down stays: nothing of an update. */
     @Test
-    fun theApplicationSectionShowsTheVersionAlone() {
+    fun theApplicationSectionOffersNoUpdate() {
         serveReleases()
         graph = app.start()
         showPortal()
         openSettings("Application")
         press(Remote.RIGHT)
         awaitFocus("Version")
-        press(Remote.DOWN)
-        compose.waitForIdle()
-        awaitFocus("Version")
+        repeat(2) {
+            press(Remote.DOWN)
+            awaitFocus(START_SCREEN)
+        }
         compose.onNode(hasText(SEARCH)).assertDoesNotExist()
         compose.onNode(hasText(TEST_VERSIONS)).assertDoesNotExist()
         assertEquals("requests to the update API", emptyList<String>(), updateRequests())
     }
 
     private companion object {
+        const val START_SCREEN = "Écran au démarrage"
         const val SEARCH = "Rechercher une mise à jour"
         const val TEST_VERSIONS = "Recevoir les versions de test"
     }

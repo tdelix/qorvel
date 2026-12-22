@@ -59,7 +59,4 @@ class OverlaySetStore(private val database: QorvelDatabase, private val clock: H
     private suspend fun keep(entries: Collection<OverlaySetEntry>) = withContext(ioContext) {
         database.transaction { rows.keepEntries(entries) }
     }
-
-    /** A removal keeps its time alone: the highest counter stands for the unknown one, so that the next write is later. */
-    private fun OverlaySetEntry.latestClock(): Hlc = maxOf(tag, removedAtMillis?.let { Hlc(it, Int.MAX_VALUE, "") } ?: tag)
 }

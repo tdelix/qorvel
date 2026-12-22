@@ -42,6 +42,7 @@ import io.github.zimbrel.qorvel.tv.channels.RankedList
 import io.github.zimbrel.qorvel.tv.live.LiveInset
 import io.github.zimbrel.qorvel.tv.live.LiveReplay
 import io.github.zimbrel.qorvel.tv.live.IdleWarning
+import io.github.zimbrel.qorvel.tv.live.LiveEngines
 import io.github.zimbrel.qorvel.tv.live.LiveScreen
 import io.github.zimbrel.qorvel.tv.live.LiveSource
 import io.github.zimbrel.qorvel.tv.live.NOTHING_WATCHED
@@ -123,6 +124,7 @@ class LiveScreenshotTest : ScreenshotTest() {
                         cap = blocked?.let { capOf(flowOf(it)) },
                         logoUrl = { LOGO.takeIf { hasLogo } },
                         logos = { FakeLogoLoader(mapOf(checkNotNull(Logo.of(LOGO)) to LOGO_PICTURE)) },
+                        engines = LiveEngines(flowOf(emptyMap())) {},
                     ),
                     onList = {},
                     onLeave = {},
@@ -350,6 +352,15 @@ class LiveScreenshotTest : ScreenshotTest() {
 
     @Test
     fun failed() = screenshot("live-failed", then = { engine.fail(PlaybackError.LIMIT_REACHED) }) { Live() }
+
+    /** Media3 cannot read it: OK has libVLC do so. */
+    @Test
+    fun aFormatThatLibVlcMayRead() = screenshots("live-format", then = { engine.fail(PlaybackError.FORMAT) }) { level -> Live(level = level) }
+
+    @Test
+    fun aFormatThatLibVlcMayReadInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
+        screenshot("live-format-$language", then = { engine.fail(PlaybackError.FORMAT) }) { Live(language = language) }
+    }
 
     /** The provider answered the stream with a status: it is said, the address never. */
     @Test

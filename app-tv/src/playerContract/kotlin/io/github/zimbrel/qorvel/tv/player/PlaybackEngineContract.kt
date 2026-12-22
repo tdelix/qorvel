@@ -42,6 +42,7 @@ abstract class PlaybackEngineContract<S : Any> {
             assertNull(engine.videoSize.value)
             assertNull(engine.streamInfo.value)
             assertEquals(0L, engine.positionMs)
+            assertNull(engine.durationMs)
         }
         assertRefused<IllegalStateException>("play before prepare") { engine.play() }
     }
@@ -105,6 +106,36 @@ abstract class PlaybackEngineContract<S : Any> {
         }
         assertRefused<IllegalStateException>("play after stop") { engine.play() }
         prepareAndPlay(harness.playable)
+    }
+
+    /** One connection, opened at the start: the stream is not read from its beginning first, then asked again from there (one connection, one request). */
+    @Test
+    fun anItemPreparedWithAStartBeginsThereAndOpensNothingBeforeIt() {
+        harness.onEngine {
+            engine.prepare(PlaybackItem(harness.otherPlayable.url, engine = harness.otherPlayable.engine, startMs = START_MS))
+            assertNull("no length before the stream said it", engine.durationMs)
+            assertEquals(START_MS, engine.positionMs)
+            engine.play()
+        }
+        awaitPlayingWithTracks()
+        harness.awaitUntil("a length") { engine.durationMs != null }
+        harness.onEngine {
+            if (harness.isStartHonored) assertTrue("starts at ${engine.positionMs}", engine.positionMs >= START_MS)
+            assertTrue("lasts ${engine.durationMs}", engine.durationMs!! >= START_MS)
+        }
+        if (harness.isStartHonored) {
+            harness.requestedPaths()?.let { paths -> assertTrue("opened before its start: $paths", paths.none { it.endsWith("/segment0.ts") }) }
+        }
+    }
+
+    @Test
+    fun theDurationIsNullOnceStopped() {
+        prepareAndPlay(harness.otherPlayable)
+        harness.awaitUntil("a length") { engine.durationMs != null }
+        harness.onEngine {
+            engine.stop()
+            assertNull(engine.durationMs)
+        }
     }
 
     @Test
@@ -238,6 +269,9 @@ abstract class PlaybackEngineContract<S : Any> {
 
         /** H264TestVideo of :test-streams: 64×64. */
         const val TEST_PICTURE_SIZE = 64
+
+        /** Where the second segment of the HLS test streams begins. */
+        const val START_MS = 2_000L
     }
 }
 
@@ -278,4 +312,10 @@ interface PlaybackEngineHarness<S : Any> : AutoCloseable {
 
     /** How many times the address of [item] was requested. */
     fun timesRequested(item: PlaybackItem): Int
+
+    /** The paths the server was asked for so far, oldest first; null where nothing is asked of a server (the fake engine, a stubbed libVLC). */
+    fun requestedPaths(): List<String>? = null
+
+    /** Whether the engine under test starts the test stream at the position it was given; false for an engine that cannot, on that stream. */
+    val isStartHonored: Boolean get() = true
 }

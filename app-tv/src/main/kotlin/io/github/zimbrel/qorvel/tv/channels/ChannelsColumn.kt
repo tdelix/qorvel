@@ -1,5 +1,6 @@
 package io.github.zimbrel.qorvel.tv.channels
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,13 +8,17 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -25,10 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -47,17 +51,28 @@ import io.github.zimbrel.qorvel.core.overlay.Channel
 import io.github.zimbrel.qorvel.core.overlay.EffectiveChannel
 import io.github.zimbrel.qorvel.resources.Res
 import io.github.zimbrel.qorvel.resources.channel_qualities
-import io.github.zimbrel.qorvel.resources.channel_quality_and_count
 import io.github.zimbrel.qorvel.resources.list_empty
+import io.github.zimbrel.qorvel.resources.list_group_channels
 import io.github.zimbrel.qorvel.resources.list_group_empty
+import io.github.zimbrel.qorvel.resources.list_no_title
+import io.github.zimbrel.qorvel.resources.list_on_screen
+import io.github.zimbrel.qorvel.resources.list_then
+import io.github.zimbrel.qorvel.resources.live_replay
+import io.github.zimbrel.qorvel.tv.live.Look
+import io.github.zimbrel.qorvel.tv.live.PICTOGRAM_GAP
+import io.github.zimbrel.qorvel.tv.live.PICTOGRAM_HEIGHT
+import io.github.zimbrel.qorvel.tv.live.Pictogram
+import io.github.zimbrel.qorvel.tv.live.SeveralSign
 import io.github.zimbrel.qorvel.tv.logo.ChannelLogo
 import io.github.zimbrel.qorvel.tv.logo.LogoLoader
 import io.github.zimbrel.qorvel.tv.ui.ReplaySign
+import io.github.zimbrel.qorvel.tv.ui.language.LocalFormats
 import io.github.zimbrel.qorvel.tv.ui.theme.CadranColors
 import io.github.zimbrel.qorvel.tv.ui.theme.cadranText
 import io.github.zimbrel.qorvel.tv.ui.theme.cadranTitle
-import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Instant
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 /** What every row needs, the same for all of them. */
 @Immutable
@@ -70,6 +85,8 @@ internal class RowContext(
     val now: State<Instant>,
     val level: RenderLevel,
     val heightScale: Float,
+    /** The channel in the window, null when nothing plays there: read line by line, for only those it leaves and reaches to change. */
+    val shown: State<Channel?>,
     val onPlay: (Channel, group: String?) -> Unit,
 )
 
@@ -88,40 +105,47 @@ internal fun ChannelsColumn(cursor: ChannelListCursor, context: RowContext, modi
     val density = LocalDensity.current
     val heights = remember(density, context.heightScale) { LineHeights(density, context.heightScale) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val room = constraints.maxHeight - heights.heading
+        // Whole lines alone: what is left under them would show the top of one more.
+        val shown = heights.shownIn(constraints.maxHeight - heights.heading)
         // Nothing is taken from outside: the list may be replaced before this composes again.
-        val start by remember(cursor, room, heights) {
-            derivedStateOf { cursor.line?.let { line -> cursor.lines?.windowStart(line, room) { heights.row } } ?: 0 }
+        val start by remember(cursor, shown) {
+            derivedStateOf { cursor.line?.let { line -> cursor.lines?.windowStart(line, shown) } ?: 0 }
         }
         Column {
             PinnedHeading(ranked, lines.group, context.heightScale)
-            Lines(cursor, ranked, lines, context, heights, room, start)
+            Lines(cursor, ranked, lines, context, heights, shown, start)
         }
     }
 }
 
-/** In pixels, the space under each line counted. */
+/** In pixels, the space under each line counted: a [card] for the selected line, a [row] for the others. */
 @Immutable
 private class LineHeights(density: Density, scale: Float) {
-    private val pixels = with(density) { listOf(HEADING_HEIGHT, ROW_HEIGHT).map { (it * scale + GAP).roundToPx() } }
-    val heading get() = pixels[0]
-    val row get() = pixels[1]
+    val heading = with(density) { (HEADING_HEIGHT * scale + HEADING_GAP).roundToPx() }
+    val card = with(density) { (CARD_HEIGHT * scale + GAP).roundToPx() }
+    val row = with(density) { (ROW_HEIGHT * scale + GAP).roundToPx() }
+    val gap = with(density) { GAP.roundToPx() }
 
-    fun gap(density: Density) = with(density) { GAP.roundToPx() }
+    /** How many lines [room] has whole, the card among them. */
+    fun shownIn(room: Int): Int = 1 + (room - card).coerceAtLeast(0) / row
+
+    /** What [shown] lines take. */
+    fun of(shown: Int): Int = card + (shown - 1) * row
 }
 
-/** The lines from [start] on, in the [room] they have, in pixels. */
+/** The [shown] lines from [start] on. */
 @Composable
-private fun Lines(cursor: ChannelListCursor, ranked: RankedList, lines: ChannelLines, context: RowContext, heights: LineHeights, room: Int, start: Int) {
+private fun Lines(cursor: ChannelListCursor, ranked: RankedList, lines: ChannelLines, context: RowContext, heights: LineHeights, shown: Int, start: Int) {
     val state = rememberLazyListState(initialFirstVisibleItemIndex = start)
     // Before the next layout: the list would otherwise keep the line that was first, wherever a new list puts it.
     SideEffect { state.requestScrollToItem(start) }
     val density = LocalDensity.current
     LazyColumn(
+        Modifier.height(with(density) { heights.of(shown).toDp() }),
         state = state,
         userScrollEnabled = false,
         // Room for any line to come first: a short list would otherwise scroll back to the heading already said above it.
-        contentPadding = PaddingValues(bottom = with(density) { (room - heights.row).coerceAtLeast(heights.row).toDp() }),
+        contentPadding = PaddingValues(bottom = with(density) { (heights.of(shown) - heights.row).toDp() }),
     ) {
         items(lines.size, key = lines::key, contentType = { lines[it]::class }) { index -> Line(cursor, ranked, lines, index, context, heights) }
     }
@@ -131,16 +155,18 @@ private fun Lines(cursor: ChannelListCursor, ranked: RankedList, lines: ChannelL
 private fun Line(cursor: ChannelListCursor, ranked: RankedList, lines: ChannelLines, index: Int, context: RowContext, heights: LineHeights) {
     val line = remember(lines, index) { lines[index] }
     val density = LocalDensity.current
-    val gap = heights.gap(density)
-    val height = with(density) { (heights.row - gap).toDp() }
-    Box(Modifier.padding(bottom = with(density) { gap.toDp() })) {
+    val mark = markOf(cursor, index)
+    // Wherever the remote is: the lines would otherwise move as it leaves the column.
+    val isCard = line is ChannelLine.Row && mark != LineMark.NONE
+    val height = with(density) { ((if (isCard) heights.card else heights.row) - heights.gap).toDp() }
+    Box(Modifier.padding(bottom = with(density) { heights.gap.toDp() })) {
         when (line) {
-            is ChannelLine.Empty -> EmptyLine(markOf(cursor, index), context.level, height)
+            is ChannelLine.Empty -> EmptyLine(mark, context.level, height)
             is ChannelLine.Row -> {
                 val group = ranked.groups[line.group]
                 val channel = group.channels[line.channel]
                 val tick by remember(cursor, channel) { derivedStateOf { cursor.ticked?.let { if (channel in it.channels) Tick.ALL else Tick.NONE } } }
-                ChannelRow(channel, group.key, markOf(cursor, index), cursor.ranking == ChannelRanking.THEME, context, height, tick)
+                ChannelRow(channel, group.key, mark, cursor.ranking == ChannelRanking.THEME, context, height, tick)
             }
         }
     }
@@ -158,23 +184,32 @@ private fun markOf(cursor: ChannelListCursor, index: Int): LineMark = remember(c
     }
 }.value
 
-/** The group shown, with its country where there are two levels. */
+/** The group shown, with its country where there are two levels, and how many channels it has. */
 @Composable
-private fun PinnedHeading(ranked: RankedList, group: Int, heightScale: Float) {
-    Box(Modifier.padding(bottom = GAP)) {
-        Heading(ranked.fullTitle(group), Modifier.height(HEADING_HEIGHT * heightScale))
-    }
-}
-
-@Composable
-private fun Heading(title: String, modifier: Modifier) = Box(
-    modifier
-        .fillMaxWidth()
-        .drawBehind { drawLine(CadranColors.HairlineStrong, Offset(0f, size.height), Offset(size.width, size.height), 0.5.dp.toPx()) }
-        .padding(start = 8.dp, bottom = 3.dp),
-    contentAlignment = Alignment.BottomStart,
+private fun PinnedHeading(ranked: RankedList, group: Int, heightScale: Float) = Row(
+    Modifier.fillMaxWidth().padding(start = 8.dp, bottom = HEADING_GAP).height(HEADING_HEIGHT * heightScale),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
 ) {
-    Text(title, color = MaterialTheme.colorScheme.primary, style = cadranTitle(13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(
+        ranked.fullTitle(group),
+        Modifier.weight(1f, fill = false).alignByBaseline(),
+        color = MaterialTheme.colorScheme.primary,
+        style = cadranTitle(21.sp),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+    val channels = ranked.groups[group].channels.size
+    // The line under it says that there is none.
+    if (channels > 0) {
+        Text(
+            pluralStringResource(Res.plurals.list_group_channels, channels, LocalFormats.current.number(channels)),
+            Modifier.alignByBaseline(),
+            color = CadranColors.TextSecondary,
+            style = cadranText(11.5.sp),
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
 }
 
 @Composable
@@ -186,10 +221,12 @@ private fun EmptyLine(mark: LineMark, level: RenderLevel, height: Dp) = ListLine
 internal fun Message(text: String, modifier: Modifier = Modifier) =
     Text(text, modifier, color = CadranColors.TextSecondary, style = cadranText(12.sp), overflow = TextOverflow.Ellipsis)
 
+/** A channel: its number, its logo and its name, with what it shows on the card of the selected one. */
 @Composable
 private fun ChannelRow(channel: Channel, group: String, mark: LineMark, showsCountry: Boolean, context: RowContext, height: Dp, tick: Tick?) {
     val details = context.lists.channels[channel] ?: return
     val onPlay by rememberUpdatedState(context.onPlay)
+    val isCard = mark != LineMark.NONE
     // While ticking, nothing plays: OK ticks the row.
     val plays = if (tick == null) Modifier.semantics { onClick { onPlay(channel, group); true } } else Modifier
     ListLine(mark, context.level, height, plays.ticked(tick?.let { tickSpoken(it) })) {
@@ -205,45 +242,56 @@ private fun ChannelRow(channel: Channel, group: String, mark: LineMark, showsCou
             softWrap = false,
         )
         val logo by context.reads.logoUrl(channel, context.logos)
-        // Its name is told by the row.
-        ChannelLogo(logo, details.name, details.number, context.loader, LOGO_SIZE, Modifier.padding(start = 8.dp).clearAndSetSemantics {})
-        Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-            val onAir by context.reads.onAir(channel, context.language)
-            Name(details, showsCountry)
-            NowShown(onAir, context.now)
+        // One room for both sizes, for the names to be under each other. Its name is told by the row.
+        Box(Modifier.padding(start = 10.dp).width(CARD_LOGO).clearAndSetSemantics {}, Alignment.Center) {
+            ChannelLogo(logo, details.name, details.number, context.loader, if (isCard) CARD_LOGO else ROW_LOGO, readSize = CARD_LOGO)
+        }
+        Column(Modifier.weight(1f).padding(start = 10.dp, end = 12.dp)) {
+            val isOnScreen by remember(context, channel) { derivedStateOf { context.shown.value == channel } }
+            Name(details, isCard, showsCountry, isOnScreen, context.heightScale)
+            if (isCard) NowAndNext(context.reads.onAir(channel, context.language), context.now)
         }
     }
 }
 
+/** The name, and what tells the channel from one of the same name; on the card, what the line can do as well, at its end. */
 @Composable
-private fun Name(details: EffectiveChannel, showsCountry: Boolean) = Row(
-    horizontalArrangement = Arrangement.spacedBy(5.dp),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    if (showsCountry) details.place.country?.let { CountryChip(it) }
-    Text(
-        details.name,
-        Modifier.weight(1f, fill = false),
-        color = CadranColors.Text,
-        style = cadranText(12.sp).copy(fontWeight = FontWeight.Bold, lineHeight = 14.sp),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
-    if (details.variants.size > 1) Qualities(details) else details.mark?.let { Mark(it) }
-    if (details.hasReplay) ReplaySign(MaterialTheme.colorScheme.primary, size = 8.dp)
-}
+private fun Name(details: EffectiveChannel, isCard: Boolean, showsCountry: Boolean, isOnScreen: Boolean, heightScale: Float) =
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+            if (showsCountry) details.place.country?.let { CountryChip(it) }
+            Text(
+                details.name,
+                Modifier.weight(1f, fill = false),
+                color = CadranColors.Text,
+                style = cadranText(if (isCard) 15.5.sp else 13.5.sp).copy(fontWeight = FontWeight.Bold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!isCard) details.mark?.let { Mark(it) }
+            if (isOnScreen) {
+                val said = stringResource(Res.string.list_on_screen)
+                Spacer(Modifier.size(ON_SCREEN_SIZE).background(CadranColors.OnAir, CircleShape).semantics { contentDescription = said })
+            }
+        }
+        if (isCard) Signs(details, PICTOGRAM_HEIGHT * heightScale)
+    }
 
-/** The mark of the quality the line plays first, and how many it stands for. */
+/** The quality its provider declares, that the line stands for several, and its replay, as the banner of the live screen draws them. */
 @Composable
-private fun Qualities(details: EffectiveChannel) {
-    val count = details.variants.size.toString()
-    Text(
-        details.quality?.let { stringResource(Res.string.channel_quality_and_count, it, count) } ?: stringResource(Res.string.channel_qualities, count),
-        color = CadranColors.TextSecondary,
-        style = cadranText(9.sp).copy(lineHeight = 11.sp),
-        maxLines = 1,
-        softWrap = false,
-    )
+private fun Signs(details: EffectiveChannel, height: Dp) {
+    val hasSeveral = details.variants.size > 1
+    val quality = details.quality ?: details.mark
+    if (quality != null || hasSeveral) {
+        Row(horizontalArrangement = Arrangement.spacedBy(PICTOGRAM_GAP)) {
+            quality?.let { Pictogram(it, Look.PLATE, height) }
+            if (hasSeveral) SeveralSign(stringResource(Res.string.channel_qualities, details.variants.size.toString()), height)
+        }
+    }
+    if (details.hasReplay) {
+        val said = stringResource(Res.string.live_replay)
+        ReplaySign(MaterialTheme.colorScheme.primary, REPLAY_SIZE, Modifier.semantics { contentDescription = said })
+    }
 }
 
 /** The mark of the quality of a line, when it alone tells it from another of the same name in its group. */
@@ -266,24 +314,40 @@ private fun CountryChip(code: String) = Text(
     maxLines = 1,
 )
 
-/** The programme on air and how far it is; the room is kept, for a row does not move when its guide comes. */
+/** The programme on air, how far it is and the one after it; the room is kept, for nothing on the card to move when its guide comes. */
 @Composable
-private fun NowShown(onAir: OnAir?, now: State<Instant>) {
-    val programme = onAir?.current
-    Text(
-        programme?.title.orEmpty(),
-        color = CadranColors.TextSecondary,
-        style = cadranText(10.sp).copy(lineHeight = 13.sp),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
-    if (programme != null) ProgressLine(programme.start, programme.stop, now, Modifier.padding(top = 1.dp)) else Box(Modifier.height(3.dp))
+private fun NowAndNext(read: State<OnAir?>, now: State<Instant>) {
+    val onAir by read
+    val current = onAir?.current
+    val next = onAir?.next?.firstOrNull()
+    val noTitle = stringResource(Res.string.list_no_title)
+    val style = cadranText(10.5.sp)
+    Text(current?.let { it.title ?: noTitle }.orEmpty(), Modifier.padding(top = 2.dp), color = CadranColors.Text, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(Modifier.padding(top = 5.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        if (current != null) ProgressLine(current.start, current.stop, now, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+        Text(
+            next?.let { stringResource(Res.string.list_then, LocalFormats.current.time(it.start), it.title ?: noTitle) }.orEmpty(),
+            Modifier.widthIn(max = NEXT_WIDTH),
+            color = CadranColors.TextSecondary,
+            style = style,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
-private val HEADING_HEIGHT = 24.dp
-private val ROW_HEIGHT = 33.dp
-private val GAP = 2.dp
-private val LOGO_SIZE = 22.dp
+private val HEADING_HEIGHT = 38.dp
+private val HEADING_GAP = 2.dp
+private val CARD_HEIGHT = 88.dp
+private val ROW_HEIGHT = 46.dp
+private val GAP = 4.dp
+private val CARD_LOGO = 38.dp
+private val ROW_LOGO = 30.dp
+private val REPLAY_SIZE = 12.dp
+private val ON_SCREEN_SIZE = 7.dp
+
+/** The most the next programme takes: how far the current one is stays readable beside it. */
+private val NEXT_WIDTH = 210.dp
 private val NUMBER_WIDTH = 29.dp
 private const val USUAL_DIGITS = 4
 

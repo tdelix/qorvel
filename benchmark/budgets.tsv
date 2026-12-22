@@ -27,3 +27,5 @@ GuideScrollBenchmark#scrollOfTheGuide	frameDurationCpuMs.P95	33.4	no
 ZapBenchmark#zapOverTheLocalStreams	Zap.toFirstImageMs.P90	1500	no
 # The memory of the app while it plays (PSS), after twenty zaps and over five minutes: at its highest. Not calibrated, as above.
 MemoryBenchmark#pssAfterFiveMinutesAndTwentyZaps	pssMaxMb	300	no
+# The same with libVLC, over a minute.
+MemoryBenchmark#pssWithLibVlcAfterTwentyZaps	pssMaxMb	300	no

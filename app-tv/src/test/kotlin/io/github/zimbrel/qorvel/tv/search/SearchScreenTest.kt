@@ -101,7 +101,7 @@ class SearchScreenTest {
                             lists, ChannelRanking.COUNTRY, source,
                             onPlay = { led += "play ${it.key}" },
                             onReplay = { channel, programme -> led += "replay ${channel.key} ${programme.title}" },
-                            onClose = { led += "close" },
+                            onTop = { led += "close" },
                         )
                     }
                 }
@@ -240,7 +240,8 @@ class SearchScreenTest {
         assertTrue(exists("Aucun résultat"))
         search("cuisine")
         press(listOf(Key.DirectionDown, Key.DirectionDown))
-        assertTrue("${selected()}", "Revoir" in selected())
+        assertTrue("a sign, which has a name", "Revoir" in compose.onNodeWithTag(LIST_CURSOR_TAG).fetchSemanticsNode().config[SemanticsProperties.ContentDescription])
+        assertTrue("${selected()}", "Revoir" !in selected())
         press(listOf(Key.DirectionCenter, Key.DirectionCenter))
         assertEquals(listOf("replay 11 Cuisine à quatre"), led)
         press(Key.Back)

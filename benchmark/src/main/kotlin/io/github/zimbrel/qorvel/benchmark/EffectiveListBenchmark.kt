@@ -69,7 +69,12 @@ class EffectiveListBenchmark {
         openMenu()
         val adds = device.hasObject(By.text(ADD))
         device.pressDPadCenter()
+        // The groups only show while the remote is among them: Left opens them over the channels, Right comes back to the same one.
+        device.pressDPadLeft()
+        device.awaitScreen("the groups", LIST_MS) { hasObject(By.textStartsWith(GROUPS_HELP)) }
         device.awaitScreen(if (adds) "the favourites" else "no favourites", LIST_MS) { hasObject(By.text(FAVOURITES)) == adds }
+        device.pressDPadRight()
+        device.awaitScreen("the channels", LIST_MS) { !hasObject(By.textStartsWith(GROUPS_HELP)) }
     }
 
     /**
@@ -113,6 +118,9 @@ class EffectiveListBenchmark {
         const val ADD = "Add to favourites"
         const val REMOVE = "Remove from favourites"
         const val FAVOURITES = "Favourites"
+
+        /** Under the groups while they show. */
+        const val GROUPS_HELP = "Right: channels"
 
         /** That of a channel, not of its group, its country nor its theme. */
         val HIDE: Pattern = Pattern.compile("Hide (?!the ).+")

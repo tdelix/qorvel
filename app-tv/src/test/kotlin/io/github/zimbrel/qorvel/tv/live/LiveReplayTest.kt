@@ -108,6 +108,30 @@ class LiveReplayTest {
         assertTrue(engine.playsWhenReady)
     }
 
+    /** Whoever leaves before it plays loses nothing of it. */
+    @Test
+    fun aReplayOpenedPastItsStartIsAtThatPositionBeforeAnythingPlays() {
+        val opened = MutableStateFlow(openReplay("a", LiveReplay(film.slot, "Film", 20.minutes), "g"))
+        assertEquals(20.minutes, LivePlayer(engine, opened) { PlaybackItem("http://stream.invalid/$it") }.played.value)
+    }
+
+    /** Where the viewer was in a programme is asked of the provider, and is the position it counts from. */
+    @Test
+    fun aReplayOpenedPastItsStartAsksForThatPositionAndCountsFromIt() = test {
+        wanted.value = openReplay("a", LiveReplay(film.slot, "Film", 20.minutes), "g")
+        runCurrent()
+        assertEquals(listOf(20.minutes), seen)
+        assertEquals(20.minutes, player.played.value)
+    }
+
+    @Test
+    fun aProviderThatCannotStartWithinAProgrammeStartsItFromItsBeginning() = test {
+        startsAnywhere = false
+        wanted.value = openReplay("a", LiveReplay(film.slot, "Film", 20.minutes), "g")
+        runCurrent()
+        assertEquals(Duration.ZERO, player.played.value)
+    }
+
     @Test
     fun aReplayStartsFromAPausedChannelToo() = test {
         wanted.value = wanted.value.copy(paused = true)

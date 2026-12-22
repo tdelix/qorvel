@@ -5,8 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,7 +19,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -40,16 +37,11 @@ import io.github.zimbrel.qorvel.resources.list_group_channels
 import io.github.zimbrel.qorvel.resources.list_group_empty
 import io.github.zimbrel.qorvel.resources.list_help_group_empty
 import io.github.zimbrel.qorvel.resources.list_moving_at
-import io.github.zimbrel.qorvel.resources.list_rank_by
 import io.github.zimbrel.qorvel.resources.list_rank_country
 import io.github.zimbrel.qorvel.resources.list_rank_country_theme
 import io.github.zimbrel.qorvel.resources.list_rank_theme
-import io.github.zimbrel.qorvel.resources.search_label
-import io.github.zimbrel.qorvel.resources.settings_title
 import io.github.zimbrel.qorvel.tv.organize.MovePlace
 import io.github.zimbrel.qorvel.tv.organize.Selection
-import io.github.zimbrel.qorvel.tv.ui.SearchSign
-import io.github.zimbrel.qorvel.tv.ui.SettingsSign
 import io.github.zimbrel.qorvel.tv.ui.language.LocalFormats
 import io.github.zimbrel.qorvel.tv.ui.text.countryTitle
 import io.github.zimbrel.qorvel.tv.ui.text.groupTitle
@@ -57,16 +49,14 @@ import io.github.zimbrel.qorvel.tv.ui.theme.CadranColors
 import io.github.zimbrel.qorvel.tv.ui.theme.CadranRadius
 import io.github.zimbrel.qorvel.tv.ui.theme.cadranFocusColors
 import io.github.zimbrel.qorvel.tv.ui.theme.cadranText
-import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** What the column of the groups reads of where the remote is: the list and the guide show the same column. */
 @Stable
 interface GroupsColumnState {
-    /** The groups of [ranking], as they show. */
+    /** The groups, as they show. */
     val ranked: RankedList
-    val ranking: ChannelRanking
     val focus: ChannelListFocus
 
     /** The selected group and its channel, null when the list has no channel. */
@@ -75,46 +65,39 @@ interface GroupsColumnState {
     /** The country whose themes show, null at the level of the countries. */
     val openCountry: Country?
 
+    /** Whether the remote is in the column rather than beside it: only then is the column shown. */
+    val isOpen: Boolean
+
     /** Whether the remote is on a country folded. */
     val isOnCountry: Boolean
 
     /** Whether the keys move the selected group rather than the remote. */
     val isMoving: Boolean
 
-    /** Whether the way to the settings shows under the groups. */
-    val hasSettings: Boolean
-
     /** What is ticked, null where nothing can be: each line shows its own tick. */
     val ticked: Selection<*>? get() = null
 }
 
-/** The way to the search, how the channels are ranked, the groups that makes, and the way to the settings. */
+/** The groups, those around the selected one where they do not all fit. */
 @Composable
-internal fun GroupsColumn(cursor: GroupsColumnState, level: RenderLevel, heightScale: Float, modifier: Modifier = Modifier) = Column(modifier) {
-    OpeningLine(cursor, ChannelListFocus.SEARCH, Res.string.search_label, level, Modifier.padding(bottom = 4.dp).height(GROUP_HEIGHT * heightScale)) { SearchSign(it) }
-    RankingSelector(cursor, level)
-    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 7.dp)) {
-        val height = GROUP_HEIGHT * heightScale
-        val shown = (maxHeight / (height + GAP)).toInt().coerceAtLeast(1)
-        val ranked = cursor.ranked
-        val entries by remember(cursor) { derivedStateOf { cursor.ranked.entries(cursor.openCountry) } }
-        val selected by remember(cursor) {
-            derivedStateOf {
-                val group = cursor.position?.group
-                entries.indexOfFirst { it is GroupEntry.Group && it.index == group }.takeIf { it >= 0 }
-                    ?: entries.indexOfFirst { it is GroupEntry.Country && group in it.themes }.coerceAtLeast(0)
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(GAP)) {
-            for (index in windowOf(entries.size, selected, shown)) {
-                val entry = entries[index]
-                val first = if (entry is GroupEntry.Group) entry.index else (entry as GroupEntry.Country).themes.first()
-                key(entry is GroupEntry.Group, ranked.groups[first].key) { Entry(entry, ranked, cursor, level, Modifier.height(height)) }
-            }
+internal fun GroupsColumn(cursor: GroupsColumnState, level: RenderLevel, heightScale: Float, modifier: Modifier = Modifier) = BoxWithConstraints(modifier.fillMaxSize()) {
+    val height = GROUP_HEIGHT * heightScale
+    val shown = (maxHeight / (height + GAP)).toInt().coerceAtLeast(1)
+    val ranked = cursor.ranked
+    val entries by remember(cursor) { derivedStateOf { cursor.ranked.entries(cursor.openCountry) } }
+    val selected by remember(cursor) {
+        derivedStateOf {
+            val group = cursor.position?.group
+            entries.indexOfFirst { it is GroupEntry.Group && it.index == group }.takeIf { it >= 0 }
+                ?: entries.indexOfFirst { it is GroupEntry.Country && group in it.themes }.coerceAtLeast(0)
         }
     }
-    if (cursor.hasSettings) {
-        OpeningLine(cursor, ChannelListFocus.SETTINGS, Res.string.settings_title, level, Modifier.padding(top = 4.dp).height(GROUP_HEIGHT * heightScale)) { SettingsSign(it) }
+    Column(verticalArrangement = Arrangement.spacedBy(GAP)) {
+        for (index in windowOf(entries.size, selected, shown)) {
+            val entry = entries[index]
+            val first = if (entry is GroupEntry.Group) entry.index else (entry as GroupEntry.Country).themes.first()
+            key(entry is GroupEntry.Group, ranked.groups[first].key) { Entry(entry, ranked, cursor, level, Modifier.height(height)) }
+        }
     }
 }
 
@@ -218,60 +201,6 @@ internal fun countrySpoken(entry: GroupEntry.Country): String {
     ).joinToString(", ")
 }
 
-/** Leads to another screen: the remote is on it when the list is at [focus]. */
-@Composable
-private fun OpeningLine(cursor: GroupsColumnState, focus: ChannelListFocus, title: StringResource, level: RenderLevel, modifier: Modifier, sign: @Composable (Color) -> Unit) {
-    val mark = if (cursor.focus == focus) LineMark.FOCUSED else LineMark.NONE
-    val colors = cadranFocusColors()
-    val color = if (mark == LineMark.FOCUSED) colors.focusedContent else CadranColors.TagText
-    Row(
-        modifier
-            .fillMaxWidth()
-            .listCursor(mark)
-            .then(if (mark == LineMark.FOCUSED) Modifier.background(colors.focusedContainer, cornerOf(level)) else Modifier)
-            .padding(horizontal = 9.dp),
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        sign(color)
-        Text(
-            stringResource(title), color = color, style = cadranText(12.sp).copy(fontWeight = FontWeight.Bold),
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun RankingSelector(cursor: GroupsColumnState, level: RenderLevel) {
-    val mark = if (cursor.focus == ChannelListFocus.RANKING) LineMark.FOCUSED else LineMark.NONE
-    val accent = MaterialTheme.colorScheme.primary
-    val isFocused = mark == LineMark.FOCUSED
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .listCursor(mark)
-            .border(if (isFocused) 1.5.dp else 0.5.dp, if (isFocused) accent else CadranColors.HairlineStrong, cornerOf(level))
-            .padding(horizontal = 7.dp, vertical = 4.dp),
-    ) {
-        Text(stringResource(Res.string.list_rank_by), color = CadranColors.TextSecondary, style = cadranText(10.sp).copy(fontWeight = FontWeight.Bold), maxLines = 1)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            ChannelRanking.entries.forEach { ranking ->
-                val isChosen = cursor.ranking == ranking
-                Text(
-                    rankingName(ranking),
-                    Modifier
-                        .background(if (isChosen) CadranColors.Hairline else Color.Transparent, RoundedCornerShape(3.dp))
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                    color = if (isChosen) accent else CadranColors.TagText,
-                    style = cadranText(10.sp).copy(fontWeight = FontWeight.Bold),
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
 @Composable
 internal fun rankingName(ranking: ChannelRanking): String = stringResource(
     when (ranking) {
@@ -287,14 +216,11 @@ private val GROUP_HEIGHT = 27.dp
 private val GAP = 2.dp
 
 /**
- * What the remote reaches in the column, as it is read aloud: the search, the ranking, a group or a country, the settings; null beside it.
+ * What the remote reaches in the column, as it is read aloud: a group or a country; null beside it.
  * [move] is where the selected group would go while the keys move it.
  */
 @Composable
 internal fun columnSpoken(column: GroupsColumnState, move: MovePlace? = null): String? = when (column.focus) {
-    ChannelListFocus.SEARCH -> stringResource(Res.string.search_label)
-    ChannelListFocus.SETTINGS -> stringResource(Res.string.settings_title)
-    ChannelListFocus.RANKING -> stringResource(Res.string.list_rank_by) + " : " + rankingName(column.ranking)
     ChannelListFocus.COUNTRIES, ChannelListFocus.GROUPS -> column.position?.let { at ->
         val ranked = column.ranked
         val container = ranked.container(at.group)

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import io.github.zimbrel.qorvel.core.db.ListedProgramme
 import io.github.zimbrel.qorvel.core.db.ReminderEnd
+import io.github.zimbrel.qorvel.core.model.ChannelRanking
 import io.github.zimbrel.qorvel.teststreams.WatchedConnections
 import io.github.zimbrel.qorvel.tv.live.IDLE_WARNING_TAG
 import io.github.zimbrel.qorvel.tv.live.INSET_PLACEHOLDER_TAG
@@ -129,7 +130,7 @@ class IdleStopAppTest : ProfilesAppTest() {
         awaitCursor("Epsilon")
     }
 
-    /** Over the settings, they stay open and Back gives the list back where it was left for them. */
+    /** Over the settings, they stay open and Back leads to the rail. */
     @Test
     fun inTheWindowOfTheSettingsTheyStayAsTheyAre() {
         val relay = start()
@@ -143,7 +144,45 @@ class IdleStopAppTest : ProfilesAppTest() {
         compose.waitUntil(TIMEOUT_MS) { relay.openNow() == 0 }
         awaitFocus("Lecture")
         back()
-        awaitCursor("Réglages")
+        awaitFocus("Réglages")
+    }
+
+    /** Stopped under the search opened from the whole screen: no list was left under it, and the rail still leads to one. */
+    @Test
+    fun underTheSearchOpenedFromTheLiveTheListIsThereToGoTo() {
+        val relay = start()
+        playFullScreen(relay)
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.Search) }
+        compose.waitForIdle()
+        idle(1.hours)
+        assertTrue(warns())
+        idle(1.minutes)
+        compose.waitUntil(TIMEOUT_MS) { relay.openNow() == 0 }
+        back()
+        awaitFocus("Rechercher")
+        fromTheRailToTheList()
+        awaitCursor("Delta")
+        assertEquals(0, relay.openNow())
+    }
+
+    /** The list the app opened on is of the ranking of then. */
+    @Test
+    fun theListFoundAgainFromTheRailIsOfTheRankingChosenSince() {
+        val relay = start()
+        rankBy("Thème")
+        compose.waitUntil(TIMEOUT_MS) { runBlocking { graph.ranking() } == ChannelRanking.THEME }
+        awaitCursor("Delta")
+        playFullScreen(relay)
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.Search) }
+        compose.waitForIdle()
+        idle(1.hours)
+        idle(1.minutes)
+        compose.waitUntil(TIMEOUT_MS) { relay.openNow() == 0 }
+        back()
+        awaitFocus("Rechercher")
+        fromTheRailToTheList()
+        awaitCursor("Delta")
+        await("Infos")
     }
 
     @Test
@@ -188,7 +227,7 @@ class IdleStopAppTest : ProfilesAppTest() {
     @Test
     fun aKeyOnADialogCounts() {
         start()
-        repeat(2) { back() }
+        repeat(3) { back() }
         await("Quitter QorveL ?")
         val before = graph.touches.presses.value
         keyWithoutAction(ShadowDialog.getLatestDialog().window!!)

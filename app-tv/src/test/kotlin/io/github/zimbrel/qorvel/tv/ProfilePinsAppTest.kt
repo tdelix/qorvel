@@ -326,8 +326,9 @@ class ProfilePinsAppTest : ProfilesAppTest() {
         awaitFocus("Fermer")
         press(Remote.OK)
         awaitNoDialog()
-        await("Profil principal")
         awaitCursor("Delta")
+        toTheRail()
+        await("Profil principal")
     }
 
     @Test

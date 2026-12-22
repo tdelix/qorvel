@@ -38,6 +38,8 @@ import io.github.zimbrel.qorvel.tv.organize.MenuAction
 import io.github.zimbrel.qorvel.tv.player.FakePlaybackEngine
 import io.github.zimbrel.qorvel.tv.player.PlaybackItem
 import io.github.zimbrel.qorvel.tv.player.VideoSize
+import io.github.zimbrel.qorvel.tv.rail.MainRail
+import io.github.zimbrel.qorvel.tv.rail.RailEntry
 import io.github.zimbrel.qorvel.tv.search.SEARCH_TAG
 import io.github.zimbrel.qorvel.tv.search.SEARCH_TEXT_TAG
 import io.github.zimbrel.qorvel.tv.search.SearchScreen
@@ -67,6 +69,7 @@ class SearchScreenshotTest : ScreenshotTest() {
         source: () -> SearchSource = { searchSource(level, samples = samples) },
         isPlaying: Boolean = false,
         direction: LayoutDirection = LayoutDirection.Ltr,
+        isUnderTheRail: Boolean = false,
     ) = InterfaceLanguage(language) {
         AppScreen {
             Box {
@@ -85,7 +88,8 @@ class SearchScreenshotTest : ScreenshotTest() {
                     )
                 }
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                    SearchScreen(lists, ChannelRanking.COUNTRY, remember { source() }, onPlay = {}, onReplay = { _, _ -> }, onClose = {}, inset = GUIDE_INSET.takeIf { isPlaying })
+                    SearchScreen(lists, ChannelRanking.COUNTRY, remember { source() }, onPlay = {}, onReplay = { _, _ -> }, onTop = {}, inset = GUIDE_INSET.takeIf { isPlaying }, hasRemote = !isUnderTheRail)
+                    if (isUnderTheRail) MainRail(RailEntry.SEARCH, "Léa", level, onOpen = {}, onScreen = {}, onQuit = {})
                 }
             }
         }
@@ -109,6 +113,9 @@ class SearchScreenshotTest : ScreenshotTest() {
 
     @Test
     fun atFirst() = screenshot("search-empty", ::settled) { Search() }
+
+    @Test
+    fun underTheRail() = screenshot("rail-over-search", ::settled) { Search(isPlaying = true, isUnderTheRail = true) }
 
     @Test
     fun asItIsTyped() = screenshot("search-typing", then = { typed("le") }) { Search() }

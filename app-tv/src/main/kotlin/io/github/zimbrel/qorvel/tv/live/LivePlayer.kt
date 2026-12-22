@@ -1,6 +1,7 @@
 package io.github.zimbrel.qorvel.tv.live
 
 import io.github.zimbrel.qorvel.core.catchup.ReplaySlot
+import io.github.zimbrel.qorvel.core.device.EngineChoice
 import io.github.zimbrel.qorvel.core.net.NetException
 import io.github.zimbrel.qorvel.tv.player.Delivered
 import io.github.zimbrel.qorvel.tv.player.PlaybackEngine
@@ -51,8 +52,11 @@ sealed interface LivePlayback {
     /** Another app has the sound for a moment, the channel waits under its last picture. */
     data object Held : LivePlayback
 
-    /** [retrying]: the channel does not answer, and is tried again by itself from time to time; otherwise only when the viewer asks. */
-    data class Failed(val cause: LiveFailure, val retrying: Boolean) : LivePlayback
+    /**
+     * [retrying]: the channel does not answer, and is tried again by itself from time to time; otherwise only when the viewer asks.
+     * [offersLibVlc]: Media3, which nobody chose, cannot read it; libVLC may, once the viewer asks for it.
+     */
+    data class Failed(val cause: LiveFailure, val retrying: Boolean, val offersLibVlc: Boolean = false) : LivePlayback
 
     /**
      * Nothing plays: the programme is meant to be seen from [age] on, more than the profile allows, or has no rating on an adult channel when
@@ -99,6 +103,10 @@ sealed interface LiveFailure {
  *
  * What the system pauses is paused in [wanted] too: the screen shows it, and one press resumes.
  *
+ * [engineOf] a line is what reads it, all its qualities and its replays. Another choice closes what plays, and opens it again with that
+ * engine, on the quality the viewer had asked for. Nothing here ever changes engine by itself: where Media3, chosen by nobody, cannot read
+ * the format of a line, in any quality tried, [LivePlayback.Failed.offersLibVlc] tells it.
+ *
  * [marks] are told of each zap, for whoever times it.
  */
 class LivePlayer<C : Any>(
@@ -109,6 +117,7 @@ class LivePlayer<C : Any>(
     private val qualitiesOf: (line: C) -> List<C> = { emptyList() },
     private val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
     private val marks: ZapMarks = ZapMarks.NONE,
+    private val engineOf: ((line: C) -> Flow<EngineChoice>)? = null,
     private val itemOf: suspend (channel: C) -> PlaybackItem,
 ) {
     private val mutableSwitched = MutableStateFlow<QualitySwitch<C>?>(null)
@@ -122,10 +131,14 @@ class LivePlayer<C : Any>(
     /** What the last switch asked for, until it is asked. */
     private var switchingTo: Asked<C>? = null
 
+    /** What the viewer asked for, before any switch of quality; and whether the engine could not read one of the qualities since. */
+    private var before: Asked<C>? = null
+    private var hasUnread = false
+
     /** What the viewer chose of the tracks of the channel, until another one is asked for. */
     val tracks = TrackChoices(engine)
 
-    private val mutablePlayed = MutableStateFlow(Duration.ZERO)
+    private val mutablePlayed = MutableStateFlow(wanted.value.replay?.startAt ?: Duration.ZERO)
 
     /** How much of the replay was seen: the engine only knows where it is in what it was last given. */
     val played: StateFlow<Duration> = mutablePlayed.asStateFlow()
@@ -162,11 +175,15 @@ class LivePlayer<C : Any>(
         val switching = asked == switchingTo
         switchingTo = null
         // What the viewer asks for may be switched to again at once.
-        if (!switching) tried.remove(asked.played)
+        if (!switching) {
+            tried.remove(asked.played)
+            before = asked
+            hasUnread = false
+        }
         leaveFor(asked, switching)
         blocks.collectLatest { blocked ->
             if (blocked == null) {
-                watch(asked)
+                watchWithItsEngine(asked)
             } else {
                 engine.stop()
                 mutablePlayback.value = blocked
@@ -180,19 +197,43 @@ class LivePlayer<C : Any>(
         if (prepared) engine.stop()
         if (asked.channel != last?.channel) tracks.forget()
         // The same one is back in front: it goes on.
-        if (asked != last) mutablePlayed.value = Duration.ZERO
+        if (asked != last) mutablePlayed.value = asked.replay?.startAt ?: Duration.ZERO
         last = asked
         // The same line, opened again under its last picture.
         mutablePlayback.value = if (switching) LivePlayback.Reconnecting else LivePlayback.Loading
     }
 
-    private suspend fun watch(asked: Asked<C>) {
+    private suspend fun watchWithItsEngine(asked: Asked<C>) {
+        var former: EngineChoice? = null
+        (engineOf?.invoke(asked.channel) ?: flowOf(EngineChoice.AUTOMATIC)).distinctUntilChanged().collectLatest { choice ->
+            if (former != null) {
+                // Closed before the other engine asks for anything.
+                if (prepared) engine.stop()
+                mutablePlayback.value = LivePlayback.Loading
+                // It may read what the one before could not.
+                hasUnread = false
+                tried.clear()
+                if (backToAsked(asked)) return@collectLatest
+            }
+            former = choice
+            watch(asked, choice)
+        }
+    }
+
+    /** Back to the quality the viewer had asked for before those of [asked] were tried; false when it is the one. */
+    private fun backToAsked(asked: Asked<C>): Boolean {
+        val first = before?.takeIf { asked.replay == null && it.replay == null && it.channel == asked.channel && it != asked } ?: return false
+        wanted.update { if (it.asked == asked) it.copy(variant = first.variant) else it }
+        return true
+    }
+
+    private suspend fun watch(asked: Asked<C>, engineChoice: EngineChoice) {
         if (mutablePlayback.value != LivePlayback.Reconnecting) mutablePlayback.value = LivePlayback.Loading
         var failures = 0
         while (true) {
             // Nothing is asked for a paused channel: its address would be spent, or its stream left behind.
             plays(asked).first { it }
-            val cause = play(asked, onSteady = { failures = 0 })
+            val cause = play(asked, engineChoice, onSteady = { failures = 0 })
             // Another try would take the sound back from the app that borrowed it.
             if (mutablePlayback.value == LivePlayback.Held) pause(asked)
             // Closed before anything else is asked, or waited for: the provider counts the connection that stalled until it is.
@@ -206,6 +247,7 @@ class LivePlayer<C : Any>(
                 wanted.update { if (it.asked == asked) openLive(it.channel, it.group) else it }
                 return
             }
+            if (cause is LiveFailure.Stream && cause.error == PlaybackError.FORMAT) hasUnread = true
             if (cause.switches()) {
                 val next = nextQuality(asked)
                 if (next != null) return switchTo(asked, next)
@@ -219,7 +261,7 @@ class LivePlayer<C : Any>(
             }
             // What was asked before this failure, during a try or of another channel, is not for it.
             retries.tryReceive()
-            mutablePlayback.value = LivePlayback.Failed(cause, retrying = pause != null)
+            mutablePlayback.value = LivePlayback.Failed(cause, retrying = pause != null, offersLibVlc = engineChoice == EngineChoice.AUTOMATIC && mayBeRead(cause))
             val asked = if (pause == null) retries.receive() else withTimeoutOrNull(pause) { retries.receive() }
             if (asked != null) {
                 failures = 0
@@ -229,7 +271,7 @@ class LivePlayer<C : Any>(
     }
 
     /** Plays what is [asked] until it ends or fails, and says why. */
-    private suspend fun play(asked: Asked<C>, onSteady: () -> Unit): LiveFailure {
+    private suspend fun play(asked: Asked<C>, engineChoice: EngineChoice, onSteady: () -> Unit): LiveFailure {
         val replay = asked.replay
         if (replay != null && played.value >= replay.length) return LiveFailure.Ended
         val item = try {
@@ -246,7 +288,7 @@ class LivePlayer<C : Any>(
         } catch (e: Exception) {
             return LiveFailure.Address(e)
         }
-        engine.prepare(item)
+        engine.prepare(item.readBy(engineChoice))
         return coroutineScope {
             // At once, before the engine does anything: it keeps the play or pause of the previous channel.
             launch(start = CoroutineStart.UNDISPATCHED) {
@@ -391,6 +433,10 @@ class LivePlayer<C : Any>(
         is LiveFailure.Address -> failure !is StreamGate.StillOpenException && mayPass()
         else -> mayPass()
     }
+
+    /** Whether libVLC may read what failed for [cause]: a format, here or in another quality tried before, and not the network nor the provider. */
+    private fun mayBeRead(cause: LiveFailure): Boolean = engineOf != null && hasUnread &&
+        cause is LiveFailure.Stream && (cause.error == PlaybackError.FORMAT || cause.error == PlaybackError.DECODER)
 
     private fun Exception.isOnTheWay(): Boolean = when (this) {
         is NetException.Transport, is NetException.ConnectTimeout, is NetException.ReadTimeout, is NetException.RequestTimeout -> true

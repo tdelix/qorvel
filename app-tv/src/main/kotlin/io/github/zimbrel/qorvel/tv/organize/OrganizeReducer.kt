@@ -1,5 +1,6 @@
 package io.github.zimbrel.qorvel.tv.organize
 
+import io.github.zimbrel.qorvel.core.device.EngineChoice
 import io.github.zimbrel.qorvel.core.overlay.CountryTheme
 import io.github.zimbrel.qorvel.core.overlay.ListItem
 import io.github.zimbrel.qorvel.tv.channels.ChannelGroup
@@ -30,7 +31,7 @@ sealed interface OrganizeMode {
      * The menu of the selected channel, or of the selected group from their column. Read it through [menuIn]: its
      * entries change with the list, hence the [selected] one is known by itself rather than by an index.
      */
-    data class Menu(val selected: MenuEntry, val isOfVariants: Boolean = false) : OrganizeMode
+    data class Menu(val selected: MenuEntry, val isOfVariants: Boolean = false, val isOfEngines: Boolean = false) : OrganizeMode
 
     /**
      * The selected channel is being moved within its group, or the selected group, in their column, among those of its kind, by
@@ -90,10 +91,6 @@ class OrganizedList<C : Any>(
     val programmesOf: (C) -> ChannelProgrammes?,
     /** What the app can carry out: the menus leave the rest out. */
     val actions: Set<MenuAction> = MenuAction.entries.toSet(),
-    /** Whether the profile in use shows above the list. */
-    val hasProfile: Boolean = false,
-    /** Whether the way to the settings shows under the groups. */
-    val hasSettings: Boolean = false,
     /** What the window over the list shows, null when nothing plays in it. */
     val inWindow: InsetShows<C>? = null,
     /** Whether a channel is in [groups]: the screen asks its table, without making a set of them. */
@@ -102,6 +99,8 @@ class OrganizedList<C : Any>(
     val variantsOf: (C) -> List<C> = { emptyList() },
     /** Whether the user gave a channel a line of its own, out of that of its other qualities. */
     val isAlone: (C) -> Boolean = { false },
+    /** What the line of a channel is read by. */
+    val engineOf: (C) -> EngineChoice = { EngineChoice.AUTOMATIC },
 )
 
 /** Whether no channel is left, all of them being hidden: the menu key then opens the hidden items, but from a group of the user. */
@@ -121,13 +120,13 @@ data class OrganizeStep<C : Any>(
  * be written: it stays on its row, or leaves one that is to go for the next that stays, the previous one at the end.
  * A menu or a move whose channel or group is gone meanwhile closes without doing anything.
  */
-fun <C : Any> stepOrganize(content: OrganizedList<C>, state: OrganizeState<C>, key: ChannelListKey, now: Long): OrganizeStep<C> =
+fun <C : Any> stepOrganize(content: OrganizedList<C>, state: OrganizeState<C>, key: ChannelListKey, now: Long, isHeld: Boolean = false): OrganizeStep<C> =
     when (val mode = state.mode) {
-        OrganizeMode.Browsing -> state.onList(content, key, now)
+        OrganizeMode.Browsing -> state.onList(content, key, now, isHeld)
         is OrganizeMode.Menu -> state.onMenu(content, key)
         is OrganizeMode.Moving -> state.onMoving(content.groups, key)
         is OrganizeMode.HiddenItems -> state.onHiddenItems(content.hidden, mode, key)
-        is OrganizeMode.Selecting -> if (mode.panel != null) state.onSelectionPanel(content, key) else state.onSelecting(content, mode, key, now)
+        is OrganizeMode.Selecting -> if (mode.panel != null) state.onSelectionPanel(content, key) else state.onSelecting(content, mode, key, now, isHeld)
         is OrganizeMode.MovingTicked -> state.onMovingTicked(content, key)
     }
 
@@ -179,12 +178,12 @@ internal fun OrganizeMode.HiddenItems.indexIn(hidden: List<ListItem>): Int =
 fun <C : Any> OrganizeState<C>.onGroupMade(key: String): OrganizeState<C> =
     if (mode != OrganizeMode.Browsing) this else copy(list = list.copy(focus = ChannelListFocus.GROUPS, group = key, programmeStart = null))
 
-private fun <C : Any> OrganizeState<C>.onList(content: OrganizedList<C>, key: ChannelListKey, now: Long): OrganizeStep<C> {
+private fun <C : Any> OrganizeState<C>.onList(content: OrganizedList<C>, key: ChannelListKey, now: Long, isHeld: Boolean): OrganizeStep<C> {
     if (key == ChannelListKey.BACK && undo != null) {
         return OrganizeStep(undo.before, gesture = OrganizeGesture.Undo(undo.gesture))
     }
     if (key == ChannelListKey.MENU) return OrganizeStep(openMenu(content))
-    val step = stepChannelList(content.groups, list, key, now, content.programmesOf, content.hasProfile, content.hasSettings, content.inWindow)
+    val step = stepChannelList(content.groups, list, key, now, content.programmesOf, content.inWindow, isHeld)
     return OrganizeStep(OrganizeState(step.state), step.outcome)
 }
 
@@ -223,6 +222,10 @@ private fun <C : Any> OrganizeState<C>.choose(content: OrganizedList<C>, menu: O
     }
     if (menu.selected == MenuAction.SEPARATE_VARIANT) {
         return OrganizeStep(copy(mode = OrganizeMode.Menu(SeparateVariant(content.variantsOf(checkNotNull(menu.channel)).first()), isOfVariants = true)))
+    }
+    if (menu.selected == MenuAction.CHOOSE_ENGINE) {
+        // On the one in use.
+        return OrganizeStep(copy(mode = OrganizeMode.Menu(UseEngine(content.engineOf(checkNotNull(menu.channel))), isOfEngines = true)))
     }
     val gesture = menu.gesture(content) ?: return browsing()
     val at = checkNotNull(targetIn(content.groups))
@@ -402,6 +405,7 @@ private fun <C : Any> OrganizeState<C>.onSelecting(
     mode: OrganizeMode.Selecting,
     key: ChannelListKey,
     now: Long,
+    isHeld: Boolean,
 ): OrganizeStep<C> {
     val groups = content.groups
     val position = list.positionIn(groups) ?: return browsing()
@@ -415,7 +419,7 @@ private fun <C : Any> OrganizeState<C>.onSelecting(
         ChannelListKey.BACK ->
             if (ticked.presentIn(groups, content.isListed).total >= 2) OrganizeStep(selecting.copy(mode = OrganizeMode.Selecting(isLeaving = true))) else browsing()
         else -> {
-            val step = stepChannelList(groups, list, key, now, content.programmesOf, content.hasProfile, content.hasSettings, content.inWindow)
+            val step = stepChannelList(groups, list, key, now, content.programmesOf, content.inWindow, isHeld)
             if (step.outcome != null || step.state.focus !in SELECTABLE) OrganizeStep(selecting) else OrganizeStep(selecting.copy(list = step.state))
         }
     }

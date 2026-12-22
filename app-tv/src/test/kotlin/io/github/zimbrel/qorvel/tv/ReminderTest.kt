@@ -25,6 +25,7 @@ import io.github.zimbrel.qorvel.core.profile.Pin
 import io.github.zimbrel.qorvel.core.profile.ProfileStore
 import io.github.zimbrel.qorvel.core.secret.AesGcmCipher
 import io.github.zimbrel.qorvel.tv.channels.LIST_CURSOR_TAG
+import io.github.zimbrel.qorvel.tv.rail.RAIL_TAG
 import io.github.zimbrel.qorvel.tv.reminders.REMINDER_TAG
 import io.github.zimbrel.qorvel.tv.sources.SourceTestApp
 import io.github.zimbrel.qorvel.tv.sources.SourceTestApp.Companion.TIMEOUT_MS
@@ -202,7 +203,9 @@ class ReminderTest {
             val profile = graph.overlayEditor.await().profile(ProfileStore(graph.database.await(), graph.clock).current().id)
             profile.createGroup("Soir", null, listOf(Delivered(beta, "Beta", null)))
         }
+        press(listOf(Key.DirectionLeft))
         compose.waitUntilAtLeastOneExists(hasText("Soir", substring = true), TIMEOUT_MS)
+        press(listOf(Key.DirectionRight))
         press(listOf(Key.DirectionCenter))
         awaitStream("/alpha.ts")
         remind()
@@ -324,7 +327,7 @@ class ReminderTest {
         awaitCursor("Alpha")
         leaveTheList(compose) { activity.get().onBackPressedDispatcher.onBackPressed() }
         compose.waitUntilExactlyOneExists(hasTestTag(QUIT_DIALOG_TAG), TIMEOUT_MS)
-        compose.onNode(hasTestTag(LIST_CURSOR_TAG)).assertExists()
+        compose.onNode(hasTestTag(RAIL_TAG)).assertExists()
         remind(child)
         awaitReminder("Grand film")
         pressOnReminder(Key.DirectionCenter)

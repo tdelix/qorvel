@@ -21,6 +21,8 @@ import io.github.zimbrel.qorvel.core.sources.SourceEntry
 import io.github.zimbrel.qorvel.resources.Res
 import io.github.zimbrel.qorvel.resources.list_help_channels
 import io.github.zimbrel.qorvel.resources.load_error_answer
+import io.github.zimbrel.qorvel.resources.settings_remote_key_left
+import io.github.zimbrel.qorvel.resources.settings_remote_key_right
 import io.github.zimbrel.qorvel.resources.source_title
 import io.github.zimbrel.qorvel.tv.ADDRESS_FIELD_TAG
 import io.github.zimbrel.qorvel.tv.AppGraph
@@ -63,6 +65,10 @@ class RtlOverflowTest {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { QorvelTheme { QorvelApp(graph, "") } }
         }
     }
+
+    /** Right to left, the programmes are on the left of the channels, and the groups on their right. */
+    private suspend fun helpOfTheChannels() =
+        getString(Res.string.list_help_channels, getString(Res.string.settings_remote_key_left), getString(Res.string.settings_remote_key_right))
 
     private fun await(matcher: SemanticsMatcher) = compose.waitUntilExactlyOneExists(matcher, TIMEOUT_MS)
 
@@ -122,9 +128,9 @@ class RtlOverflowTest {
         }
         show(graph)
         await(hasText("Delta"))
-        assertNothingIsCut(graph, "list", atLeast = 3) { getString(Res.string.list_help_channels) }
+        assertNothingIsCut(graph, "list", atLeast = 3) { helpOfTheChannels() }
 
-        choose(graph, "en") { getString(Res.string.list_help_channels) }
+        choose(graph, "en") { helpOfTheChannels() }
         press("Delta")
         await(hasText("The server does not answer as expected.", substring = true))
         assertNothingIsCut(graph, "player", atLeast = 1) { getString(Res.string.load_error_answer) }

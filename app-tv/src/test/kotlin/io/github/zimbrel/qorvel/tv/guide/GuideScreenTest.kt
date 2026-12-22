@@ -126,7 +126,7 @@ class GuideScreenTest {
                             lists, ranking, GuideSamples.channel(number), group, source,
                             onPlay = { channel, inGroup -> led += "play ${channel.key} in $inGroup" },
                             onReplay = { channel, _, programme -> led += "replay ${channel.key} ${programme.title} ${(programme.stop - programme.start).inWholeMinutes}" },
-                            onClose = { led += "close" },
+                            onTop = { led += "close" },
                             shown = shown,
                             onFullScreen = { led += "full screen" },
                         )
@@ -910,7 +910,7 @@ class GuideScreenTest {
         assertTrue("$led", led.isEmpty())
         assertTrue(told(), told().startsWith("Sport, 1 chaîne"))
         assertEquals("its name stays above the grid", listOf("France · Sport"), titles(GUIDE_GROUP_TAG))
-        assertTrue("the countries folded, France open", listOf("Rechercher", "Classer", "Belgique", "France", "Infos", "Sport", "Cinéma").all(::inColumn))
+        assertTrue("the countries folded, France open", listOf("Belgique", "France", "Infos", "Sport", "Cinéma").all(::inColumn))
         assertTrue("the themes of a country folded", !inColumn("Jeunesse"))
     }
 
@@ -1062,44 +1062,49 @@ class GuideScreenTest {
         compose.onNodeWithTag(GUIDE_GROUPS_TAG).assertDoesNotExist()
     }
 
-    /** Through « Classer », the ranking of the list changes, and the grid with it. */
+    /** As in the list: Up from the first group goes round to the last, and stops there under a key held down. */
     @Test
-    fun theRankingChosenInTheColumnIsThatOfTheList() {
-        val ranked = mutableListOf<ChannelRanking>()
-        Robolectric.buildActivity(ComponentActivity::class.java).setup().get().setContent {
-            QorvelTheme {
-                GuideScreen(
-                    lists, ChannelRanking.COUNTRY, GuideSamples.channel(13), null, guideSource(),
-                    onPlay = { _, _ -> }, onReplay = { _, _, _ -> }, onClose = {}, onRanking = { ranked += it },
-                )
-            }
-        }
-        rest()
-        press(listOf(Key.DirectionLeft, Key.DirectionLeft, Key.DirectionCenter))
-        assertEquals(listOf(ChannelRanking.THEME), ranked)
-        assertEquals(listOf("Sport"), titles(GUIDE_GROUP_TAG))
+    fun upFromTheFirstGroupGoesRoundToTheLast() {
+        show(number = 3)
+        press(Key.DirectionLeft)
+        val hold = { compose.onNodeWithTag(GUIDE_TAG).performKeyInput { pressKey(Key.DirectionUp, pressDurationMillis = 1_500) }; rest() }
+        hold()
+        val first = told()
+        press(listOf(Key.DirectionDown, Key.DirectionDown))
+        hold()
+        assertEquals("held, it stays on the first", first, told())
+        press(Key.DirectionUp)
+        assertTrue(told(), told() != first)
+        press(Key.DirectionDown)
+        assertEquals(first, told())
+        assertTrue("$led", led.isEmpty())
     }
 
-    /** Above the search, the profile in use; under the groups, the settings, each where the guide is given them. */
+    /** Left goes from a theme to its country, then out of the guide: one press each, however long it is held. */
     @Test
-    fun theProfileAndTheSettingsAreThoseOfTheList() {
-        val asked = mutableListOf<String>()
-        Robolectric.buildActivity(ComponentActivity::class.java).setup().get().setContent {
-            QorvelTheme {
-                GuideScreen(
-                    lists, ChannelRanking.COUNTRY, GuideSamples.channel(13), null, guideSource(),
-                    onPlay = { _, _ -> }, onReplay = { _, _, _ -> }, onClose = {}, onProfiles = { asked += "profiles" },
-                    onSettings = { channel, _ -> asked += "settings ${channel?.key}" }, profile = "Léa",
-                )
-            }
-        }
-        rest()
-        compose.onNodeWithText("Léa").assertDoesNotExist()
-        press(listOf(Key.DirectionLeft, Key.DirectionLeft, Key.DirectionLeft, Key.DirectionUp, Key.DirectionUp))
-        compose.onNodeWithText("Léa").assertExists()
-        press(Key.DirectionCenter)
-        press(listOf(Key.DirectionDown, Key.DirectionDown, Key.DirectionLeft, Key.DirectionCenter))
-        assertEquals(listOf("profiles", "settings 13"), asked)
+    fun leftHeldInTheColumnGoesUpOneLevelAlone() {
+        show(number = 13, ranking = ChannelRanking.COUNTRY_THEME)
+        press(Key.DirectionLeft)
+        assertTrue(told(), told().startsWith("Sport, "))
+        val held = { compose.onNodeWithTag(GUIDE_TAG).performKeyInput { pressKey(Key.DirectionLeft, pressDurationMillis = 1_500) }; rest() }
+        held()
+        assertTrue(told(), told().startsWith("France, "))
+        assertEquals(emptyList<String>(), led)
+        held()
+        assertEquals(listOf("close"), led)
+        press(Key.DirectionLeft)
+        assertEquals("asked again, the column being there", listOf("close", "close"), led)
+    }
+
+    /** With no channel, no column is there to go up to. */
+    @Test
+    fun leftAndBackLeaveAnEmptyGuideAtOnce() {
+        lists = listsOf(emptyList())
+        show()
+        press(Key.DirectionLeft)
+        assertEquals(listOf("close"), led)
+        press(Key.Back)
+        assertEquals(listOf("close", "close"), led)
     }
 
     /** A group emptied under the guide gives way as in the list: the group the channel goes with, else the first one that has channels. */

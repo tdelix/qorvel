@@ -49,6 +49,7 @@ internal class SourceAccounts(
     private val flow: SourceFlow,
     retried: (suspend () -> Flow<KeptSources?>) -> Flow<KeptSources?>,
     private val write: (pass: PinPass?, change: suspend () -> Boolean) -> Deferred<SettingEnd>,
+    private val onDeleted: (id: String) -> Unit = {},
     private val parts: suspend () -> AccountParts,
 ) : SourceManager {
 
@@ -114,6 +115,7 @@ internal class SourceAccounts(
             }
             SourceChange.Delete -> {
                 registry.delete(id)
+                onDeleted(id)
                 flow.deleted(id)
                 purge()
             }

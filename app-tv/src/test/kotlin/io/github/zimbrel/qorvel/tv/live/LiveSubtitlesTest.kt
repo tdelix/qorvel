@@ -28,6 +28,8 @@ import io.github.zimbrel.qorvel.tv.leafViews
 import io.github.zimbrel.qorvel.tv.player.FakePlaybackEngine
 import io.github.zimbrel.qorvel.tv.player.PlaybackItem
 import io.github.zimbrel.qorvel.tv.player.VideoSize
+import io.github.zimbrel.qorvel.tv.player.libvlc.LibVlcSubtitleView
+import io.github.zimbrel.qorvel.tv.player.libvlc.LibVlcSubtitles
 import io.github.zimbrel.qorvel.tv.player.media3.Media3SubtitleView
 import io.github.zimbrel.qorvel.tv.player.media3.Media3Subtitles
 import io.github.zimbrel.qorvel.tv.ui.theme.QorvelTheme
@@ -96,6 +98,21 @@ class LiveSubtitlesTest {
         assertFalse(isThere())
         layer().assertDoesNotExist()
         say()
+        assertTrue(isThere())
+    }
+
+    /** libVLC lays its own out, as images: they have their own view, in the same place. */
+    @Test
+    fun thoseOfLibVlcHaveTheirOwnView() {
+        show()
+        say(text)
+        val place = bounds()
+        engine.subtitle(LibVlcSubtitles(null, null))
+        compose.waitForIdle()
+        assertFalse(isThere())
+        assertTrue(activity.leafViews().any { it is LibVlcSubtitleView })
+        assertEquals(place, bounds())
+        say(text)
         assertTrue(isThere())
     }
 

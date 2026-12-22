@@ -43,12 +43,18 @@ internal object NoRefreshTasks : RefreshTasks {
 }
 
 /** Opens the list over the live screen by [back]: once for its banner, once for the list, each past the wait for a double press. */
-internal fun leaveLive(compose: ComposeTestRule, back: () -> Unit) = backTwice(compose, back)
+internal fun leaveLive(compose: ComposeTestRule, back: () -> Unit) = backs(compose, 2, back)
 
-/** Leaves the list from one of its channels by [back]: once for its group, once out of it. By country and theme there is one more, for the country. */
-internal fun leaveTheList(compose: ComposeTestRule, back: () -> Unit) = backTwice(compose, back)
+/**
+ * Asks to leave the app from a channel of the list by [back]: once for its group, once for the rail, once out of it. By country and theme there
+ * is one more, for the country.
+ */
+internal fun leaveTheList(compose: ComposeTestRule, back: () -> Unit) = backs(compose, 3, back)
 
-private fun backTwice(compose: ComposeTestRule, back: () -> Unit) = repeat(2) {
+/** Leaves the list from one of its channels for the short menu by [back]: once for its group, once out of it. */
+internal fun leaveTheListForTheShortMenu(compose: ComposeTestRule, back: () -> Unit) = backs(compose, 2, back)
+
+private fun backs(compose: ComposeTestRule, count: Int, back: () -> Unit) = repeat(count) {
     back()
     compose.mainClock.advanceTimeBy(GestureTiming.DEFAULT_DOUBLE_TAP_MILLIS + 100)
     compose.waitForIdle()

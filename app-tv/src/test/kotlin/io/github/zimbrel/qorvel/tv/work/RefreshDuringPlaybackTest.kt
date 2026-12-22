@@ -123,7 +123,8 @@ class RefreshDuringPlaybackTest {
         assertRefreshes(false)
         clock.instant += 1.minutes
 
-        back()
+        // The whole screen again, then twice at once.
+        compose.onNodeWithText("Alpha").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         repeat(2) { back() }
         compose.waitUntilExactlyOneExists(hasText("Alpha"), TIMEOUT_MS)

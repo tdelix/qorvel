@@ -1,5 +1,6 @@
 package io.github.zimbrel.qorvel.tv.organize
 
+import io.github.zimbrel.qorvel.core.device.EngineChoice
 import io.github.zimbrel.qorvel.core.model.ChannelRanking
 import io.github.zimbrel.qorvel.core.overlay.Country
 import io.github.zimbrel.qorvel.core.overlay.Theme
@@ -29,6 +30,9 @@ enum class MenuAction : MenuEntry {
     /** Of a channel given its own line: puts it back in that of its other qualities. */
     REGROUP_VARIANTS,
 
+    /** Of a channel: lists what may read it on this device. */
+    CHOOSE_ENGINE,
+
     /** Ticks what the menu is of, for more to be ticked and acted on at once. */
     SELECT_MANY,
 }
@@ -42,6 +46,9 @@ data class SeparateVariant(val channel: Any) : MenuEntry {
     @Suppress("UNCHECKED_CAST")
     internal fun <C : Any> channelAs(): C = channel as C
 }
+
+/** Has [engine] read the channel the menu is of. */
+data class UseEngine(val engine: EngineChoice) : MenuEntry
 
 /** An open menu: of [channel] in [group], or of the group itself when [channel] is null. */
 data class OrganizeMenu<C : Any>(
@@ -59,7 +66,7 @@ fun <C : Any> OrganizeState<C>.menuIn(content: OrganizedList<C>): OrganizeMenu<C
     val menu = mode as? OrganizeMode.Menu ?: return null
     val position = targetIn(content.groups) ?: return null
     val ofGroup = list.focus == ChannelListFocus.GROUPS
-    val entries = content.entriesAt(position, ofGroup, list.ranking, menu.isOfVariants)
+    val entries = content.entriesAt(position, ofGroup, list.ranking, menu.isOfVariants, menu.isOfEngines)
     if (menu.selected !in entries) return null
     return OrganizeMenu(content.groups[position.group], list.channel.takeUnless { ofGroup }, entries, menu.selected)
 }
@@ -71,12 +78,14 @@ internal fun <C : Any> OrganizedList<C>.entriesAt(
     ofGroup: Boolean,
     ranking: ChannelRanking,
     isOfVariants: Boolean = false,
+    isOfEngines: Boolean = false,
 ): List<MenuEntry> {
     val group = groups[position.group]
     val channel = position.channel?.let { group.channels[it] }
     val entries = when {
         ofGroup -> group.entries()
         isOfVariants -> variantsOf(checkNotNull(channel)).map(::SeparateVariant)
+        isOfEngines -> EngineChoice.entries.map(::UseEngine)
         else -> channelEntries(group, checkNotNull(channel), ranking)
     }
     // Without a channel left, there is nothing to tick but the groups of the user, and nothing to do to them together.
@@ -119,6 +128,7 @@ private fun <C : Any> OrganizedList<C>.channelEntries(
     val (country, theme) = placeOf(channel)
     if (ranking != ChannelRanking.COUNTRY && Country(country) !in hidden) add(MenuAction.HIDE_COUNTRY)
     if (ranking != ChannelRanking.THEME && Theme(theme) !in hidden) add(MenuAction.HIDE_THEME)
+    add(MenuAction.CHOOSE_ENGINE)
     add(MenuAction.SELECT_MANY)
     add(MenuAction.HIDDEN_ITEMS)
 }
@@ -142,6 +152,7 @@ private fun <C : Any> OrganizeMenu<C>.channelGesture(
     is AddToGroup -> OrganizeGesture.AddToGroup(entry.group, channel)
     // Of the qualities of this very channel.
     is SeparateVariant -> OrganizeGesture.SetAlone(entry.channelAs(), isAlone = true)
+    is UseEngine -> OrganizeGesture.ChooseEngine((listOf(channel) + content.variantsOf(channel)).distinct(), entry.engine)
     MenuAction.REGROUP_VARIANTS -> OrganizeGesture.SetAlone(channel, isAlone = false)
     MenuAction.ADD_FAVOURITE -> OrganizeGesture.AddFavourite(channel)
     MenuAction.REMOVE_FAVOURITE -> OrganizeGesture.RemoveFavourite(channel)

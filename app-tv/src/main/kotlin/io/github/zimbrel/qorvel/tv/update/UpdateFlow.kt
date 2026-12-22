@@ -194,7 +194,7 @@ class UpdateFlow(
         null -> UpdateSearch.FAILED
     }
 
-    private fun UpdateState.isStep() = this is UpdateState.NeedsPermission || this is UpdateState.Downloading || this is UpdateState.Installing
+    private fun UpdateState.isStep() = isUnderWay
 
     // A process replaced by its update, or killed, never deleted its file nor its session.
     private suspend fun dropLeftovers() {
@@ -309,3 +309,6 @@ class UpdateFlow(
         private const val DOWNLOADS = 2
     }
 }
+
+/** A permission is asked, a file comes or is being installed: what is on screen then is the update's. */
+val UpdateState.isUnderWay get() = this is UpdateState.NeedsPermission || this is UpdateState.Downloading || this is UpdateState.Installing

@@ -142,7 +142,7 @@ internal class HiddenItemsTest : OrganizedListTest() {
         val whole = lists
         lists = listsOf(emptyList())
         show()
-        compose.onNodeWithText("Tout est masqué · OK long : éléments masqués").assertIsDisplayed()
+        compose.onNodeWithText("Tout est masqué · OK long : éléments masqués · Gauche : menu principal").assertIsDisplayed()
         holdOk()
         assertEquals("Pays Belgique OK : réafficher", selected())
         press(Key.DirectionCenter)
@@ -154,21 +154,6 @@ internal class HiddenItemsTest : OrganizedListTest() {
         assertEquals(emptyList<String>(), events)
     }
 
-    /** It still searches the guide, and says so. */
-    @Test
-    fun theSearchStaysNamedOnceEverythingIsHidden() {
-        hidden.value = listOf(HiddenItem(Country("BE")))
-        lists = listsOf(emptyList())
-        show()
-        press(Key.DirectionLeft)
-        press(Key.DirectionUp)
-        press(Key.DirectionUp)
-        compose.onNodeWithText("OK : rechercher · Bas : classer").assertIsDisplayed()
-        compose.onNode(hasContentDescription("Rechercher")).assertExists()
-        press(Key.DirectionDown)
-        compose.onNodeWithText("Tout est masqué · OK long : éléments masqués").assertIsDisplayed()
-    }
-
     /** The group is there still, but no channel to hold OK on, nor a way to the group from where the remote was. */
     @Test
     fun anEmptyGroupOfTheUserLeavesTheWayToTheHiddenItems() {
@@ -177,8 +162,8 @@ internal class HiddenItemsTest : OrganizedListTest() {
         val night = PersonalGroup("Nuit").encode()
         for (group in listOf(null, night)) {
             show(group = group)
-            compose.onNodeWithText("Tout est masqué · OK long : éléments masqués").assertIsDisplayed()
-            compose.onNode(hasContentDescription("Tout est masqué · OK long : éléments masqués")).assertExists()
+            compose.onNodeWithText("Tout est masqué · OK long : éléments masqués · Gauche : menu principal").assertIsDisplayed()
+            compose.onNode(hasContentDescription("Tout est masqué · OK long : éléments masqués · Gauche : menu principal")).assertExists()
             holdOk()
             assertEquals("from $group", "Pays Belgique OK : réafficher", selected())
             press(Key.Back)

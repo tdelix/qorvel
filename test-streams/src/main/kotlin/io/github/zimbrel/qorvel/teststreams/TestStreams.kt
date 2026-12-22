@@ -45,6 +45,9 @@ object TestStreams {
     /** The red one with French DVB subtitles: a white box from [SUBTITLE_FROM] to [SUBTITLE_TO] seconds. */
     val subtitledByImages = TestStream("ts-subtitled", TestStream.Kind.TS, "/streams/ts-subtitled.ts")
 
+    /** The red one with French teletext subtitles at the same times: libVLC reads them, Media3 does not offer them. */
+    val subtitledByTeletext = TestStream("ts-teletext", TestStream.Kind.TS, "/streams/ts-teletext.ts")
+
     /** A French WebVTT rendition beside the picture: [SUBTITLE_TEXT] at the same times. */
     val subtitledByText = TestStream("hls-subtitled", TestStream.Kind.HLS, "/streams/hls-subtitled/index.m3u8")
 
@@ -99,7 +102,8 @@ object TestStreams {
             ts.forEach { stream ->
                 put(stream.path, TS_MIME to TestStreamWriter.write(colours.getValue(stream.name), TS_SECONDS, TS_SECONDS).single())
             }
-            put(subtitledByImages.path, TS_MIME to TestStreamWriter.write(colours.getValue("ts-red"), TS_SECONDS, TS_SECONDS, subtitleLanguage = "fra").single())
+            put(subtitledByImages.path, TS_MIME to TestStreamWriter.write(colours.getValue("ts-red"), TS_SECONDS, TS_SECONDS, subtitles = DvbSubtitle.track("fra")).single())
+            put(subtitledByTeletext.path, TS_MIME to TestStreamWriter.write(colours.getValue("ts-red"), TS_SECONDS, TS_SECONDS, subtitles = TeletextSubtitle.track("fra", "Bonsoir")).single())
             textSubtitles(subtitledByText.path.substringBeforeLast('/'))
             hls.forEach { stream ->
                 val directory = stream.path.substringBeforeLast('/')
@@ -188,16 +192,16 @@ object TestStreams {
     /**
      * As [dispatcher], but the first answer of [stream]'s pictures breaks off halfway, as [stall] says, and, unless it is [Stall.CUT],
      * keeps its connection open until the client closes it: the TS file itself, or the second segment of the video of an HLS stream.
-     * Every later answer is whole.
+     * Every later answer is whole, unless it breaks off [everyTime].
      */
-    fun stallingDispatcher(stream: TestStream, stall: Stall): Dispatcher = object : Dispatcher() {
+    fun stallingDispatcher(stream: TestStream, stall: Stall, everyTime: Boolean = false): Dispatcher = object : Dispatcher() {
         private val whole = dispatcher()
         private val stalled = AtomicBoolean()
         private val closed = AtomicBoolean()
         private val path = if (stream.kind == TestStream.Kind.TS) stream.path else "${stream.path.substringBeforeLast('/')}/$HLS_VIDEO/segment1.ts"
 
         override fun dispatch(request: RecordedRequest): MockResponse {
-            if (request.url.encodedPath != path || !stalled.compareAndSet(false, true)) return whole.dispatch(request)
+            if (request.url.encodedPath != path || (!stalled.compareAndSet(false, true) && !everyTime)) return whole.dispatch(request)
             val (mime, bytes) = files.getValue(path)
             return MockResponse.Builder().addHeader("Content-Type", mime).body(BreakingOff(bytes.copyOf(bytes.size / 2), stall, closed)).build()
         }
@@ -332,10 +336,10 @@ internal object TestStreamWriter {
         segmentSeconds: Int,
         video: Boolean = true,
         audioLanguages: List<String> = TestStreams.AUDIO_LANGUAGES,
-        subtitleLanguage: String? = null,
+        subtitles: BroadcastSubtitles? = null,
     ): List<ByteArray> {
         require(seconds % segmentSeconds == 0) { "whole segments only" }
-        val muxer = TsMuxer(audioLanguages, withVideo = video, subtitleLanguage)
+        val muxer = TsMuxer(audioLanguages, withVideo = video, subtitles)
         val boundaries = mutableListOf<Int>()
         val frames = seconds * FRAME_RATE
         val audioFrames = audioFramesBefore(frames)
@@ -348,9 +352,9 @@ internal object TestStreamWriter {
                 muxer.tables()
             }
             if (video) muxer.video(H264TestVideo.accessUnit(indexInGop, idrPicId = (frame / FRAME_RATE) % 2, colour), pts, indexInGop == 0)
-            if (subtitleLanguage != null) {
-                if (frame == TestStreams.SUBTITLE_FROM * FRAME_RATE) muxer.subtitle(DvbSubtitle.box(), pts)
-                if (frame == TestStreams.SUBTITLE_TO * FRAME_RATE) muxer.subtitle(DvbSubtitle.nothing(), pts)
+            if (subtitles != null) {
+                if (frame == TestStreams.SUBTITLE_FROM * FRAME_RATE) muxer.subtitle(subtitles.shown, pts)
+                if (frame == TestStreams.SUBTITLE_TO * FRAME_RATE) muxer.subtitle(subtitles.nothing, pts)
             }
             // The audio that starts before the next picture, a few ADTS frames to a PES.
             while (audioFrame < audioFrames && START_TICKS + audioFrame * AUDIO_FRAME_TICKS < pts + FRAME_TICKS) {

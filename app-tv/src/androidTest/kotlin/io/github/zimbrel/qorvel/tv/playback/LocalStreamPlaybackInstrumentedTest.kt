@@ -1,116 +1,121 @@
 package io.github.zimbrel.qorvel.tv.playback
 
 import android.graphics.SurfaceTexture
+import android.os.SystemClock
 import android.view.Surface
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.Tracks
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.zimbrel.qorvel.core.device.EngineChoice
 import io.github.zimbrel.qorvel.teststreams.TestStream
 import io.github.zimbrel.qorvel.teststreams.TestStreams
+import io.github.zimbrel.qorvel.teststreams.WatchedConnections
+import io.github.zimbrel.qorvel.tv.player.PlaybackEngine
+import io.github.zimbrel.qorvel.tv.player.PlaybackItem
+import io.github.zimbrel.qorvel.tv.player.PlaybackState
+import io.github.zimbrel.qorvel.tv.player.TrackKind
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 import java.net.InetAddress
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Plays the generated test streams end to end on the API 24 emulator: served over plain
- * HTTP from this process, decoded by the device's own codecs, first frame rendered to a surface.
+ * Plays the generated test streams end to end on the API 24 emulator, one after the other as zaps, with each production engine: served
+ * over plain HTTP from this process, decoded by the device, their pictures drawn on a surface.
  */
-@RunWith(AndroidJUnit4::class)
-class LocalStreamPlaybackInstrumentedTest {
+@RunWith(Parameterized::class)
+class LocalStreamPlaybackInstrumentedTest(private val engineChoice: EngineChoice) {
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val server = MockWebServer()
     private val surfaceTexture = SurfaceTexture(0)
     private val surface = Surface(surfaceTexture)
+    private lateinit var engine: PlaybackEngine<Surface>
 
     @Before
     fun setUp() {
-        server.dispatcher = TestStreams.dispatcher()
         server.start(InetAddress.getByName(LOOPBACK), 0)
+        instrumentation.runOnMainSync { engine = everyEngine(instrumentation.targetContext).also { it.setSurface(surface) } }
     }
 
     @After
     fun tearDown() {
+        instrumentation.runOnMainSync { engine.release() }
         server.close()
         surface.release()
         surfaceTexture.release()
     }
 
     @Test
-    fun everyLocalStreamRendersItsFirstFrame() {
+    fun everyLocalStreamDrawsItsPictureAndHasFrenchAndEnglishAudio() {
+        server.dispatcher = TestStreams.dispatcher()
         val streams = TestStreams.all
         assertTrue("no test stream", streams.size >= 4)
         streams.forEach { stream ->
-            val result = play(stream)
-            assertNull("${stream.name}: ${result.error}", result.error)
-            assertTrue("${stream.name}: no first frame within $TIMEOUT_SECONDS s", result.firstFrame)
+            play(stream, "http://$LOOPBACK:${server.port}${stream.path}")
+            awaitUntil("${stream.name}: French and English") {
+                engine.tracks.value.filter { it.kind == TrackKind.AUDIO }.map { it.language }.sortedBy { it } == listOf("en", "fr")
+            }
         }
     }
 
+    /** As the server sees them, whose streams stay open: only the zap closes the one before. */
     @Test
-    fun tsAndHlsStreamsExposeFrenchAndEnglishAudio() {
-        listOf(TestStreams.ts.first(), TestStreams.hls.first()).forEach { stream ->
-            val result = play(stream)
-            assertNull("${stream.name}: ${result.error}", result.error)
-            val tracks = checkNotNull(result.tracks) { "${stream.name}: no tracks within $TIMEOUT_SECONDS s" }
-            val languages = tracks.groups
-                .filter { it.type == C.TRACK_TYPE_AUDIO }
-                .map { it.getTrackFormat(0).language }
-            assertEquals("${stream.name}: audio groups $languages", 2, languages.size)
-            assertEquals("${stream.name}: audio groups $languages", setOf("fr", "en"), languages.toSet())
+    fun zapsHaveOneConnectionAtATime() = WatchedConnections(server.port).use { connections ->
+        val halves = TestStreams.ts.associate { it.path to TestStreams.stallingDispatcher(it, TestStreams.Stall.SILENT, everyTime = true) }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = halves.getValue(request.url.encodedPath).dispatch(request)
+            override fun close() = halves.values.forEach { it.close() }
         }
+        repeat(ZAPS) { zap ->
+            val stream = TestStreams.ts[zap % 2]
+            play(stream, connections.url(stream.path))
+            SystemClock.sleep(WATCHED_MS)
+        }
+        assertEquals(ZAPS, connections.openedSoFar())
+        assertEquals(1, connections.most())
     }
 
-    private class Result(val firstFrame: Boolean, val error: String?, val tracks: Tracks?)
-
-    /** Plays [stream] until its first rendered frame (or an error, or the timeout), then releases the player. */
-    private fun play(stream: TestStream): Result {
-        val firstFrame = CountDownLatch(1)
-        val error = AtomicReference<String?>()
-        val tracks = AtomicReference<Tracks?>()
-        // Built here, off the main thread, from the literal address: MockWebServer.url() resolves the
-        // host name in reverse, which StrictMode rejects on the main thread (NetworkOnMainThreadException).
-        val uri = "http://$LOOPBACK:${server.port}${stream.path}"
-        lateinit var player: ExoPlayer
+    private fun play(stream: TestStream, url: String) {
         instrumentation.runOnMainSync {
-            player = ExoPlayer.Builder(instrumentation.targetContext).build()
-            player.addListener(object : Player.Listener {
-                override fun onRenderedFirstFrame() = firstFrame.countDown()
-                override fun onTracksChanged(changed: Tracks) {
-                    if (!changed.isEmpty) tracks.set(changed)
-                }
-                override fun onPlayerError(e: PlaybackException) {
-                    error.set(e.errorCodeName)
-                    firstFrame.countDown()
-                }
-            })
-            player.setVideoSurface(surface)
-            player.volume = 0f
-            player.setMediaItem(MediaItem.fromUri(uri))
-            player.playWhenReady = true
-            player.prepare()
+            engine.prepare(PlaybackItem(url).readBy(engineChoice))
+            engine.play()
         }
-        val rendered = firstFrame.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        instrumentation.runOnMainSync { player.release() }
-        return Result(rendered && error.get() == null, error.get(), tracks.get())
+        awaitUntil("${stream.name}: a picture") { engine.state.value == PlaybackState.Playing && engine.delivered().frames > 0 }
     }
 
-    private companion object {
-        const val TIMEOUT_SECONDS = 20L
-        const val LOOPBACK = "127.0.0.1"
+    private fun awaitUntil(what: String, condition: () -> Boolean) {
+        val until = SystemClock.elapsedRealtime() + TIMEOUT_MS
+        while (true) {
+            var met = false
+            var state: PlaybackState = PlaybackState.Idle
+            instrumentation.runOnMainSync {
+                met = condition()
+                state = engine.state.value
+            }
+            if (met) return
+            if (state is PlaybackState.Failed || SystemClock.elapsedRealtime() > until) throw AssertionError("not reached: $what; $state")
+            Thread.sleep(POLL_MS)
+        }
+    }
+
+    internal companion object {
+        @JvmStatic
+        @Parameterized.Parameters(name = "{0}")
+        fun engines() = EVERY_ENGINE
+
+        private const val TIMEOUT_MS = 20_000L
+        private const val POLL_MS = 50L
+        private const val LOOPBACK = "127.0.0.1"
+        private const val ZAPS = 6
+
+        /** Longer than a connection has to last to count. */
+        private const val WATCHED_MS = 200L
     }
 }

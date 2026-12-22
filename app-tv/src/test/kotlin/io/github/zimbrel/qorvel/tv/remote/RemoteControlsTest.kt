@@ -84,6 +84,13 @@ class RemoteControlsTest {
         assertTrue(choicesFor(RemoteContext.GUIDE, KeyPress(red, Gesture.SHORT)).containsAll(listOf(RemoteAction.GO_BACK, RemoteAction.BACK_TO_LIVE)))
     }
 
+    /** Every key keeps its role in the settings: the table says what Back does there, and offers nothing for it. */
+    @Test
+    fun aShortBackGoesUpInTheSettings() {
+        assertEquals(RemoteAction.GO_BACK, RemoteMapping().felt(RemoteContext.SETTINGS, RemoteKeys.BACK, Gesture.SHORT))
+        assertEquals(emptyList<RemoteAction?>(), choicesFor(RemoteContext.SETTINGS, KeyPress(RemoteKeys.BACK, Gesture.SHORT)))
+    }
+
     /** Said or not, a screen that does nothing of it has its key back. */
     @Test
     fun theSettingForEveryScreenIsLeftOutWhereItWouldDoNothing() {

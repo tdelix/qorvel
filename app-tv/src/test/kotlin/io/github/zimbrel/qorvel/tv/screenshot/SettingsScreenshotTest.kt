@@ -64,6 +64,8 @@ import io.github.zimbrel.qorvel.tv.player.FakePlaybackEngine
 import io.github.zimbrel.qorvel.tv.player.PlaybackItem
 import io.github.zimbrel.qorvel.tv.player.VideoSize
 import io.github.zimbrel.qorvel.tv.profiles.PinSource
+import io.github.zimbrel.qorvel.tv.rail.MainRail
+import io.github.zimbrel.qorvel.tv.rail.RailEntry
 import io.github.zimbrel.qorvel.tv.reminders.FakeReminders
 import io.github.zimbrel.qorvel.tv.reminders.reminderOf
 import io.github.zimbrel.qorvel.tv.remote.DefaultMapping
@@ -195,12 +197,14 @@ class SettingsScreenshotTest : ScreenshotTest() {
         scale: Float = 1f,
         isPlaying: Boolean = false,
         source: SettingsSource = this.source,
+        isUnderTheRail: Boolean = false,
     ) = InterfaceLanguage(language) {
         CompositionLocalProvider(LocalLayoutDirection provides direction, LocalDensity provides Density(LocalDensity.current.density, scale)) {
             AppScreen(colors.collectAsState().value) {
                 Box {
                     if (isPlaying) Playing(level)
-                    SettingsScreen(source, level, onTop = {}, profile = "Léa", onProfiles = {}, isChild = false, onSources = {}, lists = remember { listsOf(samples) }, inset = GUIDE_INSET.takeIf { isPlaying })
+                    SettingsScreen(source, level, onTop = {}, profile = "Léa", onProfiles = {}, isChild = false, onSources = {}, lists = remember { listsOf(samples) }, inset = GUIDE_INSET.takeIf { isPlaying }, hasRemote = !isUnderTheRail)
+                    if (isUnderTheRail) MainRail(RailEntry.SETTINGS, "Léa", level, onOpen = {}, onScreen = {}, onQuit = {})
                 }
             }
         }
@@ -226,9 +230,12 @@ class SettingsScreenshotTest : ScreenshotTest() {
         compose.waitForIdle()
     }
 
-    private fun toTheReminders() = press(listOf(Key.DirectionDown, Key.DirectionRight, Key.DirectionDown, Key.DirectionCenter))
+    /** From the first section, the help, to the next one, then [keys]. */
+    private fun pressFromPlayback(keys: List<Key>) = press(listOf(Key.DirectionDown) + keys)
 
-    private fun toTheGaps() = press(listOf(Key.DirectionDown, Key.DirectionRight, Key.DirectionDown, Key.DirectionDown, Key.DirectionCenter))
+    private fun toTheReminders() = pressFromPlayback(listOf(Key.DirectionDown, Key.DirectionRight, Key.DirectionDown, Key.DirectionCenter))
+
+    private fun toTheGaps() = pressFromPlayback(listOf(Key.DirectionDown, Key.DirectionRight, Key.DirectionDown, Key.DirectionDown, Key.DirectionCenter))
 
     /** What [act] brings is read in the background: one more of it than the screens of the former languages have. */
     private fun untilOneMore(of: SemanticsMatcher, act: () -> Unit) {
@@ -240,7 +247,7 @@ class SettingsScreenshotTest : ScreenshotTest() {
 
     /** [into] goes from the sections to the first entry: OK does right to left, where Right leaves the settings. */
     private fun toTheGroups(into: Key = Key.DirectionRight) =
-        untilOneMore(hasTestTag(GROUPS_CURSOR_TAG)) { press(listOf(Key.DirectionDown, into) + List(3) { Key.DirectionDown } + Key.DirectionCenter) }
+        untilOneMore(hasTestTag(GROUPS_CURSOR_TAG)) { pressFromPlayback(listOf(Key.DirectionDown, into) + List(3) { Key.DirectionDown } + Key.DirectionCenter) }
 
     /** On a theme of the first country. */
     private fun toATheme() = run { toTheGroups(); press(listOf(Key.DirectionRight)) }
@@ -255,24 +262,84 @@ class SettingsScreenshotTest : ScreenshotTest() {
     /** On the countries a channel can be put in. */
     private fun toTheCountries() = run { toATheme(); untilOneMore(isDialog()) { press(List(3) { Key.DirectionCenter }) } }
 
-    private fun toTheRenames() = press(listOf(Key.DirectionDown, Key.DirectionRight) + List(4) { Key.DirectionDown } + Key.DirectionCenter)
+    private fun toTheRenames() = pressFromPlayback(listOf(Key.DirectionDown, Key.DirectionRight) + List(4) { Key.DirectionDown } + Key.DirectionCenter)
 
-    private fun toTheLanguages() = press(listOf(Key.DirectionDown, Key.DirectionDown, Key.DirectionRight, Key.DirectionCenter))
+    private fun toTheLanguages() = pressFromPlayback(listOf(Key.DirectionDown, Key.DirectionDown, Key.DirectionRight, Key.DirectionCenter))
 
-    private fun toTheLevels() = press(listOf(Key.DirectionDown, Key.DirectionDown, Key.DirectionRight, Key.DirectionDown, Key.DirectionCenter))
+    private fun toTheLevels() = pressFromPlayback(listOf(Key.DirectionDown, Key.DirectionDown, Key.DirectionRight, Key.DirectionDown, Key.DirectionCenter))
 
-    private fun toTheColours(into: Key = Key.DirectionRight) = press(listOf(Key.DirectionDown, Key.DirectionDown, into, Key.DirectionDown, Key.DirectionDown, Key.DirectionCenter))
+    private fun toTheColours(into: Key = Key.DirectionRight) = pressFromPlayback(listOf(Key.DirectionDown, Key.DirectionDown, into, Key.DirectionDown, Key.DirectionDown, Key.DirectionCenter))
 
     /** On 3 %. */
-    private fun toTheMargins() = press(listOf(Key.DirectionDown, Key.DirectionDown, Key.DirectionRight) + List(3) { Key.DirectionDown } + Key.DirectionCenter + List(3) { Key.DirectionDown })
+    private fun toTheMargins() = pressFromPlayback(listOf(Key.DirectionDown, Key.DirectionDown, Key.DirectionRight) + List(3) { Key.DirectionDown } + Key.DirectionCenter + List(3) { Key.DirectionDown })
 
-    private fun toTheApplication() = press(List(5) { Key.DirectionDown } + Key.DirectionRight)
+    private fun toTheApplication() = pressFromPlayback(List(5) { Key.DirectionDown } + Key.DirectionRight)
 
     /** On the row of the red key, under Live. */
-    private fun toTheRed(into: Key = Key.DirectionRight) = press(List(3) { Key.DirectionDown } + into + Key.DirectionCenter + List(11) { Key.DirectionDown })
+    private fun toTheRed(into: Key = Key.DirectionRight) = pressFromPlayback(List(3) { Key.DirectionDown } + into + Key.DirectionCenter + List(11) { Key.DirectionDown })
+
+    @Test
+    fun underTheRail() = screenshot("rail-over-settings") { Settings(isUnderTheRail = true) }
 
     @Test
     fun onASection() = screenshots("settings") { level -> Settings(level) }
+
+    /** On the tab [number] of what the remote does, and on the line after [lines] others; [into] as for the groups. */
+    private fun toTheGestures(number: Int, lines: Int = 0, into: Key = Key.DirectionRight) =
+        press(listOf(into, Key.DirectionCenter) + List(number) { Key.DirectionRight } + List(lines) { Key.DirectionDown })
+
+    @Test
+    fun theGestures() = screenshots("settings-help", { toTheGestures(0) }) { level -> Settings(level) }
+
+    @Test
+    fun theGesturesFurtherDown() = screenshot("settings-help-live-end", { toTheGestures(0, lines = 40) }) { Settings() }
+
+    @Test
+    fun theGesturesOfEachScreen() = listOf("list", "guide", "movies", "search", "settings").forEachIndexed { index, name ->
+        screenshot("settings-help-$name", { toTheGestures(index + 1) }) { Settings() }
+    }
+
+    @Test
+    fun theGesturesInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
+        screenshot("settings-help-$language", { toTheGestures(0, lines = 5) }) { Settings(language = language, isPlaying = true) }
+    }
+
+    @Test
+    fun theGesturesOfTheListInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
+        screenshot("settings-help-list-$language", { toTheGestures(1, lines = 5) }) { Settings(language = language, isPlaying = true) }
+    }
+
+    /** With what is said of the sheet of a programme. */
+    @Test
+    fun theGesturesOfTheGuideInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
+        screenshot("settings-help-guide-$language", { toTheGestures(2, lines = 5) }) { Settings(language = language, isPlaying = true) }
+    }
+
+    @Test
+    fun theGesturesOfTheMoviesInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
+        screenshot("settings-help-movies-$language", { toTheGestures(3, lines = 5) }) { Settings(language = language, isPlaying = true) }
+    }
+
+    @Test
+    fun theGesturesOfTheMoviesInLargeTexts() = screenshot("settings-help-movies-large", { toTheGestures(3, lines = 5) }) { Settings(language = "de", scale = 2f, isPlaying = true) }
+
+    @Test
+    fun theGesturesRightToLeft() =
+        screenshot("settings-help-rtl", { toTheGestures(0, lines = 5, into = Key.DirectionCenter) }) { Settings(direction = LayoutDirection.Rtl) }
+
+    @Test
+    fun theGesturesInLargeTexts() = screenshot("settings-help-large", { toTheGestures(0, lines = 5) }) { Settings(language = "de", scale = 2f, isPlaying = true) }
+
+    /** Silenced with the banner alone, and set with it alone. */
+    @Test
+    fun theGesturesTheBannerChanges() {
+        remote.value = RemoteControls(
+            DefaultMapping
+                .with(KeyBinding(RemoteContext.LIVE_OVERLAY, RemoteKeys.DPAD_UP, Gesture.SHORT), RemoteAction.NONE)
+                .with(KeyBinding(RemoteContext.LIVE_OVERLAY, RemoteKeys.DPAD_DOWN, Gesture.SHORT), RemoteAction.SUBTITLES),
+        )
+        screenshot("settings-help-banner", { toTheGestures(0) }) { Settings() }
+    }
 
     @Test
     fun onASettingOverAChannelThatPlays() = screenshots(
@@ -289,7 +356,7 @@ class SettingsScreenshotTest : ScreenshotTest() {
     }
 
     @Test
-    fun rightToLeft() = screenshot("settings-rtl", { press(List(5) { Key.DirectionDown } + Key.DirectionLeft) }) { Settings(direction = LayoutDirection.Rtl) }
+    fun rightToLeft() = screenshot("settings-rtl", { pressFromPlayback(List(5) { Key.DirectionDown } + Key.DirectionLeft) }) { Settings(direction = LayoutDirection.Rtl) }
 
     @Test
     fun inLargeTexts() = screenshot("settings-large", ::toTheApplication) { Settings(language = "de", scale = 2f, isPlaying = true) }
@@ -305,18 +372,18 @@ class SettingsScreenshotTest : ScreenshotTest() {
         screenshot("settings-language-large", ::toTheLanguages) { Settings(language = "de", scale = 2f) }
     }
 
-    private val toTheAudio = { press(listOf(Key.DirectionRight, Key.DirectionCenter)) }
+    private val toTheAudio = { pressFromPlayback(listOf(Key.DirectionRight, Key.DirectionCenter)) }
 
-    private val toTheSubtitles = { press(listOf(Key.DirectionRight, Key.DirectionDown, Key.DirectionCenter)) }
+    private val toTheSubtitles = { pressFromPlayback(listOf(Key.DirectionRight, Key.DirectionDown, Key.DirectionCenter)) }
 
     @Test
     fun theLanguagesOfTheTracksInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
-        screenshot("settings-tracks-$language", { press(listOf(Key.DirectionRight, Key.DirectionDown)) }) { Settings(language = language, isPlaying = true) }
+        screenshot("settings-tracks-$language", { pressFromPlayback(listOf(Key.DirectionRight, Key.DirectionDown)) }) { Settings(language = language, isPlaying = true) }
     }
 
     @Test
     fun theLanguagesOfTheTracksInLargeTexts() =
-        screenshot("settings-tracks-large", { press(listOf(Key.DirectionRight, Key.DirectionDown)) }) { Settings(language = "de", scale = 2f, isPlaying = true) }
+        screenshot("settings-tracks-large", { pressFromPlayback(listOf(Key.DirectionRight, Key.DirectionDown)) }) { Settings(language = "de", scale = 2f, isPlaying = true) }
 
     @Test
     fun theAudioInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language -> screenshot("settings-audio-$language", toTheAudio) { Settings(language = language) } }
@@ -330,7 +397,7 @@ class SettingsScreenshotTest : ScreenshotTest() {
         screenshot("settings-subtitles-large", toTheSubtitles) { Settings(language = "de", scale = 2f) }
     }
 
-    private val toTheIdleStop = { press(listOf(Key.DirectionRight, Key.DirectionDown, Key.DirectionDown, Key.DirectionCenter)) }
+    private val toTheIdleStop = { pressFromPlayback(listOf(Key.DirectionRight, Key.DirectionDown, Key.DirectionDown, Key.DirectionCenter)) }
 
     @Test
     fun theIdleStopInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language -> screenshot("settings-idle-stop-$language", toTheIdleStop) { Settings(language = language) } }
@@ -391,7 +458,7 @@ class SettingsScreenshotTest : ScreenshotTest() {
     fun theColoursInLargeTexts() = screenshot("settings-colours-large", { toTheColours(); press(List(3) { Key.DirectionDown }) }) { Settings(language = "de", scale = 2f, isPlaying = true) }
 
     @Test
-    fun theAccounts() = screenshot("settings-accounts", { press(List(4) { Key.DirectionDown } + Key.DirectionRight) }) { Settings() }
+    fun theAccounts() = screenshot("settings-accounts", { pressFromPlayback(List(4) { Key.DirectionDown } + Key.DirectionRight) }) { Settings() }
 
     @Test
     fun theButtons() = screenshots("settings-remote", ::toTheRed) { level -> Settings(level) }
@@ -409,7 +476,7 @@ class SettingsScreenshotTest : ScreenshotTest() {
 
     private val toTheLearned = { toTheLearning(); press(listOf(Key(RemoteKeys.COLOURS.first())) + List(3) { Key.DirectionDown }) }
 
-    private val toTheProtected = { press(List(3) { Key.DirectionDown } + Key.DirectionRight + Key.DirectionCenter + List(2) { Key.DirectionRight } + Key.DirectionCenter) }
+    private val toTheProtected = { pressFromPlayback(List(3) { Key.DirectionDown } + Key.DirectionRight + Key.DirectionCenter + List(2) { Key.DirectionRight } + Key.DirectionCenter) }
 
     @Test
     fun learningAButtonInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language -> screenshot("settings-remote-learning-$language", toTheLearning) { Settings(language = language) } }
@@ -427,7 +494,7 @@ class SettingsScreenshotTest : ScreenshotTest() {
 
     /** What a long Back does, in the column for every screen. */
     private val toTheLongBack = {
-        press(List(3) { Key.DirectionDown } + listOf(Key.DirectionRight, Key.DirectionCenter, Key.DirectionUp, Key.DirectionRight, Key.DirectionDown))
+        pressFromPlayback(List(3) { Key.DirectionDown } + listOf(Key.DirectionRight, Key.DirectionCenter, Key.DirectionUp, Key.DirectionRight, Key.DirectionDown))
         press(List(5) { Key.DirectionDown } + listOf(Key.DirectionLeft, Key.DirectionCenter))
     }
 
@@ -439,10 +506,10 @@ class SettingsScreenshotTest : ScreenshotTest() {
 
     @Test
     fun theSectionOfTheRemoteInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
-        screenshot("settings-remote-section-$language", { press(List(3) { Key.DirectionDown } + Key.DirectionRight) }) { Settings(language = language, isPlaying = true) }
+        screenshot("settings-remote-section-$language", { pressFromPlayback(List(3) { Key.DirectionDown } + Key.DirectionRight) }) { Settings(language = language, isPlaying = true) }
     }
 
-    private val toTheTests = { press(List(6) { Key.DirectionDown } + Key.DirectionRight) }
+    private val toTheTests = { pressFromPlayback(List(6) { Key.DirectionDown } + Key.DirectionRight) }
 
     private val toTheImport = { toTheTests(); press(List(2) { Key.DirectionDown }) }
 
@@ -483,7 +550,7 @@ class SettingsScreenshotTest : ScreenshotTest() {
     }
 
     @Test
-    fun theDelaysInFrench() = screenshot("settings-remote-delay-fr", { press(List(3) { Key.DirectionDown } + listOf(Key.DirectionRight, Key.DirectionDown, Key.DirectionCenter)) }) { Settings() }
+    fun theDelaysInFrench() = screenshot("settings-remote-delay-fr", { pressFromPlayback(List(3) { Key.DirectionDown } + listOf(Key.DirectionRight, Key.DirectionDown, Key.DirectionCenter)) }) { Settings() }
 
     @Test
     fun theExportOfTheChannelsInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
@@ -492,23 +559,23 @@ class SettingsScreenshotTest : ScreenshotTest() {
         }
     }
 
-    private val toClearRecent = listOf(Key.DirectionDown, Key.DirectionRight) + List(7) { Key.DirectionDown }
+    private val toClearRecent = listOf(Key.DirectionDown, Key.DirectionRight) + List(8) { Key.DirectionDown }
 
     @Test
     fun theClearRecentLineInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
-        screenshot("settings-clear-recent-$language", { press(toClearRecent) }) { Settings(language = language) }
+        screenshot("settings-clear-recent-$language", { pressFromPlayback(toClearRecent) }) { Settings(language = language) }
     }
 
     @Test
     fun theClearRecentQuestionInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
-        screenshot("settings-clear-recent-ask-$language", { press(toClearRecent + Key.DirectionCenter) }) { Settings(language = language) }
+        screenshot("settings-clear-recent-ask-$language", { pressFromPlayback(toClearRecent + Key.DirectionCenter) }) { Settings(language = language) }
     }
 
     @Test
-    fun theHiddenItems() = screenshots("settings-hidden", { press(listOf(Key.DirectionDown, Key.DirectionRight, Key.DirectionCenter)) }) { level -> Settings(level) }
+    fun theHiddenItems() = screenshots("settings-hidden", { pressFromPlayback(listOf(Key.DirectionDown, Key.DirectionRight, Key.DirectionCenter)) }) { level -> Settings(level) }
 
     @Test
-    fun theHiddenItemsInLargeTexts() = screenshot("settings-hidden-large", { press(listOf(Key.DirectionDown, Key.DirectionRight, Key.DirectionCenter)) }) { Settings(language = "de", scale = 2f) }
+    fun theHiddenItemsInLargeTexts() = screenshot("settings-hidden-large", { pressFromPlayback(listOf(Key.DirectionDown, Key.DirectionRight, Key.DirectionCenter)) }) { Settings(language = "de", scale = 2f) }
 
     @Test
     fun theReminders() = screenshots("settings-reminders", ::toTheReminders) { level -> Settings(level) }
@@ -547,7 +614,7 @@ class SettingsScreenshotTest : ScreenshotTest() {
     fun theRenamedChannelsInLargeTexts() = screenshot("settings-renames-large", ::toTheRenames) { Settings(language = "de", scale = 2f) }
 
     /** On the names shown simplified, whose text says all it does. */
-    private fun toTheShownNames() = press(listOf(Key.DirectionDown, Key.DirectionRight) + List(6) { Key.DirectionDown })
+    private fun toTheShownNames() = pressFromPlayback(listOf(Key.DirectionDown, Key.DirectionRight) + List(7) { Key.DirectionDown })
 
     @Test
     fun theShownNamesInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language -> screenshot("settings-shown-names-$language", ::toTheShownNames) { Settings(language = language) } }

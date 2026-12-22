@@ -75,10 +75,11 @@ class ScreenMarginTest : ProfilesAppTest() {
     /**
      * At 5 %, all that [screen] shows is within the margin, and no two texts that were apart meet: the screen is reduced as a whole. A
      * text is drawn in whole pixels of a smaller size, its width and its lines are its own: they are not compared one by one.
+     *
+     * @param lastRead what [screen] says once it has read all it shows, null for one that reads nothing: it must not come between two measures.
      */
-    private fun assertKeptWithin(screen: String, atLeast: Int = 3) {
-        // What a screen reads comes after it.
-        compose.waitUntil(TIMEOUT_MS) { elements().size >= atLeast }
+    private fun assertKeptWithin(screen: String, atLeast: Int = 3, lastRead: String? = null) {
+        compose.waitUntil(TIMEOUT_MS) { elements().size >= atLeast && (lastRead == null || compose.onAllNodes(hasText(lastRead)).fetchSemanticsNodes().isNotEmpty()) }
         compose.waitForIdle()
         val before = elements()
         assertTrue("$screen shows ${before.size}", before.size >= atLeast)
@@ -131,14 +132,15 @@ class ScreenMarginTest : ProfilesAppTest() {
     private fun everyScreen() {
         graph = app.start()
         showPortal()
-        assertKeptWithin("list")
+        assertKeptWithin("list", lastRead = NO_PROGRAMME)
         key(Key.Guide)
         awaitTag(GUIDE_TAG)
-        assertKeptWithin("guide")
+        assertKeptWithin("guide", lastRead = NO_PROGRAMME)
         repeat(2) { back() }
+        fromTheRailToTheList()
         awaitCursor("Delta")
-        openSettings()
-        listOf("Lecture", "Guide et liste", "Apparence", "Télécommande", "Comptes et coffre", "Application").forEach {
+        openSettings("Aide")
+        listOf("Aide", "Lecture", "Guide et liste", "Apparence", "Télécommande", "Comptes et coffre", "Application").forEach {
             toSection(it)
             assertKeptWithin("settings, $it")
         }
@@ -154,7 +156,8 @@ class ScreenMarginTest : ProfilesAppTest() {
         awaitTag(SEARCH_TAG)
         assertKeptWithin("search", atLeast = 2)
         back()
-        press(Remote.RIGHT, Remote.RIGHT)
+        assertKeptWithin("rail")
+        fromTheRailToTheList()
         awaitCursor("Delta")
 
         press(Remote.OK)
@@ -166,11 +169,11 @@ class ScreenMarginTest : ProfilesAppTest() {
         compose.onNodeWithTag(INSET_TAG).assertExists()
         // The test server refuses the stream: its message comes once the player gave up, and must not come between two measures.
         compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText(REFUSED)).fetchSemanticsNodes().isNotEmpty() }
-        assertKeptWithin("list over what plays")
+        assertKeptWithin("list over what plays", lastRead = NO_PROGRAMME)
         key(Key.Guide)
         awaitTag(GUIDE_TAG)
         compose.onNodeWithTag(INSET_TAG).assertExists()
-        assertKeptWithin("guide over what plays")
+        assertKeptWithin("guide over what plays", lastRead = NO_PROGRAMME)
     }
 
     @Test
@@ -287,6 +290,9 @@ class ScreenMarginTest : ProfilesAppTest() {
 
     private companion object {
         const val REFUSED = "Le fournisseur ne délivre pas cette chaîne."
+
+        /** Neither the list nor the guide says it before the programmes of the channel were read. */
+        const val NO_PROGRAMME = "Aucun programme dans le guide"
 
         const val TEXT = "text: "
     }

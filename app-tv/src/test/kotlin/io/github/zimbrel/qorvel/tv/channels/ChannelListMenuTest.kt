@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.unit.LayoutDirection
 import io.github.zimbrel.qorvel.core.db.HiddenItem
 import io.github.zimbrel.qorvel.core.model.ChannelRanking
 import io.github.zimbrel.qorvel.core.overlay.Channel
@@ -51,6 +52,17 @@ internal class ChannelListMenuTest : OrganizedListTest() {
         press(Key.DirectionDown)
         assertTrue("12 Stade" in textsOf(LIST_CURSOR_TAG).single())
         assertEquals(emptyList<OrganizeGesture<Channel>>(), gestures)
+    }
+
+    /** The arrow named is the one that closes. */
+    @Test
+    fun rightToLeftTheMenuClosesWithTheRightArrow() {
+        show(direction = LayoutDirection.Rtl)
+        holdOk()
+        compose.onNodeWithText("OK : choisir · Droite ou Retour : fermer").assertIsDisplayed()
+        press(Key.DirectionRight)
+        assertFalse(isMenuShown())
+        assertEquals(emptyList<String>(), events)
     }
 
     /** The key given to closing the list closes it from wherever the remote is in it, on what it was on. */
@@ -109,7 +121,7 @@ internal class ChannelListMenuTest : OrganizedListTest() {
         assertEquals(
             listOf(
                 "Ajouter aux favoris", "Ajouter à « Soir »", "Ajouter à « Nuit »", "Nouveau groupe avec cette chaîne", "Renommer", "Changer le logo",
-                "Déplacer dans la liste", "Masquer Hexa", "Masquer le groupe « France »", "Masquer le thème « Autres »", "Sélectionner plusieurs", "Éléments masqués…",
+                "Déplacer dans la liste", "Masquer Hexa", "Masquer le groupe « France »", "Masquer le thème « Autres »", "Moteur de lecture…", "Sélectionner plusieurs", "Éléments masqués…",
             ),
             entries(),
         )
@@ -122,7 +134,7 @@ internal class ChannelListMenuTest : OrganizedListTest() {
         assertEquals(
             listOf(
                 "Retirer des favoris", "Ajouter à « Nuit »", "Retirer du groupe", "Nouveau groupe avec cette chaîne", "Renommer", "Changer le logo",
-                "Déplacer dans la liste", "Masquer Stade", "Masquer le pays « France »", "Sélectionner plusieurs", "Éléments masqués…",
+                "Déplacer dans la liste", "Masquer Stade", "Masquer le pays « France »", "Moteur de lecture…", "Sélectionner plusieurs", "Éléments masqués…",
             ),
             entries(),
         )
@@ -139,7 +151,7 @@ internal class ChannelListMenuTest : OrganizedListTest() {
         // Out of the country, from the top, then under the favourites.
         press(Key.DirectionLeft)
         repeat(9) { press(Key.DirectionUp) }
-        press(Key.DirectionDown, Key.DirectionDown, Key.DirectionDown)
+        press(Key.DirectionDown, Key.DirectionDown)
         holdOk()
         assertEquals(listOf("Renommer", "Déplacer dans la liste", "Supprimer « Soir »", "Nouveau groupe", "Sélectionner plusieurs", "Éléments masqués…"), entries())
     }
@@ -300,7 +312,7 @@ internal class ChannelListMenuTest : OrganizedListTest() {
     fun aCountryHiddenFromItsGroupIsToldAsACountry() {
         show()
         press(Key.DirectionLeft)
-        compose.onNodeWithText("Droite : chaînes · OK long : menu · Gauche : classer").assertIsDisplayed()
+        compose.onNodeWithText("Droite : chaînes · OK long : menu · Gauche : menu principal").assertIsDisplayed()
         holdOk()
         choose("Masquer le groupe « France »")
         assertTold("Pays masqué : France", offersUndo = true)

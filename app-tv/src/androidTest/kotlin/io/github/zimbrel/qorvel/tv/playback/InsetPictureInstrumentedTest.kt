@@ -8,8 +8,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.test.core.app.ActivityScenario
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.zimbrel.qorvel.core.device.EngineChoice
 import io.github.zimbrel.qorvel.core.db.OnAir
 import io.github.zimbrel.qorvel.core.device.RenderLevel
 import io.github.zimbrel.qorvel.core.model.ChannelRanking
@@ -23,6 +23,7 @@ import io.github.zimbrel.qorvel.tv.channels.ChannelListState
 import io.github.zimbrel.qorvel.tv.channels.ChannelLists
 import io.github.zimbrel.qorvel.tv.channels.LIST_INSET
 import io.github.zimbrel.qorvel.tv.channels.RankedList
+import io.github.zimbrel.qorvel.tv.live.LiveEngines
 import io.github.zimbrel.qorvel.tv.live.LiveInset
 import io.github.zimbrel.qorvel.tv.live.LiveScreen
 import io.github.zimbrel.qorvel.tv.live.LiveSource
@@ -30,61 +31,40 @@ import io.github.zimbrel.qorvel.tv.live.WatchedChannels
 import io.github.zimbrel.qorvel.tv.live.openLive
 import io.github.zimbrel.qorvel.tv.organize.ListOrganizer
 import io.github.zimbrel.qorvel.tv.player.PlaybackItem
-import io.github.zimbrel.qorvel.tv.player.media3.Media3PlaybackEngine
 import io.github.zimbrel.qorvel.tv.ui.theme.QorvelTheme
 import java.net.InetAddress
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Clock
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
-import mockwebserver3.Dispatcher
-import mockwebserver3.MockResponse
-import mockwebserver3.MockResponseBody
 import mockwebserver3.MockWebServer
-import mockwebserver3.RecordedRequest
 import okhttp3.OkHttpClient
-import okio.BufferedSink
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
-/** The picture goes from the whole screen to a corner and back with the production engine, on one request. Read from screenshots. */
-@RunWith(AndroidJUnit4::class)
-class InsetPictureInstrumentedTest {
+/** The picture goes from the whole screen to a corner and back with each production engine, on one request. Read from screenshots. */
+@RunWith(Parameterized::class)
+class InsetPictureInstrumentedTest(private val engineChoice: EngineChoice) {
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val server = MockWebServer()
-    private val over = CountDownLatch(1)
+    private val endless = EndlessStreams()
 
     @Before
     fun setUp() {
-        val streams = TestStreams.dispatcher()
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse = streams.dispatch(request).run { newBuilder().body(Endless(checkNotNull(body))).build() }
-        }
+        server.dispatcher = endless
         server.start(InetAddress.getByName(LOOPBACK), 0)
     }
 
     @After
     fun tearDown() {
-        over.countDown()
         server.close()
-    }
-
-    /** A live does not end: [stream], then nothing more on a connection that stays open. */
-    private inner class Endless(private val stream: MockResponseBody) : MockResponseBody {
-        override val contentLength = -1L
-
-        override fun writeTo(sink: BufferedSink) {
-            stream.writeTo(sink)
-            sink.flush()
-            over.await(TIMEOUT_MS * 4, TimeUnit.MILLISECONDS)
-        }
     }
 
     @Test
@@ -101,8 +81,9 @@ class InsetPictureInstrumentedTest {
                     onAir = { _, _ -> flowOf(OnAir.NOTHING) },
                     clock = Clock.System,
                     renderLevel = flowOf(RenderLevel.LIGHT),
-                    engine = { context -> Media3PlaybackEngine(context, OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build(), "QorveL-test/0") },
+                    engine = { context -> everyEngine(context, OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()) },
                     watched = WatchedChannels(emptyFlow()) { _, _ -> },
+                    engines = LiveEngines(flowOf(mapOf(channel to engineChoice))) {},
                 )
                 activity.setContent {
                     QorvelTheme {
@@ -153,11 +134,15 @@ class InsetPictureInstrumentedTest {
         }
     }
 
-    private companion object {
-        const val LOOPBACK = "127.0.0.1"
-        const val TIMEOUT_MS = 20_000L
-        const val SAMPLE_MS = 100L
-        const val BRIGHT = 180
-        const val DARK = 90
+    internal companion object {
+        @JvmStatic
+        @Parameterized.Parameters(name = "{0}")
+        fun engines() = EVERY_ENGINE
+
+        private const val LOOPBACK = "127.0.0.1"
+        private const val TIMEOUT_MS = 20_000L
+        private const val SAMPLE_MS = 100L
+        private const val BRIGHT = 180
+        private const val DARK = 90
     }
 }

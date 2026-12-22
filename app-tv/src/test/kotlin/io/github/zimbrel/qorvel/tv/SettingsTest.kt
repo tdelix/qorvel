@@ -253,7 +253,7 @@ class SettingsTest : ProfilesAppTest() {
         awaitFocus("Tests")
 
         // Going up the sections, none of the others shows one of them.
-        listOf("Application", "Comptes et coffre", "Télécommande", "Apparence", "Guide et liste", "Lecture").forEach { section ->
+        listOf("Application", "Comptes et coffre", "Télécommande", "Apparence", "Guide et liste", "Lecture", "Aide").forEach { section ->
             press(Remote.UP)
             awaitFocus(section)
             tools.forEach(::assertNone)
@@ -271,6 +271,10 @@ class SettingsTest : ProfilesAppTest() {
         listOf("Éléments masqués", "Recevoir les versions de test").forEach(::assertNone)
 
         press(Remote.UP)
+        awaitFocus("Aide")
+        press(Remote.UP)
+        awaitFocus("Aide")
+        press(Remote.DOWN)
         awaitFocus("Lecture")
         press(Remote.DOWN)
         awaitFocus("Guide et liste")
@@ -301,7 +305,6 @@ class SettingsTest : ProfilesAppTest() {
         awaitFocus("Version")
         leaveSettings("Application")
         compose.onNode(hasTestTag(SETTINGS_TAG)).assertDoesNotExist()
-        press(Remote.RIGHT, Remote.RIGHT)
         awaitCursor("Delta")
     }
 
@@ -331,9 +334,9 @@ class SettingsTest : ProfilesAppTest() {
         press(Remote.LEFT)
         awaitFocus("Apparence")
         press(Remote.LEFT)
-        awaitCursor("Réglages")
+        awaitFocus("Réglages")
         compose.onNode(hasTestTag(SETTINGS_TAG)).assertDoesNotExist()
-        press(Remote.RIGHT, Remote.RIGHT)
+        fromTheRailToTheList()
         awaitCursor("Delta")
     }
 
@@ -433,8 +436,10 @@ class SettingsTest : ProfilesAppTest() {
         openSettings()
         compose.onNode(hasTestTag(INSET_TAG)).assertExists()
         back()
-        awaitCursor("Réglages")
-        back()
+        awaitFocus("Réglages")
+        fromTheRailToTheList()
+        awaitCursor("Delta")
+        press(Remote.OK)
         compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasTestTag(INSET_TAG)).fetchSemanticsNodes().isEmpty() }
         compose.onNode(hasTestTag(PLAYER_TAG)).assertExists()
     }
@@ -487,7 +492,10 @@ class SettingsTest : ProfilesAppTest() {
         awaitNoDialog()
         awaitValue("Sprache", "Deutsch")
         assertEquals("de", runBlocking { ProfileStore(graph.database.await(), app.clock).current().uiLanguage })
-        leaveSettings("Darstellung", "Einstellungen")
+        back()
+        awaitFocus("Darstellung")
+        back()
+        awaitFocus("Einstellungen")
         await("Suchen")
         assertNone("Rechercher")
 
@@ -495,10 +503,10 @@ class SettingsTest : ProfilesAppTest() {
         graph = app.start(key)
         show()
         awaitCursor("Delta")
-        press(Remote.LEFT, Remote.LEFT)
-        awaitCursor("Einstellungen")
+        press(Remote.LEFT, Remote.LEFT, Remote.UP)
+        awaitFocus("Einstellungen")
         press(Remote.OK)
-        awaitFocus("Wiedergabe")
+        awaitFocus("Hilfe")
         toSection("Darstellung")
         press(Remote.RIGHT, Remote.OK)
         awaitValue("Deutsch", "Aktiv")
@@ -780,10 +788,10 @@ class SettingsTest : ProfilesAppTest() {
             assertTrue(graph.useProfile(child).await())
         }
         compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("Tout est masqué", substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        press(Remote.LEFT, Remote.DOWN)
-        awaitCursor("Réglages")
+        press(Remote.LEFT, Remote.UP)
+        awaitFocus("Réglages")
         press(Remote.OK)
-        awaitFocus("Lecture")
+        awaitFocus("Aide")
         toSection("Guide et liste")
         press(Remote.RIGHT, Remote.OK)
         compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasTestTag(PANEL_CURSOR_TAG)).fetchSemanticsNodes().isNotEmpty() }

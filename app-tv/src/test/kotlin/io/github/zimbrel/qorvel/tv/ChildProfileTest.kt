@@ -128,7 +128,7 @@ class ChildProfileTest : ProfilesAppTest() {
         graph = app.start()
         showPortal()
         shown(child())
-        repeat(2) { back() }
+        repeat(3) { back() }
         compose.waitUntilExactlyOneExists(hasTestTag(QUIT_DIALOG_TAG), TIMEOUT_MS)
         compose.onNode(hasTestTag(PIN_FIELD_TAG)).assertDoesNotExist()
         compose.onNode(hasText("Ajouter une source")).assertDoesNotExist()
@@ -153,7 +153,7 @@ class ChildProfileTest : ProfilesAppTest() {
         shown(child())
         toTheSettings()
         press(Remote.OK)
-        awaitFocus("Lecture")
+        awaitFocus("Aide")
         compose.onNode(hasTestTag(PIN_FIELD_TAG)).assertDoesNotExist()
         toSection("Comptes et coffre")
         press(Remote.RIGHT)
@@ -202,7 +202,7 @@ class ChildProfileTest : ProfilesAppTest() {
         choose("Masquer Delta")
         awaitCursor("Epsilon")
         choose("Masquer Epsilon")
-        await("Tout est masqué · OK long : éléments masqués")
+        await("Tout est masqué · OK long : éléments masqués · Gauche : menu principal")
         holdOk()
         compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasTestTag(PANEL_CURSOR_TAG)).fetchSemanticsNodes().isNotEmpty() }
         press(Remote.OK)
@@ -390,7 +390,7 @@ class ChildProfileTest : ProfilesAppTest() {
         choose("Masquer Delta")
         awaitCursor("Epsilon")
         choose("Masquer Epsilon")
-        await("Tout est masqué · OK long : éléments masqués")
+        await("Tout est masqué · OK long : éléments masqués · Gauche : menu principal")
         holdOk()
         compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasTestTag(PANEL_CURSOR_TAG)).fetchSemanticsNodes().isNotEmpty() }
         press(Remote.OK)

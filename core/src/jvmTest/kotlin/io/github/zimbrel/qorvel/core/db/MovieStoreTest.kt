@@ -50,6 +50,30 @@ class MovieStoreTest {
     }
 
     @Test
+    fun aSearchFindsTheTitlesThatHoldTheTextWhateverItsCaseAndStopsAtItsLimit() = test {
+        store.write(
+            sourceId, CATEGORIES,
+            listOf(ReadMovie("1", "The Zebra", "21", null, "mkv"), ReadMovie("2", "zeBRa 2", null, null, "mp4"), ReadMovie("3", "Other", "21", null, "mkv")).asFlow(),
+        )
+
+        assertEquals(listOf("1", "2"), store.search(sourceId, "ZEBRA").map { it.key })
+        assertEquals(1, store.search(sourceId, "zebra", limit = 1).size)
+        assertEquals(emptyList(), store.search(sourceId, "nothing"))
+    }
+
+    @Test
+    fun aSearchTreatsPercentAndUnderscoreAsPlainCharacters() = test {
+        store.write(
+            sourceId, CATEGORIES,
+            listOf(ReadMovie("1", "100% Fictive", null, null, "mkv"), ReadMovie("2", "Plain", null, null, "mkv"), ReadMovie("3", "a_b", null, null, "mkv")).asFlow(),
+        )
+
+        assertEquals(listOf("1"), store.search(sourceId, "%").map { it.key })
+        assertEquals(listOf("3"), store.search(sourceId, "_").map { it.key })
+        assertEquals(emptyList(), store.search("another-source", "plain"))
+    }
+
+    @Test
     fun aMovieIsReadByItsKeyAndAnotherSourceHasNoneOfIt() = test {
         val other = sources.add(SourceType.XTREAM, "Other", SourceAddress("other.invalid"))
         store.write(sourceId, CATEGORIES, MOVIES.asFlow())

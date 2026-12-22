@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.zimbrel.qorvel.core.device.EngineChoice
 import io.github.zimbrel.qorvel.core.device.RenderLevel
 import io.github.zimbrel.qorvel.core.overlay.Channel
 import io.github.zimbrel.qorvel.core.overlay.Country
@@ -31,7 +32,11 @@ import io.github.zimbrel.qorvel.resources.Res
 import io.github.zimbrel.qorvel.resources.menu_add_favourite
 import io.github.zimbrel.qorvel.resources.menu_add_to_group
 import io.github.zimbrel.qorvel.resources.menu_change_logo
+import io.github.zimbrel.qorvel.resources.menu_choose_engine
 import io.github.zimbrel.qorvel.resources.menu_delete_group
+import io.github.zimbrel.qorvel.resources.menu_engine_automatic
+import io.github.zimbrel.qorvel.resources.menu_engine_libvlc
+import io.github.zimbrel.qorvel.resources.menu_engine_media3
 import io.github.zimbrel.qorvel.resources.menu_hidden_items
 import io.github.zimbrel.qorvel.resources.menu_hide_channel
 import io.github.zimbrel.qorvel.resources.menu_hide_country
@@ -143,6 +148,8 @@ private fun OrganizeMenu<Channel>.title(ranked: RankedList, lists: ChannelLists)
 internal fun OrganizeMenu<Channel>.label(entry: MenuEntry, ranked: RankedList, lists: ChannelLists): String = when (entry) {
     is AddToGroup -> stringResource(Res.string.menu_add_to_group, ranked.titleOf(entry.group))
     is SeparateVariant -> lists.channels[channel]?.variants?.firstOrNull { it.channel == entry.channel }?.name.orEmpty()
+    is UseEngine -> engineName(entry.engine)
+    MenuAction.CHOOSE_ENGINE -> stringResource(Res.string.menu_choose_engine)
     MenuAction.SEPARATE_VARIANT -> stringResource(Res.string.menu_separate_variant)
     MenuAction.REGROUP_VARIANTS -> stringResource(Res.string.menu_regroup_variants)
     MenuAction.ADD_FAVOURITE -> stringResource(Res.string.menu_add_favourite)
@@ -161,6 +168,15 @@ internal fun OrganizeMenu<Channel>.label(entry: MenuEntry, ranked: RankedList, l
     MenuAction.SELECT_MANY -> stringResource(Res.string.menu_select_many)
     is BatchAction, is SelectionEntry -> selectionLabel(entry)
 }
+
+@Composable
+internal fun engineName(engine: EngineChoice): String = stringResource(
+    when (engine) {
+        EngineChoice.AUTOMATIC -> Res.string.menu_engine_automatic
+        EngineChoice.MEDIA3 -> Res.string.menu_engine_media3
+        EngineChoice.LIBVLC -> Res.string.menu_engine_libvlc
+    },
+)
 
 @Composable
 internal fun RankedList.titleOf(key: String): String = groups.indexOfFirst { it.key == key }.let { if (it < 0) "" else fullTitle(it) }

@@ -257,7 +257,7 @@ private fun RowScope.ActionCell(mapping: RemoteMapping, context: RemoteContext?,
     )
 
 @Composable
-private fun Cell(text: String, isUnderRemote: Boolean, isMarked: Boolean, modifier: Modifier) = Box(
+internal fun Cell(text: String, isUnderRemote: Boolean, isMarked: Boolean, modifier: Modifier) = Box(
     modifier
         .padding(1.dp)
         .background(if (isUnderRemote) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(CadranRadius.RowMin))
@@ -277,7 +277,7 @@ private fun Cell(text: String, isUnderRemote: Boolean, isMarked: Boolean, modifi
 }
 
 /** Right to left, the arrows go to what they point at. */
-private fun tableKey(key: Key, direction: LayoutDirection): TableKey? = when (key) {
+internal fun tableKey(key: Key, direction: LayoutDirection): TableKey? = when (key) {
     Key.DirectionUp -> TableKey.UP
     Key.DirectionDown -> TableKey.DOWN
     Key.DirectionLeft -> if (direction == LayoutDirection.Ltr) TableKey.LEFT else TableKey.RIGHT

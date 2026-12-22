@@ -3,20 +3,21 @@ package io.github.zimbrel.qorvel.tv.playback
 import android.graphics.SurfaceTexture
 import android.os.SystemClock
 import android.view.Surface
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.zimbrel.qorvel.core.device.EngineChoice
 import io.github.zimbrel.qorvel.teststreams.TestStreams
 import io.github.zimbrel.qorvel.tv.live.LivePlayer
 import io.github.zimbrel.qorvel.tv.live.openLive
+import io.github.zimbrel.qorvel.tv.player.PlaybackEngine
 import io.github.zimbrel.qorvel.tv.player.PlaybackItem
 import io.github.zimbrel.qorvel.tv.player.PlaybackState
 import io.github.zimbrel.qorvel.tv.player.StreamGate
-import io.github.zimbrel.qorvel.tv.player.media3.Media3PlaybackEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import mockwebserver3.MockWebServer
@@ -25,6 +26,7 @@ import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -32,8 +34,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * A live stream whose server falls silent halfway, its connection left open, on the API 24 emulator and its own decoders: the player
  * sees the picture stop, closes the stream and opens the channel again, whose picture comes back.
  */
-@RunWith(AndroidJUnit4::class)
-class StallReconnectInstrumentedTest {
+@RunWith(Parameterized::class)
+class StallReconnectInstrumentedTest(private val engineChoice: EngineChoice) {
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val server = MockWebServer()
@@ -42,7 +44,7 @@ class StallReconnectInstrumentedTest {
     private val surfaceTexture = SurfaceTexture(0)
     private val surface = Surface(surfaceTexture)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private lateinit var engine: Media3PlaybackEngine
+    private lateinit var engine: PlaybackEngine<Surface>
     private val addresses = AtomicInteger()
 
     @After
@@ -63,9 +65,9 @@ class StallReconnectInstrumentedTest {
         // Built off the main thread, from the literal address: no reverse lookup there.
         val url = "http://$LOOPBACK:${server.port}${stream.path}"
         instrumentation.runOnMainSync {
-            engine = Media3PlaybackEngine(instrumentation.targetContext, okHttp, "QorveL-Test/1.0", gate)
+            engine = everyEngine(instrumentation.targetContext, okHttp, gate)
             engine.setSurface(surface)
-            val player = LivePlayer(engine, MutableStateFlow(openLive("one"))) {
+            val player = LivePlayer(engine, MutableStateFlow(openLive("one")), engineOf = { flowOf(engineChoice) }) {
                 runInterruptible(Dispatchers.IO) { gate.awaitClosed() }
                 addresses.incrementAndGet()
                 PlaybackItem(url)
@@ -92,10 +94,14 @@ class StallReconnectInstrumentedTest {
         }
     }
 
-    private companion object {
-        const val LOOPBACK = "127.0.0.1"
-        const val FIRST_PICTURE_MS = 20_000L
-        const val PICTURE_BACK_MS = 15_000L
-        const val POLL_MS = 100L
+    internal companion object {
+        @JvmStatic
+        @Parameterized.Parameters(name = "{0}")
+        fun engines() = EVERY_ENGINE
+
+        private const val LOOPBACK = "127.0.0.1"
+        private const val FIRST_PICTURE_MS = 20_000L
+        private const val PICTURE_BACK_MS = 15_000L
+        private const val POLL_MS = 100L
     }
 }

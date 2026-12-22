@@ -117,7 +117,10 @@ class GuideFromLiveTest {
         // To the column of the groups first, over what plays on.
         compose.onNodeWithTag(GUIDE_GROUPS_TAG).assertExists()
         compose.onNodeWithTag(INSET_TAG).assertExists()
-        press(Key.Back)
+        // Then to the rail, which leads to the list, on what plays.
+        press(listOf(Key.Back, Key.DirectionCenter))
+        compose.waitUntilExactlyOneExists(hasTestTag(LIST_CURSOR_TAG) and hasText("Beta"), TIMEOUT_MS)
+        press(Key.DirectionCenter)
         compose.onNodeWithTag(GUIDE_TAG).assertDoesNotExist()
         compose.onNodeWithTag(INSET_TAG).assertDoesNotExist()
         compose.onNodeWithTag(PLAYER_TAG).assertIsFocused()
@@ -163,7 +166,7 @@ class GuideFromLiveTest {
         assertEquals("the replay is not asked again", listOf("/alpha.ts", "/beta.ts", "/replay/${film.toEpochSecond()}.ts"), streams())
     }
 
-    /** It opens on what plays in the window, wherever the list is, and Back gives the list back, the window playing on. */
+    /** It opens on what plays in the window, wherever the list is, and Back leads to the rail, then to the list on what plays, the window playing on. */
     @Test
     fun theGuideKeyOpensItFromTheListOverWhatPlays() {
         show()
@@ -173,14 +176,14 @@ class GuideFromLiveTest {
         press(listOf(Key.DirectionDown, Key.Guide))
         awaitTitle("Journal")
         compose.onNodeWithTag(INSET_TAG).assertExists()
-        press(listOf(Key.Back, Key.Back))
+        press(listOf(Key.Back, Key.Back, Key.DirectionCenter))
         compose.onNodeWithTag(CHANNEL_LIST_TAG).assertIsFocused()
-        compose.waitUntilExactlyOneExists(hasTestTag(LIST_CURSOR_TAG) and hasText("Beta"), TIMEOUT_MS)
+        compose.waitUntilExactlyOneExists(hasTestTag(LIST_CURSOR_TAG) and hasText("Alpha"), TIMEOUT_MS)
         compose.onNodeWithTag(INSET_TAG).assertExists()
         assertEquals(listOf("/alpha.ts"), streams())
     }
 
-    /** Nothing plays: Back gives the list back, where it was. */
+    /** Nothing plays: by the rail, the list is given back where it was. */
     @Test
     fun theGuideKeyOpensItFromTheListToo() {
         show()
@@ -189,7 +192,7 @@ class GuideFromLiveTest {
         // The window is there, empty.
         compose.onNodeWithTag(INSET_TAG).assertExists()
         compose.onNodeWithTag(CHANNEL_LIST_TAG).assertDoesNotExist()
-        press(listOf(Key.Back, Key.Back))
+        press(listOf(Key.Back, Key.Back, Key.DirectionCenter))
         compose.onNodeWithTag(GUIDE_TAG).assertDoesNotExist()
         compose.waitUntilExactlyOneExists(hasTestTag(LIST_CURSOR_TAG) and hasText("Beta"), TIMEOUT_MS)
         assertEquals(emptyList<String>(), streams())

@@ -38,6 +38,9 @@ class LocalStreamServer : AutoCloseable {
     val lostMidway = PlaybackItem(url(LOST_PATH))
     val unreachable = PlaybackItem(url("/streams/none.ts"))
 
+    /** The paths served so far, oldest first. */
+    fun paths(): List<String> = requests.map { it.url.encodedPath }
+
     /** The item among [playable], [otherPlayable], [subtitled], [lostMidway] and [unreachable] whose stream was requested last. */
     fun lastRequested(): PlaybackItem? {
         val path = requests.lastOrNull()?.url?.encodedPath ?: return null

@@ -8,7 +8,7 @@ import java.io.ByteArrayOutputStream
  * there is no video (an HLS audio rendition). Continuity counters run across the whole stream, so
  * the segments cut from it by [mark] follow on from each other.
  */
-internal class TsMuxer(private val audioLanguages: List<String>, private val withVideo: Boolean = true, private val subtitleLanguage: String? = null) {
+internal class TsMuxer(private val audioLanguages: List<String>, private val withVideo: Boolean = true, private val subtitles: BroadcastSubtitles? = null) {
     private val out = ByteArrayOutputStream()
     private val continuity = IntArray(0x2000)
     private val pcrPid: Int
@@ -33,11 +33,7 @@ internal class TsMuxer(private val audioLanguages: List<String>, private val wit
             val descriptor = byteArrayOf(0x0A, 4) + language.toByteArray(Charsets.US_ASCII) + byteArrayOf(0)
             program.stream(STREAM_TYPE_AAC_ADTS, audioPid(index), descriptor)
         }
-        subtitleLanguage?.let { language ->
-            // subtitling_descriptor: normal subtitles, one page, no ancillary one.
-            val page = byteArrayOf(0, DvbSubtitle.PAGE.toByte())
-            program.stream(STREAM_TYPE_PRIVATE, PID_SUBTITLE, byteArrayOf(0x59, 8) + language.toByteArray(Charsets.US_ASCII) + byteArrayOf(0x10) + page + page)
-        }
+        subtitles?.let { program.stream(STREAM_TYPE_PRIVATE, PID_SUBTITLE, it.descriptor) }
         section(PID_PMT, psi(0x02, PROGRAM_NUMBER, program.toByteArray()))
     }
 
@@ -51,9 +47,9 @@ internal class TsMuxer(private val audioLanguages: List<String>, private val wit
         pes(pid, STREAM_ID_AUDIO + index, frames, pts, pcr = if (pid == pcrPid) pts - PCR_LEAD else null, randomAccess = true)
     }
 
-    /** [data] of a [DvbSubtitle], from [pts] on. */
+    /** [data] of the subtitles, from [pts] on. */
     fun subtitle(data: ByteArray, pts: Long) {
-        checkNotNull(subtitleLanguage) { "no subtitle PID" }
+        checkNotNull(subtitles) { "no subtitle PID" }
         pes(PID_SUBTITLE, STREAM_ID_PRIVATE_1, data, pts, pcr = null, randomAccess = false)
     }
 

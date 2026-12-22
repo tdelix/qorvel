@@ -200,6 +200,7 @@ class ProfileStore(
     private fun deleteAll(id: String) {
         overlay.deleteProfile(id)
         database.historyQueries.deleteByProfile(id)
+        database.movieResumeQueries.deleteByProfile(id)
         database.reminderQueries.deleteByProfile(id)
         database.effectiveListQueries.deleteByProfile(id)
         if (settings.get(IN_USE) == id) database.deviceSettingQueries.deleteByKey(IN_USE)

@@ -5,6 +5,7 @@ import io.github.zimbrel.qorvel.core.db.GuideOffer
 import io.github.zimbrel.qorvel.core.db.RenameProposal
 import io.github.zimbrel.qorvel.core.db.SetAsideCopy
 import io.github.zimbrel.qorvel.core.device.RenderSetting
+import io.github.zimbrel.qorvel.core.device.StartScreen
 import io.github.zimbrel.qorvel.core.profile.PinPass
 import io.github.zimbrel.qorvel.core.profile.ViewerProfile
 import io.github.zimbrel.qorvel.tv.groups.GroupsSource
@@ -93,4 +94,7 @@ class SettingsSource(
     /** After how many hours of play with nobody at the remote playback stops on the device, now and each time it changes; null for never. */
     val idleStop: StateFlow<Int?> = MutableStateFlow(null),
     val chooseIdleStop: (hours: Int?, pass: PinPass?) -> Deferred<SettingEnd> = { _, _ -> CompletableDeferred(SettingEnd.FAILED) },
+    /** What the app opens on at its launch on the device, now and each time it changes. */
+    val startScreen: StateFlow<StartScreen> = MutableStateFlow(StartScreen.DEFAULT),
+    val chooseStartScreen: (choice: StartScreen, pass: PinPass?) -> Deferred<SettingEnd> = { _, _ -> CompletableDeferred(SettingEnd.FAILED) },
 )

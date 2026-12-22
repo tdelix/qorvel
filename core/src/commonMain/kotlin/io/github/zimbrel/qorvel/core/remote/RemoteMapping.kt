@@ -44,3 +44,22 @@ class RemoteMapping(
             ?: global[KeyPress(keyCode, gesture)]
     }
 }
+
+/** What a key may do on the picture that opens a screen where the standard navigation keeps its keys. */
+private val WAYS_OUT_OF_LIVE = setOf(
+    RemoteAction.CHANNEL_LIST,
+    RemoteAction.HIDE_OVERLAY_OR_CHANNEL_LIST,
+    RemoteAction.GUIDE,
+    RemoteAction.MINI_GUIDE,
+    RemoteAction.SEARCH,
+    RemoteAction.EXIT,
+)
+
+/**
+ * Whether a key of this mapping leads from the picture to a screen with the standard navigation, as the settings are one from the list. A
+ * mapping with none would leave a viewer locked in a channel that opens by itself.
+ */
+fun RemoteMapping.leadsOutOfLive(): Boolean {
+    val keys = (DefaultRemoteTable.bindings.keys.map { it.keyCode } + overrides.keys.map { it.keyCode } + global.keys.map { it.keyCode }).toSet()
+    return keys.any { key -> Gesture.entries.any { actionFor(RemoteContext.LIVE, key, it) in WAYS_OUT_OF_LIVE } }
+}

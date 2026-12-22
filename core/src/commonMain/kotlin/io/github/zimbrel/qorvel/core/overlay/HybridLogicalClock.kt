@@ -12,21 +12,6 @@ interface LastHlcStore {
     suspend fun save(hlc: Hlc)
 }
 
-/** What the clock answers: a new value, or a refusal the caller shows rather than an exception. */
-sealed interface HlcResult {
-    data class Issued(val hlc: Hlc) : HlcResult
-
-    /** The device clock reads earlier than the build: many boxes boot in 1970 before NTP. Nothing may be written. */
-    data class ClockBeforeBuild(val nowMillis: Long, val buildMillis: Long) : HlcResult
-
-    /**
-     * No greater value fits the format: a value seen at [Hlc.MAX_PHYSICAL_MILLIS] with the highest
-     * counter (only a forged or corrupt remote value gets there), or a device clock beyond that
-     * time. Nothing may be written.
-     */
-    data object Exhausted : HlcResult
-}
-
 /** This result, after [write] ran with the clock if one was issued. */
 internal suspend fun HlcResult.alsoIssued(write: suspend (Hlc) -> Unit): HlcResult = also { if (it is HlcResult.Issued) write(it.hlc) }
 
@@ -64,32 +49,16 @@ class HybridLogicalClock(
 
     private suspend fun issue(remote: Hlc?): HlcResult = mutex.withLock {
         val physical = clock.now().toEpochMilliseconds()
-        val build = buildTime.toEpochMilliseconds()
-        if (physical < build) return@withLock HlcResult.ClockBeforeBuild(physical, build)
-        if (physical > Hlc.MAX_PHYSICAL_MILLIS) return@withLock HlcResult.Exhausted
+        HlcStep.refusal(physical, buildTime.toEpochMilliseconds())?.let { return@withLock it }
         if (!loaded) {
             last = store.load()
             loaded = true
         }
-        val next = advance(physical, listOfNotNull(last, remote)) ?: return@withLock HlcResult.Exhausted
-        store.save(next)
-        last = next
-        HlcResult.Issued(next)
-    }
-
-    /**
-     * The standard HLC step: the highest of the physical time and the [seen] times; the counter
-     * restarts at zero on a new time, or goes one past the highest counter seen at that time.
-     * `null` when no greater value fits the format.
-     */
-    private fun advance(physical: Long, seen: List<Hlc>): Hlc? {
-        val time = maxOf(physical, seen.maxOfOrNull { it.physicalMillis } ?: physical)
-        val counterSeen = seen.filter { it.physicalMillis == time }.maxOfOrNull { it.counter }
-        return when {
-            counterSeen == null -> Hlc(time, 0, deviceId)
-            // A clock frozen for two billion events: step the time rather than overflow the counter.
-            counterSeen == Int.MAX_VALUE -> if (time < Hlc.MAX_PHYSICAL_MILLIS) Hlc(time + 1, 0, deviceId) else null
-            else -> Hlc(time, counterSeen + 1, deviceId)
+        HlcStep.next(physical, listOfNotNull(last, remote), deviceId).also { result ->
+            if (result is HlcResult.Issued) {
+                store.save(result.hlc)
+                last = result.hlc
+            }
         }
     }
 }

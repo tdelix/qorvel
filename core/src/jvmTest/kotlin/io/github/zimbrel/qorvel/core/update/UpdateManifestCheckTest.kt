@@ -79,6 +79,47 @@ class UpdateManifestCheckTest {
         assertEquals(UNIVERSAL, parsed.apkFor("universal"))
     }
 
+    @Test
+    fun anArmeabiV7aApkOverEightyMillionBytesIsNamedWithItsSize() {
+        val atLimit = V7.copy(size = 80_000_000)
+        assertEquals(emptyList(), UpdateManifestCheck.problems(manifest(atLimit), files(atLimit)))
+        val over = V7.copy(size = 80_000_001)
+        val problems = UpdateManifestCheck.problems(manifest(over), files(over))
+        assertEquals(1, problems.size)
+        assertTrue(over.file in problems.single() && "armeabi-v7a" in problems.single() && "80000001" in problems.single())
+        val under = V7.copy(size = 79_999_999)
+        assertEquals(emptyList(), UpdateManifestCheck.problems(manifest(under), files(under)))
+    }
+
+    @Test
+    fun anArm64ApkIsLimitedByTheDownloadCeilingAlone() {
+        val big = V8.copy(size = 150_000_000)
+        assertEquals(emptyList(), UpdateManifestCheck.problems(manifest(big), files(big)))
+        val past = V8.copy(size = UpdateManifestCheck.DOWNLOAD_MAX_BYTES + 1)
+        val problems = UpdateManifestCheck.problems(manifest(past), files(past))
+        assertEquals(1, problems.size)
+        assertTrue("arm64-v8a" in problems.single() && "ceiling" in problems.single())
+        assertTrue(UpdateManifestCheck.DOWNLOAD_MAX_BYTES < 256L * 1024 * 1024)
+    }
+
+    @Test
+    fun twoVersionCodesOfOneVersionNumberAreSound() {
+        assertEquals(emptyList(), UpdateManifestCheck.problems(manifest(V7, V8), files(V7, V8)))
+    }
+
+    @Test
+    fun twoEqualVersionCodesAreAProblem() {
+        val twin = V8.copy(versionCode = V7.versionCode, file = "other.apk")
+        assertTrue(UpdateManifestCheck.problems(manifest(V7, twin), files(V7, twin)).any { "listed more than once" in it })
+    }
+
+    @Test
+    fun aManifestMixingTwoVersionNumbersIsAProblem() {
+        val newer = V8.copy(versionCode = 152, versionName = "0.0.15")
+        val problems = UpdateManifestCheck.problems(manifest(V7.copy(versionCode = 141), newer), files(V7.copy(versionCode = 141), newer))
+        assertTrue(problems.any { "version number" in it })
+    }
+
     private fun manifest(vararg apks: ManifestApk) = UpdateManifestCheck.write(apks.toList())
 
     private fun files(vararg apks: ManifestApk) = apks.associate { it.file to ApkFile(it.size, it.sha256) }

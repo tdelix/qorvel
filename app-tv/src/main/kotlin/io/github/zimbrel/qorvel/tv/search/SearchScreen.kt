@@ -99,6 +99,7 @@ import io.github.zimbrel.qorvel.tv.channels.spokenKind
 import io.github.zimbrel.qorvel.tv.guide.GuideContext
 import io.github.zimbrel.qorvel.tv.guide.GuideSheet
 import io.github.zimbrel.qorvel.tv.guide.SheetAction
+import io.github.zimbrel.qorvel.tv.guide.rememberSheetScroll
 import io.github.zimbrel.qorvel.tv.live.LiveInset
 import io.github.zimbrel.qorvel.tv.live.backgroundAround
 import io.github.zimbrel.qorvel.tv.logo.LogoLoader
@@ -114,6 +115,7 @@ import io.github.zimbrel.qorvel.tv.remote.RemoteBack
 import io.github.zimbrel.qorvel.tv.remote.rememberGestureDetector
 import io.github.zimbrel.qorvel.tv.remote.remoteKeys
 import io.github.zimbrel.qorvel.tv.ui.SearchSign
+import io.github.zimbrel.qorvel.tv.ui.helpWithArrows
 import io.github.zimbrel.qorvel.tv.ui.rememberNow
 import io.github.zimbrel.qorvel.tv.ui.theme.CadranColors
 import io.github.zimbrel.qorvel.tv.ui.theme.WithBoundedText
@@ -158,7 +160,8 @@ class SearchSource(
  * @param ranking that of the list, whose groups the menu of a channel is about.
  * @param onPlay a channel is to be watched.
  * @param onReplay the same for a programme of the past.
- * @param onClose the remote goes up from the text, or further than the edge: nothing is above in the search.
+ * @param onTop the remote goes up from the text, or further than the edge: nothing is above in the search.
+ * @param hasRemote false while what is above the search has the keys: the search only shows.
  * @param inset where the channel that plays on under it has its picture: nothing is painted there but the sheet and its veil.
  */
 @Composable
@@ -168,9 +171,10 @@ fun SearchScreen(
     source: SearchSource,
     onPlay: (Channel) -> Unit,
     onReplay: (Channel, programme: ListedProgramme) -> Unit,
-    onClose: () -> Unit,
+    onTop: () -> Unit,
     modifier: Modifier = Modifier,
     inset: LiveInset? = null,
+    hasRemote: Boolean = true,
 ) {
     val language = LocalConfiguration.current.locales[0].toLanguageTag()
     val text = remember { TextFieldState() }
@@ -192,14 +196,14 @@ fun SearchScreen(
     val currentFinds by rememberUpdatedState(finds)
     val currentOnPlay by rememberUpdatedState(onPlay)
     val currentOnReplay by rememberUpdatedState(onReplay)
-    val currentOnClose by rememberUpdatedState(onClose)
+    val currentOnTop by rememberUpdatedState(onTop)
     val notice = remember { ListNotice() }
     val reminders = rememberReminders(source.reminders, language, notice, now)
     val shownLists = rememberUpdatedState(lists)
     val hidden = source.organizer.hidden.collectAsState(emptyList())
     // Where the list stands for the menu of a channel, which acts there and is taken back there: the remote is in what was found.
     val menus = remember(hidden, ranking) {
-        ChannelListCursor(ChannelListState(ranking, ChannelListFocus.CHANNELS, channel = null), shownLists, hidden, source.organizer.actions - OF_THE_LIST_ALONE)
+        ChannelListCursor(ChannelListState(ranking, ChannelListFocus.CHANNELS, channel = null), shownLists, hidden, source.organizer.actions - OF_THE_LIST_ALONE, engineOf = source.organizer.engineOf)
     }
     val writing = rememberGestureWriting(menus, source.organizer, shownLists, hidden, notice)
     val pressMenus = { key: ChannelListKey ->
@@ -213,7 +217,13 @@ fun SearchScreen(
     var isSpent by remember { mutableStateOf(false) }
     // The key that went past the edge: the search is left as it is let go, for what is under it not to go on with the key held down.
     var leaving by remember { mutableStateOf<Key?>(null) }
-    val press = { key: SearchKey, on: Key?, isHeld: Boolean ->
+    val sheetScroll = rememberSheetScroll()
+    val press = press@{ key: SearchKey, on: Key?, isHeld: Boolean ->
+        // Up and Down read the summary of an open sheet on; they move nothing else.
+        if (state.sheet != null && (key == SearchKey.UP || key == SearchKey.DOWN)) {
+            sheetScroll.by(down = key == SearchKey.DOWN, isHeld = isHeld)
+            return@press
+        }
         reads.onMove()
         notice.hide()
         menus.backToTheList()
@@ -223,7 +233,7 @@ fun SearchScreen(
         state = step.state
         if (state.focus != SearchFocus.TEXT) isTyping = false
         when (val outcome = step.outcome) {
-            SearchOutcome.Top -> if (on == null) currentOnClose() else leaving = on
+            SearchOutcome.Top -> if (on == null) currentOnTop() else leaving = on
             SearchOutcome.Type -> if (isTyping) keyboard?.show() else isTyping = true
             is SearchOutcome.Watch -> currentOnPlay(outcome.channel.channel)
             is SearchOutcome.Act -> when (actions[outcome.button.coerceAtMost(actions.lastIndex)]) {
@@ -270,9 +280,10 @@ fun SearchScreen(
     val isInText = focus == SearchFocus.TEXT
     val onText = remember { FocusRequester() }
     val onResults = remember { FocusRequester() }
-    LaunchedEffect(isInText) {
-        if (!isInText) keyboard?.hide()
-        (if (isInText) onText else onResults).requestFocus()
+    LaunchedEffect(isInText, hasRemote) {
+        if (!isInText || !hasRemote) keyboard?.hide()
+        // Once back, the keyboard waits to be asked for.
+        if (!hasRemote) isTyping = false else (if (isInText) onText else onResults).requestFocus()
     }
 
     val level by source.renderLevel.collectAsState(RenderLevel.STANDARD)
@@ -290,7 +301,7 @@ fun SearchScreen(
                 if (event.type == KeyEventType.KeyUp && event.key == leaving) {
                     leaving = null
                     // Let go by the system, as another window comes: no press.
-                    if (!event.nativeKeyEvent.isCanceled) currentOnClose()
+                    if (!event.nativeKeyEvent.isCanceled) currentOnTop()
                     return@onPreviewKeyEvent true
                 }
                 if (event.type == KeyEventType.KeyUp && event.key == okDown?.key) {
@@ -335,7 +346,7 @@ fun SearchScreen(
         Spacer(Modifier.fillMaxSize().focusRequester(onResults).focusable())
         WithBoundedText { scale ->
             Brand(Modifier.padding(start = 32.dp, top = 22.dp))
-            TextLine(text, isInText, isTyping, onSubmit = submit, Modifier.padding(start = LEFT, top = TEXT_TOP).width(PROGRAMMES_WIDTH).height(TEXT_HEIGHT * scale).focusRequester(onText))
+            TextLine(text, isInText && hasRemote, isTyping, onSubmit = submit, Modifier.padding(start = LEFT, top = TEXT_TOP).width(PROGRAMMES_WIDTH).height(TEXT_HEIGHT * scale).focusRequester(onText))
             val top = TEXT_TOP + TEXT_HEIGHT * scale + 12.dp
             val context = remember(reads, logos, loader, now, level, scale) { GuideContext(reads, logos, loader, now, level, scale) }
             val message = when {
@@ -357,8 +368,8 @@ fun SearchScreen(
                     Modifier.align(Alignment.TopEnd).padding(top = inset?.let { it.bottom + 12.dp } ?: top, end = 20.dp, bottom = BOTTOM).width(CHANNELS_WIDTH),
                 )
             }
-            Text(
-                stringResource(if (menus.menu != null) Res.string.menu_help else helpOn(focus, finds)),
+            if (hasRemote) Text(
+                helpWithArrows(if (menus.menu != null) Res.string.menu_help else helpOn(focus, finds)),
                 Modifier.align(Alignment.BottomStart).padding(start = LEFT, end = 20.dp, bottom = 6.dp),
                 color = CadranColors.TextSecondary,
                 style = cadranText(10.sp),
@@ -367,13 +378,13 @@ fun SearchScreen(
             )
             state.sheet?.let {
                 val actions = reminders.actionsOn(it, now.value, openedAt)
-                GuideSheet(it.channel, it.details, it.programme, actions, state.sheetButton.coerceAtMost(actions.lastIndex), rememberAbout(it, source, language), context)
+                GuideSheet(it.channel, it.details, it.programme, actions, state.sheetButton.coerceAtMost(actions.lastIndex), rememberAbout(it, source, language), context, scroll = sheetScroll)
             }
             menus.menu?.let {
                 OrganizeMenuPanel(it, menus.ranked, lists, level, scale, Modifier.align(Alignment.TopEnd).padding(top = top, end = 20.dp + CHANNELS_WIDTH + 12.dp, bottom = BOTTOM).width(MENU_WIDTH))
             }
             writing.Questions()
-            Announcer(parts, finds, state, reminders, message, now, openedAt, menus.menu?.let { it.label(it.selected, menus.ranked, lists) })
+            if (hasRemote) Announcer(parts, finds, state, reminders, message, now, openedAt, menus.menu?.let { it.label(it.selected, menus.ranked, lists) })
             notice.Content(onGone = menus::dropUndo, Modifier.align(Alignment.BottomCenter).padding(horizontal = 28.dp).padding(bottom = 36.dp))
         }
     }

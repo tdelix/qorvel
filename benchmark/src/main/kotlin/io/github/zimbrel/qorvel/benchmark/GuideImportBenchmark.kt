@@ -90,12 +90,13 @@ class GuideImportBenchmark {
     }
 
     /**
-     * From the list on its channels: two keys Left reach the settings (the column of the groups, then what is on its left), then the
-     * section of the accounts, its second entry, the guide under the source on the left, and its first line, which updates it. The
+     * From the list on its channels: two keys Left reach the rail (the column of the groups, then what is on its left), Up its last
+     * entry, the settings, then the section of the accounts, its second entry, the guide under the source on the left, and its first line, which updates it. The
      * remote is followed by what each screen shows: the focus of a screen of Compose is not told.
      */
     private fun MacrobenchmarkScope.openGuideOfTheSources() {
         repeat(2) { keyThen(UiDevice::pressDPadLeft) }
+        keyThen(UiDevice::pressDPadUp)
         keyThen(UiDevice::pressDPadCenter)
         device.awaitScreen("the settings", ASKED_MS) { hasObject(By.text(ACCOUNTS)) }
         repeat(ACCOUNTS_SECTION) { keyThen(UiDevice::pressDPadDown) }
@@ -119,8 +120,8 @@ class GuideImportBenchmark {
         const val SECOND_ITERATIONS = 2
         const val ACCOUNTS = "Accounts and vault"
         const val ADD_GUIDE = "Add a guide"
-        /** Playback, Guide and list, Appearance, Remote, then Accounts. */
-        const val ACCOUNTS_SECTION = 4
+        /** Help, Playback, Guide and list, Appearance, Remote, then Accounts. */
+        const val ACCOUNTS_SECTION = 5
         const val SOURCES = "Sources and guides"
         const val UPDATE_NOW = "Update now"
         const val UPDATING = "Updating"

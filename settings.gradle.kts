@@ -20,8 +20,13 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "qorvel"
+include(":shared")
 include(":core")
 include(":resources")
 include(":app-tv")
 include(":test-streams")
+include(":server")
+include(":spec-store")
+include(":sync-client")
+project(":spec-store").projectDir = file("spec/store")
 include(":benchmark")

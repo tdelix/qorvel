@@ -2,11 +2,15 @@ package io.github.zimbrel.qorvel.tv.channels
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
@@ -19,16 +23,15 @@ import io.github.zimbrel.qorvel.core.model.ChannelRanking
 import io.github.zimbrel.qorvel.core.overlay.Channel
 import io.github.zimbrel.qorvel.core.overlay.EffectiveChannel
 import io.github.zimbrel.qorvel.tv.live.SAMPLE_TIME
-import io.github.zimbrel.qorvel.tv.logo.FakeLogoLoader
+import io.github.zimbrel.qorvel.tv.logo.Logo
+import io.github.zimbrel.qorvel.tv.logo.LogoLoader
 import io.github.zimbrel.qorvel.tv.organize.GestureEnd
 import io.github.zimbrel.qorvel.tv.organize.ListOrganizer
-import io.github.zimbrel.qorvel.tv.organize.OrganizeGesture
 import io.github.zimbrel.qorvel.tv.organize.MENU_CURSOR_TAG
 import io.github.zimbrel.qorvel.tv.organize.MENU_TAG
-import io.github.zimbrel.qorvel.tv.organize.SELECTION_COUNT_TAG
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.onAllNodesWithTag
 import io.github.zimbrel.qorvel.tv.organize.MenuAction
+import io.github.zimbrel.qorvel.tv.organize.OrganizeGesture
+import io.github.zimbrel.qorvel.tv.organize.SELECTION_COUNT_TAG
 import io.github.zimbrel.qorvel.tv.ui.language.InterfaceLanguage
 import io.github.zimbrel.qorvel.tv.ui.text.countryName
 import io.github.zimbrel.qorvel.tv.ui.theme.QorvelTheme
@@ -60,6 +63,8 @@ class ChannelListFluencyTest {
     /** The channels whose details were looked for, as a row does each time it is composed. */
     private val composed = mutableListOf<Channel>()
     private val reads = mutableListOf<String>()
+    private val loads = mutableListOf<Pair<Logo, Int>>()
+    private var logoUrl: (Channel) -> String? = { null }
     private var time = SAMPLE_TIME
 
     /** What the list asked to write, never written. */
@@ -79,8 +84,14 @@ class ChannelListFluencyTest {
             reads += "programmes"
             flowOf(listOf(ListedProgramme(SAMPLE_TIME - 11.minutes, SAMPLE_TIME + 300.minutes, "Film")))
         },
-        logoUrl = { reads += "logo"; null },
-        logos = { FakeLogoLoader() },
+        logoUrl = { reads += "logo"; logoUrl(it) },
+        logos = {
+            object : LogoLoader {
+                override fun cached(logo: Logo, px: Int): ImageBitmap? = null
+
+                override suspend fun load(logo: Logo, px: Int): ImageBitmap? = null.also { loads += logo to px }
+            }
+        },
         clock = object : Clock { override fun now() = time },
         renderLevel = flowOf(RenderLevel.LIGHT),
         organizer = ListOrganizer(MenuAction.entries.toSet(), flowOf(emptyList())) { gesture -> pending.also { asked += gesture } },
@@ -146,6 +157,23 @@ class ChannelListFluencyTest {
         assertTrue("${composed.distinct()}", composed.distinct().size <= 1)
     }
 
+    /** The rows stay as they are behind the groups, whose keys within one group change none. */
+    @Test
+    fun theGroupsOpenOverTheRowsWithoutComposingAny() {
+        show()
+        repeat(3) {
+            forget()
+            press(Key.DirectionLeft)
+            compose.onNodeWithTag(LIST_GROUPS_TAG).assertExists()
+            // The card alone, whose mark tells that the remote has left it.
+            assertTrue("open: ${composed.distinct()}", composed.distinct().size <= 1)
+            forget()
+            press(Key.DirectionRight)
+            compose.onNodeWithTag(LIST_GROUPS_TAG).assertDoesNotExist()
+            assertTrue("closed: ${composed.distinct()}", composed.distinct().size <= 1)
+        }
+    }
+
     /** The list is another one at each key, but for the rows it leaves where they are. */
     @Test
     fun aChannelThatMovesComposesNoRowOfTheOthers() {
@@ -190,7 +218,34 @@ class ChannelListFluencyTest {
         assertEquals(emptyList<String>(), reads)
         compose.mainClock.autoAdvance = true
         settle()
-        assertTrue("$reads", reads.size in 2..3 * ROWS_SHOWN)
+        assertTrue("$reads", reads.size in 2..ROWS_SHOWN + 3)
+    }
+
+    /** The programme on air is that of the card alone. */
+    @Test
+    fun aKeyReadsTheProgrammeOnAirOfOneChannel() {
+        show()
+        repeat(5) {
+            press(Key.DirectionDown)
+            settle()
+            assertEquals("$reads", 1, reads.count { it == "on air" })
+            assertEquals("$reads", 1, reads.count { it == "programmes" })
+            forget()
+        }
+    }
+
+    /** Two sizes would have each logo read again, for the channel left and for the one reached. */
+    @Test
+    fun theLogoOfARowIsReadInOneSize() {
+        logoUrl = { "http://logo.invalid/${it.key}" }
+        show()
+        repeat(3) {
+            press(Key.DirectionDown)
+            settle()
+        }
+        // The other size is that of the name above the programmes.
+        val sizes = loads.groupBy({ it.first }, { it.second }).values
+        assertTrue("$loads", sizes.isNotEmpty() && sizes.all { it.toSet().size <= 2 && it.contains(CARD_LOGO_PX) })
     }
 
     @Test
@@ -254,11 +309,9 @@ class ChannelListFluencyTest {
             }
         }
         println("list of $COUNTRY_SIZE made in $made, country to country: ${took / COUNTRIES} each")
-        // Up to the search, over the favourites and the ranking selector, then down again to the first country.
-        repeat(COUNTRIES + 2) { press(Key.DirectionUp) }
-        press(Key.DirectionDown)
-        press(Key.DirectionDown)
-        compose.onNodeWithTag(LIST_CURSOR_TAG).assert(hasText(checkNotNull(countryName(countries.first(), Locale.FRENCH))))
+        val large = checkNotNull(countryName(countries.first(), Locale.FRENCH))
+        repeat(COUNTRIES) { if (compose.onAllNodes(hasTestTag(LIST_CURSOR_TAG) and hasText(large)).fetchSemanticsNodes().isEmpty()) press(Key.DirectionUp) }
+        compose.onNodeWithTag(LIST_CURSOR_TAG).assert(hasText(large))
         for (key in listOf(Key.DirectionRight, Key.DirectionLeft, Key.DirectionRight, Key.Back)) {
             forget()
             val one = measureTime { press(key) }
@@ -354,8 +407,10 @@ class ChannelListFluencyTest {
         /** Those the key leaves and reaches, the one it brings on the screen, and the one the list composes ahead. */
         const val MAX_ROWS_OF_A_KEY = 4
 
-        /** On a screen, with those composed ahead. */
-        const val ROWS_SHOWN = 16
+        const val CARD_LOGO_PX = 38
+
+        /** On a screen, with the one composed ahead. */
+        const val ROWS_SHOWN = 8
 
         const val COUNTRY_SIZE = 10_000
         const val COUNTRIES = 60

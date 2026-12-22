@@ -29,6 +29,7 @@ import io.github.zimbrel.qorvel.resources.batch_group_made
 import io.github.zimbrel.qorvel.resources.batch_groups_hidden
 import io.github.zimbrel.qorvel.resources.organize_channel_hidden
 import io.github.zimbrel.qorvel.resources.organize_country_hidden
+import io.github.zimbrel.qorvel.resources.organize_engine_chosen
 import io.github.zimbrel.qorvel.resources.organize_failed
 import io.github.zimbrel.qorvel.resources.organize_favourite_added
 import io.github.zimbrel.qorvel.resources.organize_favourite_removed
@@ -173,6 +174,7 @@ private fun OrganizeGesture<Channel>.confirmation(lists: ChannelLists, ranked: R
     return when (this) {
         is OrganizeGesture.AddFavourite -> of(Res.string.organize_favourite_added, channel)
         is OrganizeGesture.RemoveFavourite -> of(Res.string.organize_favourite_removed, channel)
+        is OrganizeGesture.ChooseEngine -> lists.channels[channels.first()]?.let { line -> Said(Res.string.organize_engine_chosen) { listOf(line.name, engineName(engine)) } }
         is OrganizeGesture.AddToGroup -> of(Res.string.organize_group_joined, channel, group)
         is OrganizeGesture.RemoveFromGroup -> of(Res.string.organize_group_left, channel, group)
         is OrganizeGesture.DeleteGroup -> ranked.nameOf(group)?.let { Said(Res.string.organize_group_deleted, listOf(it)) }

@@ -7,12 +7,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,12 +29,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -42,6 +38,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -49,6 +46,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
@@ -56,7 +54,6 @@ import androidx.tv.material3.Text
 import io.github.zimbrel.qorvel.core.db.ListedProgramme
 import io.github.zimbrel.qorvel.core.db.OnAir
 import io.github.zimbrel.qorvel.core.device.RenderLevel
-import io.github.zimbrel.qorvel.core.model.ChannelRanking
 import io.github.zimbrel.qorvel.core.overlay.Channel
 import io.github.zimbrel.qorvel.core.overlay.ChannelNumbers
 import io.github.zimbrel.qorvel.core.overlay.NumberedChannel
@@ -68,25 +65,19 @@ import io.github.zimbrel.qorvel.resources.hidden_items_help
 import io.github.zimbrel.qorvel.resources.list_help_all_hidden
 import io.github.zimbrel.qorvel.resources.list_help_channels
 import io.github.zimbrel.qorvel.resources.list_help_countries
-import io.github.zimbrel.qorvel.resources.list_help_countries_settings
 import io.github.zimbrel.qorvel.resources.list_help_group_empty
 import io.github.zimbrel.qorvel.resources.list_help_groups
-import io.github.zimbrel.qorvel.resources.list_help_groups_settings
 import io.github.zimbrel.qorvel.resources.list_help_moving
-import io.github.zimbrel.qorvel.resources.list_help_moving_ticked
 import io.github.zimbrel.qorvel.resources.list_help_moving_group
-import io.github.zimbrel.qorvel.resources.list_help_profile
+import io.github.zimbrel.qorvel.resources.list_help_moving_ticked
 import io.github.zimbrel.qorvel.resources.list_help_programmes
-import io.github.zimbrel.qorvel.resources.list_help_ranking
-import io.github.zimbrel.qorvel.resources.list_help_ranking_settings
-import io.github.zimbrel.qorvel.resources.list_help_search
-import io.github.zimbrel.qorvel.resources.list_help_settings
 import io.github.zimbrel.qorvel.resources.list_help_themes
 import io.github.zimbrel.qorvel.resources.list_moving_at
 import io.github.zimbrel.qorvel.resources.list_no_title
+import io.github.zimbrel.qorvel.resources.list_then_title
+import io.github.zimbrel.qorvel.resources.list_until
 import io.github.zimbrel.qorvel.resources.menu_help
 import io.github.zimbrel.qorvel.resources.organize_undo
-import io.github.zimbrel.qorvel.resources.profile_in_use
 import io.github.zimbrel.qorvel.resources.selection_entered
 import io.github.zimbrel.qorvel.resources.selection_help
 import io.github.zimbrel.qorvel.tv.live.InsetPlaceholder
@@ -97,25 +88,26 @@ import io.github.zimbrel.qorvel.tv.live.numberPlace
 import io.github.zimbrel.qorvel.tv.live.rememberNumberTyping
 import io.github.zimbrel.qorvel.tv.logo.LogoLoader
 import io.github.zimbrel.qorvel.tv.organize.HiddenItemsPanel
+import io.github.zimbrel.qorvel.tv.organize.LeaveSelectionDialog
 import io.github.zimbrel.qorvel.tv.organize.ListOrganizer
 import io.github.zimbrel.qorvel.tv.organize.OrganizeMenuPanel
-import io.github.zimbrel.qorvel.tv.organize.LeaveSelectionDialog
 import io.github.zimbrel.qorvel.tv.organize.SelectionActionsPanel
 import io.github.zimbrel.qorvel.tv.organize.SelectionBar
+import io.github.zimbrel.qorvel.tv.organize.label
 import io.github.zimbrel.qorvel.tv.organize.rememberGestureWriting
 import io.github.zimbrel.qorvel.tv.organize.selectionLabel
-import io.github.zimbrel.qorvel.tv.organize.label
 import io.github.zimbrel.qorvel.tv.organize.spoken
+import io.github.zimbrel.qorvel.tv.rail.RAIL_WIDTH
 import io.github.zimbrel.qorvel.tv.reminders.ReminderSource
 import io.github.zimbrel.qorvel.tv.reminders.ScreenReminders
 import io.github.zimbrel.qorvel.tv.reminders.rememberReminders
 import io.github.zimbrel.qorvel.tv.remote.RemoteBack
 import io.github.zimbrel.qorvel.tv.remote.rememberGestureDetector
 import io.github.zimbrel.qorvel.tv.remote.remoteKeys
+import io.github.zimbrel.qorvel.tv.ui.helpWithArrows
 import io.github.zimbrel.qorvel.tv.ui.language.LocalFormats
 import io.github.zimbrel.qorvel.tv.ui.rememberNow
 import io.github.zimbrel.qorvel.tv.ui.theme.CadranColors
-import io.github.zimbrel.qorvel.tv.ui.theme.CadranRadius
 import io.github.zimbrel.qorvel.tv.ui.theme.WithBoundedText
 import io.github.zimbrel.qorvel.tv.ui.theme.cadranText
 import kotlin.time.Clock
@@ -145,21 +137,21 @@ class ChannelListSource(
 )
 
 /**
- * The list of the channels on the whole screen: the groups, every channel under the one before, the programmes of the selected one.
+ * The list of the channels on the whole screen: those of one group under its name, the selected one as a card, and its programmes under the window. The
+ * groups show over the channels while the remote is among them, after the main menu when it is open.
  * The remote goes through [ChannelListCursor], from [initial]. [lists] may be replaced while it is open.
  *
  * Written for a slow device and tens of thousands of channels: the remote has one focus, that of the whole screen, and moves
  * a cursor; a key composes again the lines it changes, the time that passes none; what a row reads waits for the remote to rest.
  *
  * @param onPlay OK on a channel, in the group with that key, for the window to show it.
- * @param onClose Back was pressed at the top of the list, where nothing in it is left to go up to, or the key that closes it from anywhere; as it was then.
+ * @param onClose the key that closes the list from anywhere in it; as it was then.
+ * @param onTop Back or Left was pressed at the top of the list, where nothing in it is left to go up to; as it was then.
+ * @param hasRemote false while the main menu, over the start of the list, has the keys: the list only shows.
  * @param skipped the channels the import that just ended left out.
- * @param onRanking another ranking was chosen.
  * @param inset where the channel that plays on under it has its picture: nothing is painted there, nor under it.
  * @param onReplay OK on a programme of the past that can be seen again, on a channel of the group with that key.
- * @param profile the name of the one in use, shown above the list for [onProfiles] to be reached from there; null where it cannot be changed.
- * @param onGuide the guide was asked for, the list being there; [onSearch] is for the search, which has its line above the groups.
- * @param onSettings the same for the settings, which have theirs under the groups; null where there are none.
+ * @param onGuide the guide was asked for by its key, the list being there; [onSearch] is for the search, [onProfiles] for the profiles.
  * @param shown what the window shows, null when nothing plays in it: OK on that again is [onFullScreen].
  * @param isWindowEmpty nothing plays under [inset]: the window says which channel OK would put there.
  */
@@ -172,23 +164,26 @@ fun ChannelListScreen(
     onClose: (ChannelListState<Channel>) -> Unit,
     modifier: Modifier = Modifier,
     skipped: Int = 0,
-    onRanking: (ChannelRanking) -> Unit = {},
     onReplay: (Channel, group: String?, programme: ListedProgramme) -> Unit = { _, _, _ -> },
     inset: LiveInset? = null,
     onGuide: (ChannelListState<Channel>) -> Unit = {},
     onSearch: (ChannelListState<Channel>) -> Unit = {},
-    profile: String? = null,
     onProfiles: () -> Unit = {},
-    onSettings: ((ChannelListState<Channel>) -> Unit)? = null,
+    onTop: (ChannelListState<Channel>) -> Unit = onClose,
+    hasRemote: Boolean = true,
     shown: InsetShows<Channel>? = null,
     onFullScreen: () -> Unit = {},
     isWindowEmpty: Boolean = false,
+    onAt: (ChannelListState<Channel>) -> Unit = {},
 ) {
     val shownLists = rememberUpdatedState(lists)
     val hidden = source.organizer.hidden.collectAsState(emptyList())
-    val cursor = remember(hidden) { ChannelListCursor(initial, shownLists, hidden, source.organizer.actions, hasProfile = profile != null, hasSettings = onSettings != null) }
+    val cursor = remember(hidden) { ChannelListCursor(initial, shownLists, hidden, source.organizer.actions, source.organizer.engineOf) }
     val reads = remember(source) { RowReads(source.onAir, source.logoUrl) }
     LaunchedEffect(reads) { reads.run() }
+    // Where the cursor is, told without these screens being made again at each move.
+    val currentOnAt by rememberUpdatedState(onAt)
+    LaunchedEffect(cursor) { snapshotFlow { cursor.state }.collect { currentOnAt(it) } }
     val language = LocalConfiguration.current.locales[0].toLanguageTag()
     val now = rememberNow(source.clock)
     val notice = remember { ListNotice() }
@@ -197,29 +192,24 @@ fun ChannelListScreen(
 
     val currentOnPlay by rememberUpdatedState(onPlay)
     val currentOnClose by rememberUpdatedState(onClose)
-    val currentOnRanking by rememberUpdatedState(onRanking)
     val currentOnReplay by rememberUpdatedState(onReplay)
     val currentOnGuide by rememberUpdatedState(onGuide)
     val currentOnSearch by rememberUpdatedState(onSearch)
     val currentOnProfiles by rememberUpdatedState(onProfiles)
-    val currentOnSettings by rememberUpdatedState(onSettings)
+    val currentOnTop by rememberUpdatedState(onTop)
     val currentShown by rememberUpdatedState(shown)
+    val shownChannel = rememberUpdatedState(shown?.channel)
     val currentOnFullScreen by rememberUpdatedState(onFullScreen)
     val writing = rememberGestureWriting(cursor, source.organizer, shownLists, hidden, notice)
-    val press = { key: ChannelListKey ->
-        val ranking = cursor.ranking
+    val press = { key: ChannelListKey, isHeld: Boolean ->
         val at = source.clock.now()
         reads.onMove()
         notice.hide()
-        val step = cursor.press(key, at.toEpochMilliseconds(), currentShown) { channel -> programmes.value?.takeIf { it.channel == channel }?.at(at) }
-        if (cursor.ranking != ranking) currentOnRanking(cursor.ranking)
+        val step = cursor.press(key, at.toEpochMilliseconds(), currentShown, isHeld) { channel -> programmes.value?.takeIf { it.channel == channel }?.at(at) }
         step.gesture?.let(writing::make)
         when (val outcome = step.outcome) {
             is ChannelListOutcome.Play -> if (outcome.fullScreen) currentOnFullScreen() else currentOnPlay(outcome.channel, cursor.state.group)
-            ChannelListOutcome.Top -> currentOnClose(cursor.state)
-            ChannelListOutcome.Search -> currentOnSearch(cursor.state)
-            ChannelListOutcome.Profiles -> currentOnProfiles()
-            ChannelListOutcome.Settings -> currentOnSettings?.invoke(cursor.state)
+            ChannelListOutcome.Top -> currentOnTop(cursor.state)
             is ChannelListOutcome.Replay -> if (outcome.fullScreen) currentOnFullScreen() else programmes.value?.takeIf { it.channel == outcome.channel }?.of(outcome.programme)
                 ?.let { currentOnReplay(outcome.channel, cursor.state.group, it) }
             is ChannelListOutcome.Remind -> programmes.value?.takeIf { it.channel == outcome.channel }?.of(outcome.programme)
@@ -238,6 +228,7 @@ fun ChannelListScreen(
         found?.let { cursor.goTo(it.channel, it.group) }
         found != null
     }
+    val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val detector = rememberGestureDetector(onPress = typing::onPress) { action, keyCode ->
         if (action == RemoteAction.NUMBER_ENTRY && !cursor.takesNumbers) return@rememberGestureDetector
         if (typing.take(action, keyCode)) {
@@ -248,16 +239,16 @@ fun ChannelListScreen(
             // Out of the list, what is ticked would be lost without a word.
             action in LEAVING && cursor.selecting != null -> Unit
             // From wherever the remote is in it; Back first over the list, for nothing to be lost with it.
-            action == RemoteAction.CLOSE_CHANNEL_LIST -> if (cursor.closesAtOnce) currentOnClose(cursor.state) else press(ChannelListKey.BACK)
+            action == RemoteAction.CLOSE_CHANNEL_LIST -> if (cursor.closesAtOnce) currentOnClose(cursor.state) else press(ChannelListKey.BACK, false)
             action == RemoteAction.GUIDE -> currentOnGuide(cursor.state)
             action == RemoteAction.SEARCH -> currentOnSearch(cursor.state)
-            action == RemoteAction.SWITCH_PROFILE -> if (profile != null) currentOnProfiles()
-            else -> KEYS[action]?.let(press)
+            action == RemoteAction.SWITCH_PROFILE -> currentOnProfiles()
+            else -> KEYS[action]?.let { press(if (isLtr) it else it.mirrored(), false) }
         }
     }
     RemoteBack(RemoteContext.LIVE_CHANNELS, detector)
     val focus = remember { FocusRequester() }
-    LaunchedEffect(focus) { focus.requestFocus() }
+    LaunchedEffect(focus, hasRemote) { if (hasRemote) focus.requestFocus() }
 
     val level by source.renderLevel.collectAsState(RenderLevel.STANDARD)
     // Those of the former level are closed.
@@ -270,43 +261,38 @@ fun ChannelListScreen(
             .backgroundAround(inset.takeUnless { isWindowEmpty })
             .testTag(CHANNEL_LIST_TAG)
             .remoteKeys(RemoteContext.LIVE_CHANNELS, detector)
-            .onKeyEvent { event -> event.moves()?.let { typing.drop(); press(it); true } == true }
+            .onKeyEvent { event -> event.moves()?.let { typing.drop(); press(it, event.nativeKeyEvent.repeatCount > 0); true } == true }
             .focusRequester(focus)
             .focusable(),
     ) {
         WithBoundedText { scale ->
             val context = remember(lists, reads, logos, loader, language, now, level, scale) {
-                RowContext(lists, reads, logos, loader, language, now, level, scale, onPlay = { channel, group ->
+                RowContext(lists, reads, logos, loader, language, now, level, scale, shownChannel, onPlay = { channel, group ->
                     if (playOf(channel, currentShown).fullScreen) currentOnFullScreen() else currentOnPlay(channel, group)
                 })
             }
-            Brand(Modifier.padding(start = 32.dp, top = 22.dp))
             if (inset != null && isWindowEmpty) EmptyWindow(inset, cursor.channel, context)
-            if (profile != null) ProfileInUse(cursor, profile, level, Modifier.padding(start = 175.dp, top = 20.dp))
             // Clear of the bar of what is ticked.
-            val bottom = if (cursor.isSelecting) SELECTION_BOTTOM else COLUMN_BOTTOM
-            GroupsColumn(cursor, level, scale, Modifier.padding(start = 15.dp, top = COLUMN_TOP, bottom = bottom).width(150.dp))
-            ChannelsColumn(cursor, context, Modifier.padding(start = 175.dp, top = COLUMN_TOP, bottom = bottom).width(360.dp))
+            val bottom = if (cursor.isSelecting) ListGeometry.SELECTION_BOTTOM else ListGeometry.BOTTOM
+            ChannelsColumn(cursor, context, Modifier.padding(start = ListGeometry.CHANNELS_START, top = ListGeometry.TOP, bottom = bottom).width(ListGeometry.CHANNELS_WIDTH))
             ProgrammesColumn(
                 cursor, programmes, reminders, context,
-                Modifier.align(Alignment.TopEnd).padding(top = inset?.let { it.bottom + INSET_GAP } ?: COLUMN_TOP, end = 20.dp, bottom = bottom).width(360.dp),
+                Modifier.align(Alignment.TopEnd)
+                    .padding(top = inset?.let { it.bottom + ListGeometry.WINDOW_GAP } ?: ListGeometry.TOP, end = ListGeometry.END, bottom = bottom)
+                    .width(ListGeometry.PROGRAMMES_WIDTH),
             )
-            Row(
-                Modifier.align(Alignment.BottomStart).padding(start = 175.dp, end = 20.dp, bottom = 6.dp).fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                Help(cursor, Modifier.weight(1f))
-                if (skipped > 0) Note(pluralStringResource(Res.plurals.channels_skipped, skipped, LocalFormats.current.number(skipped)))
-            }
-            Announcer(cursor, lists, programmes, reminders, now, profile.orEmpty())
-            OpenMenu(cursor, lists, level, scale, Modifier.padding(start = 300.dp, top = COLUMN_TOP, bottom = COLUMN_BOTTOM).width(320.dp))
+            OpenGroups(cursor, level, scale, hasRemote)
+            Brand(Modifier.padding(start = 32.dp, top = 22.dp))
+            Foot(cursor, hasRemote, skipped, Modifier.align(Alignment.BottomStart))
+            if (hasRemote) Announcer(cursor, lists, reads, programmes, reminders, now)
+            OpenMenu(cursor, lists, level, scale, Modifier.padding(start = ListGeometry.MENU_START, top = ListGeometry.TOP, bottom = ListGeometry.BOTTOM).width(ListGeometry.MENU_WIDTH))
             Selecting(cursor, level, scale)
             // Clear of the notice, which says what OK did.
-            OpenHiddenItems(cursor, level, scale, Modifier.padding(start = 230.dp, top = COLUMN_TOP, bottom = 84.dp).width(440.dp))
+            OpenHiddenItems(cursor, level, scale, Modifier.padding(start = ListGeometry.HIDDEN_START, top = ListGeometry.TOP, bottom = ListGeometry.SELECTION_BOTTOM).width(ListGeometry.HIDDEN_WIDTH))
             writing.Questions()
             typing.Shown({ typed -> find(typed.value)?.let { lists.channels.nameOf(it) } }, Modifier.align(Alignment.TopEnd).numberPlace(inset))
             // Above the bar of what is ticked.
-            notice.Content(cursor::dropUndo, Modifier.align(Alignment.BottomCenter).padding(horizontal = 28.dp).padding(bottom = if (cursor.isSelecting) SELECTION_BOTTOM else 36.dp))
+            notice.Content(cursor::dropUndo, Modifier.align(Alignment.BottomCenter).padding(horizontal = 28.dp).padding(bottom = if (cursor.isSelecting) ListGeometry.SELECTION_BOTTOM else ListGeometry.NOTICE_BOTTOM))
         }
     }
 }
@@ -318,9 +304,9 @@ private val LEAVING = setOf(RemoteAction.GUIDE, RemoteAction.SEARCH, RemoteActio
 @Composable
 private fun Selecting(cursor: ChannelListCursor, level: RenderLevel, heightScale: Float) {
     val count = cursor.tickedCount ?: return
-    cursor.selectionPanel?.let { SelectionActionsPanel(it, count, cursor.ranked, level, heightScale, Modifier.padding(start = 300.dp, top = COLUMN_TOP, bottom = SELECTION_BOTTOM).width(320.dp)) }
+    cursor.selectionPanel?.let { SelectionActionsPanel(it, count, cursor.ranked, level, heightScale, Modifier.padding(start = ListGeometry.MENU_START, top = ListGeometry.TOP, bottom = ListGeometry.SELECTION_BOTTOM).width(ListGeometry.MENU_WIDTH)) }
     Box(Modifier.fillMaxSize()) {
-        SelectionBar(count, cursor.batchActions.orEmpty(), Modifier.align(Alignment.BottomCenter).padding(horizontal = 28.dp).padding(bottom = 36.dp))
+        SelectionBar(count, cursor.batchActions.orEmpty(), Modifier.align(Alignment.BottomCenter).padding(horizontal = 28.dp).padding(bottom = ListGeometry.NOTICE_BOTTOM))
     }
     if (cursor.selecting?.isLeaving == true) {
         LeaveSelectionDialog(count.total, onLeave = { cursor.answerLeaving(abandon = true) }, onStay = { cursor.answerLeaving(abandon = false) })
@@ -337,6 +323,13 @@ private val KEYS = mapOf(
     RemoteAction.PREVIOUS_GROUP to ChannelListKey.PREVIOUS_GROUP,
     RemoteAction.GO_BACK to ChannelListKey.BACK,
 )
+
+/** Right to left, the columns follow each other to the left: each arrow goes to what it points at. */
+private fun ChannelListKey.mirrored() = when (this) {
+    ChannelListKey.LEFT -> ChannelListKey.RIGHT
+    ChannelListKey.RIGHT -> ChannelListKey.LEFT
+    else -> this
+}
 
 /** Up and Down reach the screens as keys, a key held down included. */
 private fun KeyEvent.moves(): ChannelListKey? = if (type != KeyEventType.KeyDown) null else when (key) {
@@ -419,6 +412,35 @@ internal class ListNotice {
     }
 }
 
+/**
+ * The groups over the channels, which are darkened behind them, never the window. Without the remote, the main menu is before them, and
+ * its help under them. By itself, for opening them to compose nothing of the list.
+ */
+@Composable
+private fun OpenGroups(cursor: ChannelListCursor, level: RenderLevel, heightScale: Float, hasRemote: Boolean) {
+    if (!cursor.isOpen) return
+    val bottom = if (cursor.isSelecting) ListGeometry.SELECTION_BOTTOM else ListGeometry.BOTTOM
+    val under = if (hasRemote) 0.dp else ListGeometry.BOTTOM
+    Spacer(Modifier.width(ListGeometry.VEIL_WIDTH).fillMaxHeight().background(VEIL).testTag(LIST_VEIL_TAG))
+    GroupsPanel(
+        cursor, level, heightScale,
+        Modifier.padding(start = if (hasRemote) 0.dp else RAIL_WIDTH * heightScale, top = ListGeometry.TOP, bottom = under).testTag(LIST_GROUPS_TAG),
+        bottom = bottom - under,
+    )
+}
+
+/** What the keys do, beside the groups when they show, and what the import left out. */
+@Composable
+private fun Foot(cursor: ChannelListCursor, hasRemote: Boolean, skipped: Int, modifier: Modifier) = Row(
+    modifier
+        .padding(start = if (cursor.isOpen) GROUPS_PANEL_WIDTH + ListGeometry.PANEL_GAP else ListGeometry.HELP_START, end = ListGeometry.END, bottom = ListGeometry.HELP_BOTTOM)
+        .fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(20.dp),
+) {
+    if (hasRemote) Help(cursor, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+    if (skipped > 0) Note(pluralStringResource(Res.plurals.channels_skipped, skipped, LocalFormats.current.number(skipped)))
+}
+
 /** By itself, for its keys to compose nothing of the list. */
 @Composable
 private fun OpenMenu(cursor: ChannelListCursor, lists: ChannelLists, level: RenderLevel, heightScale: Float, modifier: Modifier) {
@@ -432,7 +454,7 @@ private fun OpenHiddenItems(cursor: ChannelListCursor, level: RenderLevel, heigh
 
 /** Tells what the remote reaches: the system's focus does not move, and what it holds would be read as a whole. */
 @Composable
-private fun Announcer(cursor: ChannelListCursor, lists: ChannelLists, programmes: State<ReadProgrammes?>, reminders: ScreenReminders, now: State<Instant>, profile: String) {
+private fun Announcer(cursor: ChannelListCursor, lists: ChannelLists, reads: RowReads, programmes: State<ReadProgrammes?>, reminders: ScreenReminders, now: State<Instant>) {
     val ranked = cursor.ranked
     val menu = cursor.menu
     val hidden = cursor.hiddenItems
@@ -450,11 +472,10 @@ private fun Announcer(cursor: ChannelListCursor, lists: ChannelLists, programmes
         ).joinToString(", ")
         menu != null -> menu.label(menu.selected, ranked, lists)
         hidden != null -> hidden.spoken()
-        cursor.focus == ChannelListFocus.PROFILE -> stringResource(Res.string.profile_in_use, profile)
-        cursor.isAllHidden && cursor.focus !in OPENING -> stringResource(Res.string.list_help_all_hidden)
+        cursor.isAllHidden -> helpWithArrows(Res.string.list_help_all_hidden)
         else -> when (cursor.focus) {
             ChannelListFocus.CHANNELS -> cursor.channel?.let { lists.channels[it] }?.let { channel ->
-                cursor.move?.let { stringResource(Res.string.list_moving_at, channel.name, it.to + 1, it.count) } ?: "${channel.number} ${channel.name}"
+                cursor.move?.let { stringResource(Res.string.list_moving_at, channel.name, it.to + 1, it.count) } ?: listOfNotNull("${channel.number} ${channel.name}", reads.last?.takeIf { it.first == cursor.channel }?.second?.let { spokenOnAir(it) }).joinToString(", ")
             }
             ChannelListFocus.PROGRAMMES -> {
                 val selected by remember(cursor, programmes) {
@@ -471,22 +492,30 @@ private fun Announcer(cursor: ChannelListCursor, lists: ChannelLists, programmes
     if (text != null) Spacer(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = text })
 }
 
+/** What a channel shows, until when, and what follows, as its card says it; null without a guide. */
+@Composable
+private fun spokenOnAir(onAir: OnAir): String? {
+    val noTitle = stringResource(Res.string.list_no_title)
+    return listOfNotNull(
+        onAir.current?.let { it.title ?: noTitle },
+        onAir.current?.stop?.let { stringResource(Res.string.list_until, LocalFormats.current.time(it)) },
+        onAir.next.firstOrNull()?.let { stringResource(Res.string.list_then_title, it.title ?: noTitle) },
+    ).joinToString(", ").ifEmpty { null }
+}
+
 @Composable
 private fun Help(cursor: ChannelListCursor, modifier: Modifier) = Note(
-    stringResource(
+    helpWithArrows(
         when {
             cursor.menu != null || cursor.selectionPanel != null -> Res.string.menu_help
             cursor.selecting != null -> Res.string.selection_help
             cursor.hiddenItems != null -> Res.string.hidden_items_help
-            cursor.focus == ChannelListFocus.PROFILE -> Res.string.list_help_profile
-            cursor.isAllHidden && cursor.focus !in OPENING -> Res.string.list_help_all_hidden
+            cursor.isAllHidden -> Res.string.list_help_all_hidden
             cursor.isMovingTicked -> Res.string.list_help_moving_ticked
             cursor.isMoving -> if (cursor.focus == ChannelListFocus.GROUPS) Res.string.list_help_moving_group else Res.string.list_help_moving
             cursor.focus == ChannelListFocus.GROUPS && cursor.channel == null -> Res.string.list_help_group_empty
-            cursor.isOnCountry -> if (cursor.hasSettings) Res.string.list_help_countries_settings else Res.string.list_help_countries
+            cursor.isOnCountry -> Res.string.list_help_countries
             cursor.focus == ChannelListFocus.GROUPS && cursor.openCountry != null -> Res.string.list_help_themes
-            cursor.focus == ChannelListFocus.RANKING && cursor.hasSettings -> Res.string.list_help_ranking_settings
-            cursor.focus == ChannelListFocus.GROUPS && cursor.hasSettings -> Res.string.list_help_groups_settings
             else -> cursor.focus.help()
         },
     ),
@@ -494,10 +523,6 @@ private fun Help(cursor: ChannelListCursor, modifier: Modifier) = Note(
 )
 
 private fun ChannelListFocus.help() = when (this) {
-    ChannelListFocus.SEARCH -> Res.string.list_help_search
-    ChannelListFocus.PROFILE -> Res.string.list_help_profile
-    ChannelListFocus.RANKING -> Res.string.list_help_ranking
-    ChannelListFocus.SETTINGS -> Res.string.list_help_settings
     ChannelListFocus.GROUPS, ChannelListFocus.COUNTRIES -> Res.string.list_help_groups
     ChannelListFocus.CHANNELS -> Res.string.list_help_channels
     ChannelListFocus.PROGRAMMES -> Res.string.list_help_programmes
@@ -524,54 +549,19 @@ private fun tickSpokenAt(cursor: ChannelListCursor): String? {
     return tick?.let { tickSpoken(it) }
 }
 
-/** The profile whose list it is; OK on it leads to the others. */
-@Composable
-internal fun ProfileInUse(cursor: GroupsColumnState, name: String, level: RenderLevel, modifier: Modifier) {
-    val isFocused = cursor.focus == ChannelListFocus.PROFILE
-    val accent = MaterialTheme.colorScheme.primary
-    val shape = RoundedCornerShape(if (level == RenderLevel.LIGHT) 0.dp else CadranRadius.RowMin)
-    val spoken = stringResource(Res.string.profile_in_use, name)
-    Row(
-        modifier
-            .widthIn(max = 180.dp)
-            .listCursor(if (isFocused) LineMark.FOCUSED else LineMark.NONE)
-            .semantics { contentDescription = spoken }
-            .then(if (isFocused) Modifier.background(CadranColors.SurfaceActive, shape) else Modifier)
-            .border(if (isFocused) 1.5.dp else 0.5.dp, if (isFocused) accent else CadranColors.HairlineStrong, shape)
-            .padding(horizontal = 9.dp, vertical = 4.dp),
-        Arrangement.spacedBy(7.dp),
-        Alignment.CenterVertically,
-    ) {
-        val color = if (isFocused) accent else CadranColors.TagText
-        Spacer(
-            Modifier.size(12.dp).drawBehind {
-                val stroke = Stroke(1.5.dp.toPx())
-                drawCircle(color, size.width * 0.24f, Offset(center.x, size.height * 0.28f), style = stroke)
-                drawArc(color, 180f, 180f, useCenter = false, Offset(size.width * 0.1f, size.height * 0.62f), Size(size.width * 0.8f, size.height * 0.7f), style = stroke)
-            },
-        )
-        Text(name, color = color, style = cadranText(12.sp).copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** The lines that lead elsewhere, also where nothing is left in the list. */
-private val OPENING = setOf(ChannelListFocus.SEARCH, ChannelListFocus.SETTINGS)
-
-private val COLUMN_TOP = 58.dp
-private val COLUMN_BOTTOM = 26.dp
-
-/** Over the bar of what is ticked. */
-private val SELECTION_BOTTOM = 84.dp
-private val INSET_GAP = 14.dp
-
 /** The channel that plays is over the programmes. */
-internal val LIST_INSET = LiveInset(top = 18.dp, end = 20.dp, width = 360.dp)
+internal val LIST_INSET = LiveInset(top = ListGeometry.WINDOW_TOP, end = ListGeometry.END, width = ListGeometry.PROGRAMMES_WIDTH)
 private val NOTICE_SHOWN_FOR = 4.seconds
 
 /** Long enough to read what was hidden, then to find Back, or two sentences. */
 private val LONG_SHOWN_FOR = 8.seconds
 
 internal const val CHANNEL_LIST_TAG = "channel-list"
+internal const val LIST_GROUPS_TAG = "channel-list-groups"
+internal const val LIST_VEIL_TAG = "channel-list-veil"
+
+/** One colour, the same on every device: opaque, it would hide the channels of the group the remote is on. */
+private val VEIL = CadranColors.Night.copy(alpha = 0.72f)
 
 /** On what the remote acts on. */
 internal const val LIST_CURSOR_TAG = "channel-list-cursor"

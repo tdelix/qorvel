@@ -41,6 +41,9 @@ class FakePlaybackEngine<S : Any> : PlaybackEngine<S> {
     /** Set by the test to move playback along. */
     override var positionMs: Long = 0
 
+    /** Set by the test, as the stream would tell it; null from [prepare] and [stop] on. */
+    override var durationMs: Long? = null
+
     private var given = Delivered.NOTHING
 
     /**
@@ -88,7 +91,8 @@ class FakePlaybackEngine<S : Any> : PlaybackEngine<S> {
         this.item = item
         preparations++
         prepared = true
-        positionMs = 0
+        positionMs = item.startMs
+        durationMs = null
         given = Delivered.NOTHING
         withdrawTracks()
         mutableVideoSize.value = null
@@ -116,6 +120,7 @@ class FakePlaybackEngine<S : Any> : PlaybackEngine<S> {
         checkAlive()
         prepared = false
         positionMs = 0
+        durationMs = null
         withdrawTracks()
         mutableVideoSize.value = null
         mutableStreamInfo.value = null

@@ -35,19 +35,11 @@ class ChannelLines(private val list: RankedList, val group: Int) {
     }
 
     /**
-     * The first line to show in a column of [room] for the line [selected] to be in it, with [LINES_ABOVE] before it where it can. The
-     * column stays full at the end of the group.
+     * The first of the [shown] lines of the column for the line [selected] to be among them, with [LINES_ABOVE] before it where it can.
+     * The column stays full at the end of the group.
      */
-    fun windowStart(selected: Int, room: Int, height: (ChannelLine) -> Int): Int {
-        fun of(index: Int) = height(get(index))
-        var full = size
-        var left = room
-        while (full > 0 && of(full - 1) <= left) left -= of(--full)
-        var start = minOf(selected - LINES_ABOVE, full).coerceAtLeast(0)
-        var taken = (start..selected).sumOf(::of)
-        while (start < selected && taken > room) taken -= of(start++)
-        return start
-    }
+    fun windowStart(selected: Int, shown: Int): Int =
+        minOf(selected - LINES_ABOVE, size - shown).coerceAtLeast(selected - shown + 1).coerceAtLeast(0)
 
     override fun equals(other: Any?) = other is ChannelLines && other.list === list && other.group == group
 
@@ -55,6 +47,6 @@ class ChannelLines(private val list: RankedList, val group: Int) {
 
     private companion object {
         /** Enough to see where a move up leads. */
-        const val LINES_ABOVE = 5
+        const val LINES_ABOVE = 2
     }
 }

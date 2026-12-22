@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.LayoutDirection
 import io.github.zimbrel.qorvel.core.db.HiddenItem
 import io.github.zimbrel.qorvel.core.db.OnAir
 import io.github.zimbrel.qorvel.core.device.RenderLevel
@@ -94,6 +96,7 @@ internal abstract class OrganizedListTest {
         onGuide: () -> Unit = {},
         onSearch: () -> Unit = {},
         remote: RemoteControls = RemoteControls(),
+        direction: LayoutDirection = LayoutDirection.Ltr,
     ) {
         val source = ChannelListSource(
             onAir = { _, _ -> flowOf(OnAir.NOTHING) },
@@ -107,7 +110,7 @@ internal abstract class OrganizedListTest {
         activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         activity.get().setContent {
             InterfaceLanguage("fr") {
-                CompositionLocalProvider(LocalRemoteControls provides remote) {
+                CompositionLocalProvider(LocalRemoteControls provides remote, LocalLayoutDirection provides direction) {
                     QorvelTheme {
                         ChannelListScreen(
                             lists, ChannelListState(ranking, ChannelListFocus.CHANNELS, channel(number), group), source,

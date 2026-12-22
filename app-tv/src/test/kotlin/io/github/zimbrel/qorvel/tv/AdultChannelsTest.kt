@@ -104,6 +104,28 @@ class AdultChannelsTest : ProfilesAppTest() {
         compose.onNode(hasTestTag(INSET_PLACEHOLDER_TAG)).assertExists()
     }
 
+    /** Short away, the screens that remake themselves without the adult channels open where the others were. */
+    @Test
+    fun aShortAbsenceLeavesTheListAndTheChannelInTheWindowWhereTheyWere() {
+        graph = app.start()
+        showPortal("Delta", ADULT, "Epsilon")
+        showAdults()
+        createPin()
+        await(ADULT)
+        awaitCursor("Delta")
+        repeat(2) { press(Remote.DOWN) }
+        awaitCursor("Epsilon")
+        press(Remote.OK)
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasTestTag(INSET_TAG)).fetchSemanticsNodes().isNotEmpty() }
+
+        leaveAndComeBack()
+
+        awaitCursor("Epsilon")
+        assertHidden()
+        assertNull(graph.adults.value)
+        compose.onNode(hasTestTag(INSET_TAG)).assertExists()
+    }
+
     /** The PIN may be found right once the app is left already. */
     @Test
     fun whatOpensThemWhileTheAppIsAwayDoesNotOutliveIt() {
@@ -134,7 +156,7 @@ class AdultChannelsTest : ProfilesAppTest() {
         awaitFocus("Profil principal")
         press(Remote.OK)
         awaitNoDialog()
-        awaitCursor("Profil principal")
+        awaitFocus("Profil principal")
         press(Remote.OK)
         awaitFocus("Profil principal")
         repeat(3) { press(Remote.DOWN) }
@@ -222,8 +244,8 @@ class AdultChannelsTest : ProfilesAppTest() {
         graph = app.start()
         showPortal(ADULT, first = "")
         assertHidden()
-        press(Remote.LEFT, Remote.LEFT, Remote.LEFT, Remote.UP, Remote.UP)
-        awaitCursor("Profil principal")
+        press(Remote.LEFT, Remote.UP, Remote.UP)
+        awaitFocus("Profil principal")
         press(Remote.OK)
         repeat(3) { press(Remote.DOWN) }
         awaitFocus(SHOW)

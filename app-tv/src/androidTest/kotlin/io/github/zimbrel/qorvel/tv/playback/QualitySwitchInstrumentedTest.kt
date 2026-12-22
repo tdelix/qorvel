@@ -3,20 +3,21 @@ package io.github.zimbrel.qorvel.tv.playback
 import android.graphics.SurfaceTexture
 import android.os.SystemClock
 import android.view.Surface
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.zimbrel.qorvel.core.device.EngineChoice
 import io.github.zimbrel.qorvel.teststreams.TestStreams
 import io.github.zimbrel.qorvel.tv.live.LivePlayer
 import io.github.zimbrel.qorvel.tv.live.openLive
+import io.github.zimbrel.qorvel.tv.player.PlaybackEngine
 import io.github.zimbrel.qorvel.tv.player.PlaybackItem
 import io.github.zimbrel.qorvel.tv.player.PlaybackState
 import io.github.zimbrel.qorvel.tv.player.StreamGate
-import io.github.zimbrel.qorvel.tv.player.media3.Media3PlaybackEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import mockwebserver3.MockWebServer
@@ -26,6 +27,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 import java.net.InetAddress
 import java.util.Collections
 
@@ -33,8 +35,8 @@ import java.util.Collections
  * A line of two qualities whose first stream is cut halfway by its server, on the API 24 emulator and its own decoders: the player
  * goes on with the second quality, whose picture comes soon after.
  */
-@RunWith(AndroidJUnit4::class)
-class QualitySwitchInstrumentedTest {
+@RunWith(Parameterized::class)
+class QualitySwitchInstrumentedTest(private val engineChoice: EngineChoice) {
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val server = MockWebServer()
@@ -43,7 +45,7 @@ class QualitySwitchInstrumentedTest {
     private val surfaceTexture = SurfaceTexture(0)
     private val surface = Surface(surfaceTexture)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private lateinit var engine: Media3PlaybackEngine
+    private lateinit var engine: PlaybackEngine<Surface>
     private val asked: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     @After
@@ -64,9 +66,9 @@ class QualitySwitchInstrumentedTest {
         // Built off the main thread, from the literal address: no reverse lookup there.
         val base = "http://$LOOPBACK:${server.port}"
         instrumentation.runOnMainSync {
-            engine = Media3PlaybackEngine(instrumentation.targetContext, okHttp, "QorveL-Test/1.0", gate)
+            engine = everyEngine(instrumentation.targetContext, okHttp, gate)
             engine.setSurface(surface)
-            val player = LivePlayer(engine, MutableStateFlow(openLive("one")), qualitiesOf = { listOf("one", "two") }) { quality ->
+            val player = LivePlayer(engine, MutableStateFlow(openLive("one")), qualitiesOf = { listOf("one", "two") }, engineOf = { flowOf(engineChoice) }) { quality ->
                 runInterruptible(Dispatchers.IO) { gate.awaitClosed() }
                 asked += quality
                 PlaybackItem(base + if (quality == "one") cut.path else whole.path)
@@ -95,13 +97,17 @@ class QualitySwitchInstrumentedTest {
         }
     }
 
-    private companion object {
-        const val LOOPBACK = "127.0.0.1"
-        const val FIRST_PICTURE_MS = 20_000L
+    internal companion object {
+        @JvmStatic
+        @Parameterized.Parameters(name = "{0}")
+        fun engines() = EVERY_ENGINE
+
+        private const val LOOPBACK = "127.0.0.1"
+        private const val FIRST_PICTURE_MS = 20_000L
 
         /** Half of the stream played, then its end seen, or a stall. */
-        const val CUT_SEEN_MS = 30_000L
-        const val PICTURE_MS = 10_000L
-        const val POLL_MS = 100L
+        private const val CUT_SEEN_MS = 30_000L
+        private const val PICTURE_MS = 10_000L
+        private const val POLL_MS = 100L
     }
 }

@@ -1,6 +1,7 @@
 package io.github.zimbrel.qorvel.tv.sources
 
 import io.github.zimbrel.qorvel.core.catchup.ReplaySlot
+import io.github.zimbrel.qorvel.core.db.MovieWrite
 import io.github.zimbrel.qorvel.core.model.Channel
 import io.github.zimbrel.qorvel.core.overlay.Channel as ChannelItem
 import io.github.zimbrel.qorvel.core.sources.ShortProgramme
@@ -23,6 +24,9 @@ class SourcePlaybacks(firstId: String, first: SourcePlayback, private val open: 
 
     /** Movie [key] of [sourceId] with its address composed now. Fails as [SourcePlayback.movie] does. */
     suspend fun movie(sourceId: String, key: String): Channel = of(sourceId).movie(key)
+
+    /** The movie catalogue of [sourceId] read again from its provider, as [SourcePlayback.loadMovies] does. */
+    suspend fun loadMovies(sourceId: String): MovieWrite? = of(sourceId).loadMovies()
 
     /** What [item] showed over [slot], past what was [seen] of it, as [SourcePlayback.replay] gives it. */
     suspend fun replay(item: ChannelItem, slot: ReplaySlot, seen: Duration): SourcePlayback.Replay? = of(item.sourceId).replay(item.key, slot, seen)

@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import io.github.zimbrel.qorvel.core.device.RenderLevel
 import io.github.zimbrel.qorvel.core.model.ChannelRanking
-import io.github.zimbrel.qorvel.core.overlay.Channel
 import io.github.zimbrel.qorvel.tv.channels.ListedSample
 import io.github.zimbrel.qorvel.tv.channels.listsOf
 import io.github.zimbrel.qorvel.tv.guide.GUIDE_INSET
@@ -37,6 +36,8 @@ import io.github.zimbrel.qorvel.tv.live.openLive
 import io.github.zimbrel.qorvel.tv.player.FakePlaybackEngine
 import io.github.zimbrel.qorvel.tv.player.PlaybackItem
 import io.github.zimbrel.qorvel.tv.player.VideoSize
+import io.github.zimbrel.qorvel.tv.rail.MainRail
+import io.github.zimbrel.qorvel.tv.rail.RailEntry
 import io.github.zimbrel.qorvel.tv.reminders.FakeReminders
 import io.github.zimbrel.qorvel.tv.ui.language.InterfaceLanguage
 import io.github.zimbrel.qorvel.tv.ui.language.TRANSLATED_LANGUAGES
@@ -68,7 +69,7 @@ class GuideScreenshotTest : ScreenshotTest() {
         direction: LayoutDirection = LayoutDirection.Ltr,
         colors: ChosenColors = ChosenColors(),
         margin: Int = 0,
-        profile: String? = null,
+        isUnderTheRail: Boolean = false,
     ) = InterfaceLanguage(language) {
         AppScreen(colors, margin) {
             Box {
@@ -90,12 +91,12 @@ class GuideScreenshotTest : ScreenshotTest() {
                 }
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {
                     GuideScreen(
-                        lists, ranking, channel, group = null, remember { source() }, onPlay = { _, _ -> }, onReplay = { _, _, _ -> }, onClose = {},
+                        lists, ranking, channel, group = null, remember { source() }, onPlay = { _, _ -> }, onReplay = { _, _, _ -> }, onTop = {},
                         inset = GUIDE_INSET.takeIf { isPlaying || isWindowEmpty },
                         isWindowEmpty = isWindowEmpty,
-                        onSettings = { _: Channel?, _: String? -> }.takeIf { profile != null },
-                        profile = profile,
+                        hasRemote = !isUnderTheRail,
                     )
+                    if (isUnderTheRail) MainRail(RailEntry.TV, "Léa", level, onOpen = {}, onScreen = {}, onQuit = {})
                 }
             }
         }
@@ -123,6 +124,10 @@ class GuideScreenshotTest : ScreenshotTest() {
 
     @Test
     fun onWhatPlays() = screenshots("guide", ::settled) { level -> Guide(level = level) }
+
+    /** The picture of what plays is not under it. */
+    @Test
+    fun underTheRail() = screenshot("rail-over-guide", ::settled) { Guide(isUnderTheRail = true) }
 
     @Test
     fun withinTheWidestMargin() = screenshot("margin-guide", ::settled) { Guide(margin = 5) }
@@ -173,6 +178,41 @@ class GuideScreenshotTest : ScreenshotTest() {
         Guide(12_345, language = "de", samples = LONG, source = ::longSource)
     }
 
+    /** A summary that goes far beyond the room of the sheet: it is read on with Down, to the last line. */
+    @Test
+    fun theSheetWithAVeryLongSummary() = screenshot("guide-sheet-very-long", then = { settled(); openSheet() }) {
+        Guide(source = { guideSource(summary = VERY_LONG_SUMMARY) })
+    }
+
+    @Test
+    fun theSheetWithAVeryLongSummaryReadOn() = screenshot("guide-sheet-very-long-read", then = { settled(); openSheet(); repeat(4) { press(Key.DirectionDown) } }) {
+        Guide(source = { guideSource(summary = VERY_LONG_SUMMARY) })
+    }
+
+    @Test
+    fun theSheetWithAVeryLongSummaryAtTheEnd() = screenshot("guide-sheet-very-long-end", then = { settled(); openSheet(); repeat(40) { press(Key.DirectionDown) } }) {
+        Guide(source = { guideSource(summary = VERY_LONG_SUMMARY) })
+    }
+
+    @Test
+    fun theSheetWithAVeryLongSummaryInLargerTexts() = screenshot("guide-sheet-very-long-large", then = { settled(); openSheet() }) {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.3f)) {
+            Guide(source = { guideSource(summary = VERY_LONG_SUMMARY) })
+        }
+    }
+
+    @Test
+    fun theSheetWithAVeryLongSummaryInLargerTextsAtTheEnd() = screenshot("guide-sheet-very-long-large-end", then = { settled(); openSheet(); repeat(40) { press(Key.DirectionDown) } }) {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.3f)) {
+            Guide(source = { guideSource(summary = VERY_LONG_SUMMARY) })
+        }
+    }
+
+    @Test
+    fun theSheetWithAVeryLongSummaryAndTitle() = screenshot("guide-sheet-very-long-title", then = { settled(); press(Key.DirectionLeft); openSheet() }) {
+        Guide(12_345, language = "fr", samples = LONG, source = { guideSource(summary = VERY_LONG_SUMMARY) { _ -> listOf(listed(-24 * 60, -60, "Championnat du monde d'endurance : la course de vingt-quatre heures, résumé et analyses complètes de tous les équipages engagés cette année"), listed(-60, 3, "Le Journal"), listed(3, 8, "Météo")) } })
+    }
+
     @Test
     fun largerTexts() = screenshot("guide-large", ::settled) {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) { Guide() }
@@ -189,31 +229,31 @@ class GuideScreenshotTest : ScreenshotTest() {
 
     @Test
     fun theColumnOfTheGroups() = screenshots("guide-groups", ::intoTheColumn) { level ->
-        Guide(number = 13, level = level, ranking = ChannelRanking.COUNTRY_THEME, profile = "Léa")
+        Guide(number = 13, level = level, ranking = ChannelRanking.COUNTRY_THEME)
     }
 
     @Test
     fun theColumnOfTheGroupsInEachLanguage() = TRANSLATED_LANGUAGES.forEach { language ->
-        screenshot("guide-groups-$language", ::intoTheColumn) { Guide(number = 13, ranking = ChannelRanking.COUNTRY_THEME, language = language, profile = "Léa") }
+        screenshot("guide-groups-$language", ::intoTheColumn) { Guide(number = 13, ranking = ChannelRanking.COUNTRY_THEME, language = language) }
     }
 
     /** At the level of the countries, the grid of the theme the remote would arrive on. */
     @Test
     fun theColumnOnTheCountries() = screenshot("guide-groups-countries", then = { intoTheColumn(); press(Key.DirectionLeft); press(Key.DirectionDown) }) {
-        Guide(number = 13, ranking = ChannelRanking.COUNTRY_THEME, profile = "Léa")
+        Guide(number = 13, ranking = ChannelRanking.COUNTRY_THEME)
     }
 
     @Test
     fun theColumnOfTheGroupsInLargerTexts() = screenshot("guide-groups-large", ::intoTheColumn) {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
-            Guide(number = 13, ranking = ChannelRanking.COUNTRY_THEME, profile = "Léa")
+            Guide(number = 13, ranking = ChannelRanking.COUNTRY_THEME)
         }
     }
 
     /** Right to left, the column is on the right, unfolded by the arrow that points there. */
     @Test
     fun theColumnOfTheGroupsRightToLeft() = screenshot("guide-groups-rtl", then = { settled(); press(Key.DirectionRight) }) {
-        Guide(number = 13, ranking = ChannelRanking.COUNTRY_THEME, direction = LayoutDirection.Rtl, profile = "Léa")
+        Guide(number = 13, ranking = ChannelRanking.COUNTRY_THEME, direction = LayoutDirection.Rtl)
     }
 
     private fun longSource() = guideSource(summary = LONG_SUMMARY) {
@@ -227,6 +267,7 @@ class GuideScreenshotTest : ScreenshotTest() {
             ListedSample(99_999, "Donaudampfschifffahrtsgesellschaft", null, "entertainment"),
             ListedSample(7, "Nachrichten rund um die Uhr", "DE", "news", replayDays = 7),
         )
+        val VERY_LONG_SUMMARY = (1..6).joinToString(" ") { "Paragraphe $it : $LONG_SUMMARY" } + " Fin."
         const val LONG_SUMMARY = "Une course hors du commun, racontée par celles et ceux qui la préparent toute l'année : mécaniciens, ingénieures, pilotes et " +
             "bénévoles se relaient nuit et jour au bord de la piste. Le film suit trois équipages, de la première séance d'essais jusqu'au drapeau à damier, " +
             "dans la pluie, le brouillard et la fatigue. Avec des images d'archives restaurées et des entretiens inédits, il revient aussi sur cent ans de records, " +

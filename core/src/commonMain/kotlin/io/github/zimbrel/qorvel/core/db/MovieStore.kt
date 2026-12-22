@@ -100,6 +100,12 @@ class MovieStore(
         queries.selectByCategory(sourceId, categoryKey).executeAsList().map { read(it.key, it.name, it.category_key, it.poster_cipher, it.extension) }
     }
 
+    /** The first [limit] movies of [sourceId] whose name holds [text], by name, with the folding of [movies]. */
+    suspend fun search(sourceId: String, text: String, limit: Int = SEARCH_LIMIT): List<ReadMovie> = withContext(ioContext) {
+        val pattern = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        queries.selectByName(sourceId, pattern, limit.toLong()).executeAsList().map { read(it.key, it.name, it.category_key, it.poster_cipher, it.extension) }
+    }
+
     /** The movie [key] of [sourceId], null when the catalogue has none. */
     suspend fun movie(sourceId: String, key: String): ReadMovie? = withContext(ioContext) {
         queries.selectByKey(sourceId, key).executeAsOneOrNull()?.let { read(it.key, it.name, it.category_key, it.poster_cipher, it.extension) }
@@ -119,5 +125,6 @@ class MovieStore(
 
     private companion object {
         const val BATCH = 500
+        const val SEARCH_LIMIT = 200
     }
 }

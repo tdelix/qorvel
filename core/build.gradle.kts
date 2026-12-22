@@ -135,6 +135,8 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            // Its types are those of the stores of the overlay.
+            api(project(":shared"))
             implementation(libs.kotlinx.coroutines.core)
             api(libs.ktor.client.core)
             implementation(libs.ktor.client.encoding)
@@ -143,6 +145,7 @@ kotlin {
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.io.core)
             implementation(libs.xmlutil.core)
+            implementation(libs.libsodium.bindings)
         }
         // Classification dictionaries and remote profiles, bundled as generated sources; the providers carry the task dependency.
         commonMain {
@@ -164,6 +167,8 @@ kotlin {
         }
         jvmMain.dependencies { implementation(libs.sqldelight.sqlite.driver) }
         androidMain.dependencies { implementation(libs.sqldelight.android.driver) }
+        // The suites of the encrypted formats, shared with the androidTest of :app-tv.
+        jvmTest { kotlin.srcDir("src/cryptoContract/kotlin") }
         jvmTest.dependencies {
             implementation(libs.mockwebserver3)
             implementation(libs.okhttp.tls)
@@ -190,4 +195,12 @@ tasks.named<Test>("jvmTest") {
     val schemaDir = layout.projectDirectory.dir("src/commonMain/sqldelight")
     inputs.dir(schemaDir).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("sqldelightSources")
     systemProperty("qorvel.sqldelight.dir", schemaDir.asFile.absolutePath)
+    // The cases every implementation of the encrypted formats must reproduce.
+    val cryptoVectors = rootDir.resolve("spec/crypto/vectors-v1.json")
+    inputs.file(cryptoVectors).withPathSensitivity(PathSensitivity.NONE).withPropertyName("cryptoVectors")
+    systemProperty("qorvel.crypto.vectors", cryptoVectors.absolutePath)
+    // LibsodiumIsolationTest reads the sources of core.
+    val sources = layout.projectDirectory.dir("src")
+    inputs.dir(sources).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("coreSources")
+    systemProperty("qorvel.core.sources", sources.asFile.absolutePath)
 }

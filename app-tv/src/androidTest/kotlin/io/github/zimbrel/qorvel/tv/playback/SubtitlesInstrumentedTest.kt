@@ -14,8 +14,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.zimbrel.qorvel.core.device.EngineChoice
 import io.github.zimbrel.qorvel.teststreams.TestStream
 import io.github.zimbrel.qorvel.teststreams.TestStreams
 import io.github.zimbrel.qorvel.tv.MainActivity
@@ -23,21 +23,21 @@ import io.github.zimbrel.qorvel.tv.SubtitleLayer
 import io.github.zimbrel.qorvel.tv.VideoPlayer
 import io.github.zimbrel.qorvel.tv.player.PlaybackEngine
 import io.github.zimbrel.qorvel.tv.player.PlaybackItem
-import io.github.zimbrel.qorvel.tv.player.media3.Media3PlaybackEngine
+import io.github.zimbrel.qorvel.tv.player.PlaybackState
 import mockwebserver3.MockWebServer
-import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 import java.net.InetAddress
 
-/** Subtitles over the picture on API 24, with the production engine and its decoders: images and text. Read from screenshots. */
-@RunWith(AndroidJUnit4::class)
-class SubtitlesInstrumentedTest {
+/** Subtitles over the picture on API 24, with each production engine: images and text. Read from screenshots. */
+@RunWith(Parameterized::class)
+class SubtitlesInstrumentedTest(private val engineChoice: EngineChoice) {
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val server = MockWebServer().apply { dispatcher = TestStreams.dispatcher() }
+    private val server = MockWebServer().apply { dispatcher = EndlessStreams() }
 
     @Before
     fun setUp() = server.start(InetAddress.getByName("127.0.0.1"), 0)
@@ -54,18 +54,33 @@ class SubtitlesInstrumentedTest {
     /** White is on the lower part of the picture, then no more while the picture stays. */
     private fun assertWhiteOver(stream: TestStream) {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var engine: PlaybackEngine<Surface>
+            val item = PlaybackItem("http://127.0.0.1:${server.port}${stream.path}").readBy(engineChoice)
             scenario.onActivity { activity ->
-                val engine: PlaybackEngine<Surface> = Media3PlaybackEngine(activity, OkHttpClient(), "QorveL-test/0")
+                engine = everyEngine(activity)
                 engine.setPreferredLanguages(audio = emptyList(), subtitles = listOf("fr"))
                 activity.setContent {
                     DisposableEffect(engine) { onDispose { engine.release() } }
                     VideoPlayer(engine, keepScreenOn = true, Modifier.fillMaxSize()) { SubtitleLayer(engine, raisedBy = 0.dp, it) }
                 }
-                engine.prepare(PlaybackItem("http://127.0.0.1:${server.port}${stream.path}"))
+                engine.prepare(item)
                 engine.play()
             }
-            await("subtitles", scenario) { place -> hasPicture(place) && hasWhite(place) }
-            await("the picture alone after them", scenario) { place -> hasPicture(place) && !hasWhite(place) }
+            // libVLC blackens the picture of a stream that ended, which a busy emulator may not have shown in time: it plays again, and
+            // both are to be seen in one play.
+            var hadWhite = false
+            await("subtitles, then the picture alone", scenario, before = {
+                if (engine.state.value == PlaybackState.Idle) {
+                    hadWhite = false
+                    engine.prepare(item)
+                    engine.play()
+                }
+            }) { place ->
+                val white = hasWhite(place)
+                val picture = hasPicture(place)
+                if (picture && white) hadWhite = true
+                hadWhite && picture && !white
+            }
             scenario.onActivity { activity -> activity.setContent {} }
         }
     }
@@ -83,12 +98,15 @@ class SubtitlesInstrumentedTest {
 
     private fun Int.isWhite() = Color.red(this) > WHITE && Color.green(this) > WHITE && Color.blue(this) > WHITE
 
-    /** Waits for a screenshot that is as [seen] wants, given the place of the picture on it. */
-    private fun await(what: String, scenario: ActivityScenario<MainActivity>, seen: Bitmap.(Rect) -> Boolean) {
+    /** Waits for a screenshot that is as [seen] wants, given the place of the picture on it; [before] each one, on the main thread. */
+    private fun await(what: String, scenario: ActivityScenario<MainActivity>, before: () -> Unit, seen: Bitmap.(Rect) -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS
         while (true) {
             var place: Rect? = null
-            scenario.onActivity { activity -> place = surfaceIn(activity.window.decorView)?.let(::placeOf) }
+            scenario.onActivity { activity ->
+                before()
+                place = surfaceIn(activity.window.decorView)?.let(::placeOf)
+            }
             // Null when the system could not take it, which a busy emulator may do.
             val shot = instrumentation.uiAutomation.takeScreenshot()
             val found = shot != null && place?.let { it.intersect(0, 0, shot.width, shot.height) && shot.seen(it) } == true
@@ -110,10 +128,14 @@ class SubtitlesInstrumentedTest {
         return Rect(x, y, x + view.width, y + view.height)
     }
 
-    private companion object {
-        const val TIMEOUT_MS = 20_000L
-        const val SAMPLE_MS = 50L
-        const val WHITE = 220
-        const val COLOURED = 160
+    internal companion object {
+        @JvmStatic
+        @Parameterized.Parameters(name = "{0}")
+        fun engines() = EVERY_ENGINE
+
+        private const val TIMEOUT_MS = 20_000L
+        private const val SAMPLE_MS = 50L
+        private const val WHITE = 220
+        private const val COLOURED = 160
     }
 }

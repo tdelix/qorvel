@@ -4,8 +4,11 @@ import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import io.github.zimbrel.qorvel.core.catchup.canReplay
 import io.github.zimbrel.qorvel.core.catchup.replayFrom
 import io.github.zimbrel.qorvel.core.db.ListedProgramme
@@ -13,13 +16,13 @@ import io.github.zimbrel.qorvel.core.db.OnAir
 import io.github.zimbrel.qorvel.core.overlay.Channel
 import io.github.zimbrel.qorvel.core.overlay.EffectiveChannel
 import io.github.zimbrel.qorvel.tv.guide.GuideProgramme
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Instant
 
 /**
  * Reads what the rows show beside their name, once the remote rests: through a list that scrolls, nothing is asked for rows that
@@ -33,6 +36,10 @@ internal class RowReads(
     private val moves = MutableStateFlow(0)
     private val rests = MutableStateFlow(true)
     private val onAir = LruCache<Channel, OnAir>(KEPT)
+
+    /** The last read, of a channel that may no longer be the selected one. */
+    var last: Pair<Channel, OnAir>? by mutableStateOf(null)
+        private set
 
     private class Address(val url: String?)
 
@@ -68,6 +75,7 @@ internal class RowReads(
         awaitRest()
         onAirOf(channel, language).collect {
             onAir.put(channel, it)
+            last = channel to it
             value = it
         }
     }

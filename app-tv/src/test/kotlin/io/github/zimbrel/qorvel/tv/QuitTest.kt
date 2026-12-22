@@ -25,6 +25,7 @@ import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import io.github.zimbrel.qorvel.tv.channels.CHANNEL_LIST_TAG
 import io.github.zimbrel.qorvel.tv.guide.GUIDE_TAG
 import io.github.zimbrel.qorvel.tv.live.INSET_TAG
+import io.github.zimbrel.qorvel.tv.rail.RAIL_TAG
 import io.github.zimbrel.qorvel.tv.sources.SOURCES_TAG
 import io.github.zimbrel.qorvel.tv.sources.SourceTestApp.Companion.TIMEOUT_MS
 import org.junit.Assert.assertEquals
@@ -82,14 +83,19 @@ class QuitTest : ProfilesAppTest() {
         compose.waitForIdle()
         assertFalse("to its group first", has(QUIT_DIALOG_TAG))
         back()
+        compose.waitForIdle()
+        assertFalse("then to the rail", has(QUIT_DIALOG_TAG))
+        assertTrue(has(RAIL_TAG))
+        back()
         awaitQuestion()
         awaitInQuestion("Annuler")
         assertFalse(has(ADDRESS_FIELD_TAG))
 
         press(Remote.OK)
         awaitNoDialog()
-        // On its group, where it was.
-        press(Remote.RIGHT)
+        // On the rail, then on its group, where it was.
+        assertTrue(has(RAIL_TAG))
+        press(Remote.RIGHT, Remote.RIGHT)
         awaitCursor("Epsilon")
         compose.onNode(hasTestTag(CHANNEL_LIST_TAG)).assertIsFocused()
         assertFalse(isFinishing())
@@ -104,8 +110,9 @@ class QuitTest : ProfilesAppTest() {
         awaitQuestion()
         backOnTheQuestion()
         awaitNoDialog()
-        // On its group, where it was.
-        press(Remote.RIGHT)
+        // On the rail, then on its group, where it was.
+        assertTrue(has(RAIL_TAG))
+        press(Remote.RIGHT, Remote.RIGHT)
         awaitCursor("Epsilon")
         compose.onNode(hasTestTag(CHANNEL_LIST_TAG)).assertIsFocused()
         assertFalse(isFinishing())
@@ -143,6 +150,7 @@ class QuitTest : ProfilesAppTest() {
         awaitInQuestion("Annuler")
         press(Remote.LEFT)
         awaitNoDialog()
+        press(Remote.RIGHT)
         compose.onNode(hasTestTag(CHANNEL_LIST_TAG)).assertIsFocused()
         assertFalse(isFinishing())
     }
@@ -162,7 +170,7 @@ class QuitTest : ProfilesAppTest() {
     }
 
     @Test
-    fun overAChannelThatPlaysBackGivesItTheScreenAgain() {
+    fun overAChannelThatPlaysBackAsksToLeaveFromTheRailAndCancellingLeavesItPlaying() {
         graph = app.start()
         showPortal()
         // In the window: it plays, under the list.
@@ -170,11 +178,18 @@ class QuitTest : ProfilesAppTest() {
         awaitTag(PLAYER_TAG)
         compose.waitUntil(TIMEOUT_MS) { links() == 1 }
         awaitCursor("Delta")
-        backFromTheChannel()
-        compose.waitUntil(TIMEOUT_MS) { !has(CHANNEL_LIST_TAG) }
-        compose.waitForIdle()
+        repeat(2) { back() }
+        compose.waitUntil(TIMEOUT_MS) { has(RAIL_TAG) }
         assertFalse(has(QUIT_DIALOG_TAG))
         assertTrue(has(PLAYER_TAG))
+        back()
+        awaitQuestion()
+        awaitInQuestion("Annuler")
+        press(Remote.OK)
+        awaitNoDialog()
+        assertTrue(has(RAIL_TAG))
+        assertTrue(has(PLAYER_TAG))
+        assertEquals("the same stream", 1, links())
     }
 
     /** Whoever comes back to the app finds it as it was before the question. */
@@ -186,7 +201,7 @@ class QuitTest : ProfilesAppTest() {
         awaitQuestion()
         leaveAndComeBack()
         awaitNoDialog()
-        press(Remote.RIGHT)
+        press(Remote.RIGHT, Remote.RIGHT)
         awaitCursor("Delta")
         assertFalse(isFinishing())
     }
@@ -239,7 +254,6 @@ class QuitTest : ProfilesAppTest() {
         back()
         awaitFocus("Sources et guides")
         leaveSettings("Comptes et coffre")
-        press(Remote.RIGHT, Remote.RIGHT, Remote.RIGHT)
         awaitCursor("Epsilon")
     }
 
@@ -444,8 +458,9 @@ class QuitTest : ProfilesAppTest() {
             question.callback.dispatchKeyEvent(KeyEvent(at, at + 700, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0))
         }
         awaitNoDialog()
-        // On its group, where it was.
-        press(Remote.RIGHT)
+        // On the rail, then on its group, where it was.
+        assertTrue(has(RAIL_TAG))
+        press(Remote.RIGHT, Remote.RIGHT)
         awaitCursor("Epsilon")
         assertFalse(isFinishing())
     }

@@ -6,6 +6,7 @@ import io.github.zimbrel.qorvel.core.db.DeviceSettingStore
 import io.github.zimbrel.qorvel.core.db.EffectiveListStore
 import io.github.zimbrel.qorvel.core.db.FIXED_INSTANT
 import io.github.zimbrel.qorvel.core.db.ListedProgramme
+import io.github.zimbrel.qorvel.core.db.MovieResumeStore
 import io.github.zimbrel.qorvel.core.db.ReminderEnd
 import io.github.zimbrel.qorvel.core.db.ReminderStore
 import io.github.zimbrel.qorvel.core.db.SettableClock
@@ -66,6 +67,7 @@ class ProfileIsolationTest {
     )
     private val lists = EffectiveListStore(database, vault, io)
     private val history = WatchHistoryStore(database, clock, io)
+    private val resumes = MovieResumeStore(database, clock, io)
     private val reminders = ReminderStore(database, clock, FIXED_INSTANT - 1.days, io)
     private val pins = ProfilePins(database, clock, { 1.hours }, io)
     private var ids = 0
@@ -106,7 +108,7 @@ class ProfileIsolationTest {
     private suspend fun said(id: String): List<Any?> = editor.profile(id).run {
         listOf(
             layout(), hidden(), favourites(), groups(), positions(OrderContainer.Favourites), positions(ProviderGroup(source, "g")),
-            lists.hidden(id), lists.followHidden(id).first(), history.latest(id).first(), reminders.follow(id, "en").first(), pins.isSet(id),
+            lists.hidden(id), lists.followHidden(id).first(), history.latest(id).first(), resumes.read(id, source, "m"), reminders.follow(id, "en").first(), pins.isSet(id),
         )
     }
 
@@ -126,6 +128,7 @@ class ProfileIsolationTest {
 
         organize(editor.profile(ME))
         history.add(ME, item("b"), 1.hours)
+        resumes.write(ME, source, "m", 60_000L, 600_000L)
         reminders.add(ME, item("b"), ListedProgramme(FIXED_INSTANT, FIXED_INSTANT + 1.hours, "Film"))
         pins.create(ME, assertNotNull(Pin.of("4711")))
         profiles.setUiLanguage(ME, "de")
@@ -146,14 +149,16 @@ class ProfileIsolationTest {
     fun noTableNamesAnotherProfileThanTheOneThatDidIt() = test {
         organize(editor.profile(ME))
         history.add(ME, item("b"), 1.hours)
+        resumes.write(ME, source, "m", 60_000L, 600_000L)
         reminders.add(ME, item("b"), ListedProgramme(FIXED_INSTANT, FIXED_INSTANT + 1.hours, "Film"))
 
         val scoped = texts("SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE '%profile_id%'").toSet()
-        assertEquals(setOf("effective_list", "history", "reminder"), scoped)
+        assertEquals(setOf("effective_list", "history", "movie_resume", "reminder"), scoped)
         // Each has its list, whatever the other does.
         assertEquals(listOf(ME, OTHER), texts("SELECT profile_id FROM effective_list ORDER BY profile_id"))
         assertEquals(2, texts("SELECT DISTINCT list_id FROM effective_list").size)
         assertEquals(listOf(ME), texts("SELECT DISTINCT profile_id FROM history"))
+        assertEquals(listOf(ME), texts("SELECT DISTINCT profile_id FROM movie_resume"))
         assertEquals(listOf(ME), texts("SELECT DISTINCT profile_id FROM reminder"))
 
         val records = texts("SELECT DISTINCT record_id FROM overlay_field UNION SELECT DISTINCT record_id FROM overlay_set").map { it to assertNotNull(OverlayRecord.decode(it), it) }
@@ -179,6 +184,7 @@ class ProfileIsolationTest {
         suspend fun live(id: String) {
             organize(editor.profile(id))
             history.add(id, item("b"), 1.hours)
+            resumes.write(id, source, "m", 60_000L, 600_000L)
             reminders.add(id, item("b"), ListedProgramme(FIXED_INSTANT, FIXED_INSTANT + 1.hours, "Film"))
             assertTrue(lists.compute(id))
         }
@@ -190,13 +196,14 @@ class ProfileIsolationTest {
         profiles.use(third)
         val with = rows()
         assertEquals(
-            setOf("profile", "device_setting", "history", "reminder", "effective_list", "effective_group", "effective_channel", "effective_member", "overlay_field", "overlay_set"),
+            setOf("profile", "device_setting", "history", "movie_resume", "reminder", "effective_list", "effective_group", "effective_channel", "effective_member", "overlay_field", "overlay_set"),
             with.keys.filter { with[it] != before[it] }.toSet(), "every table that has something of a profile",
         )
 
         assertEquals(ProfileChange.DONE, profiles.delete(third))
         // Told late by a screen that closes.
         history.add(third, item("c"), 1.hours)
+        resumes.write(third, source, "m", 60_000L, 600_000L)
         assertEquals(ReminderEnd.FAILED, reminders.add(third, item("c"), ListedProgramme(FIXED_INSTANT, FIXED_INSTANT + 1.hours, "Late")))
         // The rows of a list that is no longer anyone's go with those of the lists replaced.
         assertTrue(lists.compute(third))

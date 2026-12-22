@@ -212,6 +212,29 @@ class OverlaySetStoreTest {
         }
     }
 
+    /** The tables and [OverlaySet], which the web holds its sets in, follow the same rules. */
+    @Test
+    fun theTablesHoldWhatTheSetInMemoryHolds() = test {
+        val random = Random(SEED)
+        val inMemory = mutableMapOf(a to OverlaySet(RECORD), b to OverlaySet(RECORD))
+        repeat(300) {
+            val (device, other) = listOf(a, b).shuffled(random)
+            val set = inMemory.getValue(device)
+            device.now = FIXED_INSTANT + random.nextLong(-3, 3).milliseconds
+            val element = "${random.nextInt(4)}"
+            inMemory[device] = when (random.nextInt(3)) {
+                0 -> set.added(element, device.add(element))
+                1 -> set.removed(element, device.remove(element).physicalMillis)
+                else -> other.rows().filter { random.nextBoolean() }.let { received ->
+                    device.receive(received)
+                    set.mergedWith(received)
+                }
+            }
+            assertEquals(inMemory.getValue(device).entries, device.rows())
+            assertEquals(inMemory.getValue(device).elements, device.elements())
+        }
+    }
+
     @Test
     fun aLocalWriteIsLaterThanWhatWasReceivedFarAhead() = test {
         val ahead = (FIXED_INSTANT + 365.days).toEpochMilliseconds()

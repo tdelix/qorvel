@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -26,6 +27,7 @@ import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -34,6 +36,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import io.github.zimbrel.qorvel.core.db.ListedProgramme
 import io.github.zimbrel.qorvel.core.db.OnAir
@@ -71,6 +74,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -95,6 +99,7 @@ class ChannelListScreenTest {
     )
     private var lists by mutableStateOf(listsOf(samples, favourites = listOf(12)))
     private var time = SAMPLE_TIME
+    private var onAir: (Channel) -> Flow<OnAir> = { flowOf(OnAir("g", onAirNow("Ici ${it.key}"), emptyList())) }
     private val events = mutableListOf<String>()
     private var playedIn: String? = null
     private var logos: (Channel) -> String? = { null }
@@ -104,6 +109,10 @@ class ChannelListScreenTest {
 
     private fun listed(from: Int, to: Int, title: String?) = ListedProgramme(SAMPLE_TIME + from.minutes, SAMPLE_TIME + to.minutes, title)
 
+    private fun onAirNow(title: String?) = ShownProgramme(SAMPLE_TIME - 11.minutes, SAMPLE_TIME + 19.minutes, title, null, emptyList())
+
+    private fun next(title: String?) = ShownProgramme(SAMPLE_TIME + 19.minutes, SAMPLE_TIME + 49.minutes, title, null, emptyList())
+
     private fun evening() = listOf(
         listed(-120, -60, "Film de l’après-midi"), listed(-60, -11, "Cuisine"), listed(-11, 19, "Le Quiz du soir"), listed(19, 49, "Les Voisins"), listed(49, 79, null),
     )
@@ -111,9 +120,7 @@ class ChannelListScreenTest {
     private val reminders = FakeReminders()
 
     private val source = ChannelListSource(
-        onAir = { channel, _ ->
-            flowOf(OnAir("g", ShownProgramme(SAMPLE_TIME - 11.minutes, SAMPLE_TIME + 19.minutes, "Ici ${channel.key}", null, emptyList()), emptyList()))
-        },
+        onAir = { channel, _ -> onAir(channel) },
         programmes = { channel, _ -> programmes(channel) },
         logoUrl = { logos(it) },
         logos = { FakeLogoLoader(inMemory) },
@@ -123,16 +130,22 @@ class ChannelListScreenTest {
         reminders = reminders.source,
     )
 
-    private fun show(number: Int = 11, ranking: ChannelRanking = ChannelRanking.COUNTRY, skipped: Int = 0, textScale: Float = 1f, language: String = "fr") {
-        Robolectric.buildActivity(ComponentActivity::class.java).setup().get().setContent {
+    private var activity: ActivityController<ComponentActivity>? = null
+    private var inWindow by mutableStateOf<InsetShows<Channel>?>(null)
+
+    private fun show(number: Int = 11, ranking: ChannelRanking = ChannelRanking.COUNTRY, skipped: Int = 0, textScale: Float = 1f, language: String = "fr", direction: LayoutDirection = LayoutDirection.Ltr) {
+        // The screen shown before would answer as well.
+        activity?.pause()?.stop()?.destroy()
+        activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        checkNotNull(activity).get().setContent {
             InterfaceLanguage(language) {
-                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textScale)) { QorvelTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textScale), LocalLayoutDirection provides direction) { QorvelTheme {
                     ChannelListScreen(
                         lists, openChannelList(Channel("s", "$number"), ranking), source,
                         onPlay = { channel, group -> events += "play ${channel.key}"; playedIn = group },
                         onClose = { events += "close" },
                         skipped = skipped,
-                        onRanking = { events += "$it" },
+                        shown = inWindow,
                         onReplay = { channel, group, programme -> events += "replay ${channel.key} ${programme.title} ${programme.start - SAMPLE_TIME}"; playedIn = group },
                         onSearch = { events += "search from ${it.focus}" },
                     )
@@ -156,51 +169,139 @@ class ChannelListScreenTest {
 
     private fun press(keys: List<Key>) = keys.forEach(::press)
 
-    private fun cursor(): String = compose.onNodeWithTag(LIST_CURSOR_TAG).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString(" ") { it.text }
+    /** The texts of the line under the remote, then the names of its signs. */
+    private fun cursor(): String = compose.onNodeWithTag(LIST_CURSOR_TAG).fetchSemanticsNode().config.let { line ->
+        (line[SemanticsProperties.Text].map { it.text } + line.getOrNull(SemanticsProperties.ContentDescription).orEmpty()).joinToString(" ")
+    }
 
     private fun assertCursorOn(text: String) = assertTrue("on ${cursor()}", text in cursor())
 
     private fun assertShown(text: String) = compose.onNodeWithText(text).assertIsDisplayed()
 
-    private fun selected(): List<String> =
-        compose.onAllNodes(isSelected()).fetchSemanticsNodes().map { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString(" ") { it.text } }
+    /** The channels of the column, from the top, as what reads the screen has them. */
+    private fun rows() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected) and hasText("Chaîne", substring = true)).fetchSemanticsNodes()
+        .sortedBy { it.positionInRoot.y }
+
+    private fun twenty() = List(20) { ListedSample(it + 1, "Chaîne ${it + 1}", "FR", null) }
 
     @Test
-    fun theLineAboveTheRankingOpensTheSearch() {
-        show()
-        press(listOf(Key.DirectionLeft, Key.DirectionLeft, Key.DirectionUp))
-        assertCursorOn("Rechercher")
-        assertShown("OK : rechercher · Bas : classer")
-        compose.onNode(hasContentDescription("Rechercher")).assertExists("read aloud")
-        press(Key.DirectionDown)
-        assertCursorOn("Classer")
-        press(listOf(Key.DirectionUp, Key.DirectionCenter))
-        assertEquals(listOf("search from SEARCH"), events)
-    }
-
-    /** It had the search before the line above it. */
-    @Test
-    fun aLongOkOnTheRankingDoesNothing() {
-        show()
-        press(listOf(Key.DirectionLeft, Key.DirectionLeft))
-        assertShown("OK : changer de classement · Bas : groupes")
-        compose.onNodeWithTag(CHANNEL_LIST_TAG).performKeyInput {
-            keyDown(Key.DirectionCenter)
-            advanceEventTime(1_500)
-            keyUp(Key.DirectionCenter)
+    fun sevenChannelsShowWholeWhereverTheRemoteIs() {
+        lists = listsOf(twenty())
+        for ((number, first) in listOf(1 to 1, 2 to 1, 3 to 1, 10 to 8, 16 to 14, 20 to 14)) {
+            show(number)
+            val rows = rows()
+            assertEquals("on $number", List(7) { "${first + it}" }, rows.map { it.config[SemanticsProperties.Text].first().text })
+            rows.forEach { assertEquals("cut on $number", it.size.height.toFloat(), it.boundsInRoot.height, 0.5f) }
+            assertEquals("the card alone is higher", 1, rows.count { it.size.height == 88 })
+            assertEquals(6, rows.count { it.size.height == 46 })
         }
-        compose.waitForIdle()
-        assertCursorOn("Classer")
-        assertEquals(emptyList<String>(), events)
+        for (number in listOf(1, 10, 20)) {
+            show(number, textScale = 2f)
+            assertEquals("in large texts", 5, rows().size)
+            rows().forEach { assertEquals("cut on $number", it.size.height.toFloat(), it.boundsInRoot.height, 0.5f) }
+        }
     }
 
-    /** One line for the qualities of a channel, which says how many it stands for and which it plays. */
+    /** One line for the qualities of a channel: its card says which it plays and how many it stands for, its line neither. */
     @Test
-    fun aLineTellsTheQualityItPlaysAndHowManyItStandsFor() {
+    fun theCardAloneTellsTheQualityAndHowManyTheLineStandsFor() {
         lists = listsOf(samples, channels = { withQualities(it, 11) })
         show()
-        compose.onNodeWithText("FHD · 3 qualités").assertIsDisplayed()
-        compose.onAllNodesWithText("qualités", substring = true).assertCountEquals(1)
+        assertCursorOn("11 Hexa FHD Ici 11")
+        assertCursorOn("3 qualités")
+        assertCursorOn("Replay")
+        press(Key.DirectionDown)
+        settle()
+        assertCursorOn("12 Stade Ici 12")
+        compose.onNodeWithText("FHD").assertDoesNotExist()
+        compose.onNode(hasContentDescription("3 qualités")).assertDoesNotExist()
+        val line = compose.onNode(hasText("Hexa") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).fetchSemanticsNode().config
+        assertEquals(listOf("11", "Hexa"), line[SemanticsProperties.Text].map { it.text })
+        assertEquals(null, line.getOrNull(SemanticsProperties.ContentDescription))
+    }
+
+    @Test
+    fun theCardTellsWhatIsOnAndWhatFollows() {
+        onAir = { flowOf(OnAir("g", onAirNow("Atelier"), listOf(next("La Grande Évasion"), next("Plus tard")))) }
+        show()
+        assertCursorOn("11 Hexa Atelier puis 21:00 La Grande Évasion")
+        compose.onNodeWithText("Plus tard", substring = true).assertDoesNotExist()
+        onAir = { flowOf(OnAir("g", onAirNow(null), listOf(next(null)))) }
+        show()
+        assertCursorOn("11 Hexa Programme sans titre puis 21:00 Programme sans titre")
+        onAir = { flowOf(OnAir("g", null, listOf(next("Bientôt")))) }
+        show()
+        assertCursorOn("puis 21:00 Bientôt")
+    }
+
+    /** Nothing moves under the remote when the guide of the channel comes, or has nothing. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theCardHasOneHeightWhateverTheGuideSays() {
+        fun card() = compose.onNodeWithTag(LIST_CURSOR_TAG).fetchSemanticsNode().size
+        fun name() = compose.onAllNodesWithText("Hexa", useUnmergedTree = true).onFirst().fetchSemanticsNode().positionInRoot
+        val shown = listOf<Flow<OnAir>>(
+            emptyFlow(), flowOf(OnAir.NOTHING), flowOf(OnAir("g", onAirNow("Atelier"), emptyList())), flowOf(OnAir("g", onAirNow("Atelier"), listOf(next("Suite")))),
+        ).map { read ->
+            onAir = { read }
+            show()
+            card() to name()
+        }
+        assertEquals("$shown", 1, shown.distinct().size)
+    }
+
+    private fun areGroupsShown() = compose.onAllNodesWithTag(LIST_GROUPS_TAG).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun theGroupsShowOverTheChannelsWhileTheRemoteIsAmongThem() {
+        show()
+        assertFalse(areGroupsShown())
+        press(Key.DirectionLeft)
+        assertTrue(areGroupsShown())
+        compose.onNodeWithTag(LIST_VEIL_TAG).assertIsDisplayed()
+        press(Key.DirectionDown)
+        assertTrue(areGroupsShown())
+        press(Key.DirectionCenter)
+        assertCursorOn("13 Azur")
+        assertFalse(areGroupsShown())
+        press(Key.Back)
+        assertTrue(areGroupsShown())
+        press(Key.DirectionRight)
+        settle()
+        press(Key.DirectionRight)
+        assertCursorOn("Le Quiz du soir En direct")
+        assertFalse(areGroupsShown())
+        compose.onNodeWithTag(LIST_VEIL_TAG).assertDoesNotExist()
+        lists = listsOf(emptyList())
+        compose.waitForIdle()
+        press(Key.DirectionLeft)
+        assertFalse("a list without a group", areGroupsShown())
+    }
+
+    /** By a point, on its line as on its card, live or replayed. */
+    @Test
+    fun theChannelInTheWindowIsMarked() {
+        fun marked() = compose.onAllNodes(hasContentDescription("à l’écran")).fetchSemanticsNodes().map { node -> node.config[SemanticsProperties.Text].take(2).joinToString(" ") { it.text } }
+        show()
+        assertEquals(emptyList<String>(), marked())
+        inWindow = InsetShows(Channel("s", "12"), replayStart = null)
+        compose.waitForIdle()
+        assertEquals(listOf("12 Stade"), marked())
+        inWindow = InsetShows(Channel("s", "11"), replayStart = 5)
+        compose.waitForIdle()
+        assertEquals(listOf("11 Hexa"), marked())
+    }
+
+    /** Leaving the channels moves nothing: the selected one stays a card. */
+    @Test
+    fun theSelectedChannelStaysACardWhereverTheRemoteIs() {
+        lists = listsOf(twenty())
+        show(10)
+        val before = rows().map { it.size to it.positionInRoot }
+        for (key in listOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionRight)) {
+            press(key)
+            assertEquals(before, rows().map { it.size to it.positionInRoot })
+        }
     }
 
     @Test
@@ -231,8 +332,11 @@ class ChannelListScreenTest {
         val numbers = listOf(8, 88, 888, 8_888, 88_888, 888_888, 8_888_888)
         lists = listsOf(numbers.map { ListedSample(it, "Channel", "FR", null) })
         for (scale in listOf(1f, 1.15f, 2f)) {
-            show(number = 8, textScale = scale)
-            assertEquals("at $scale", emptyList<Int>(), numbers.filter { isCut("$it") })
+            // On a card and on lines, those of both ends of the list.
+            show(number = numbers.first(), textScale = scale)
+            assertEquals("at $scale", emptyList<Int>(), numbers.take(4).filter { isCut("$it") })
+            show(number = numbers.last(), textScale = scale)
+            assertEquals("at $scale", emptyList<Int>(), numbers.takeLast(4).filter { isCut("$it") })
         }
     }
 
@@ -268,9 +372,10 @@ class ChannelListScreenTest {
         compose.onNodeWithTag(CHANNEL_LIST_TAG).assertIsFocused()
         assertCursorOn("11 Hexa")
         assertCursorOn("Ici 11")
-        assertShown("Ici 12")
-        listOf("1", "2", "13").forEach { compose.onNode(hasText("Ici $it")).assertDoesNotExist() }
-        assertEquals("the heading and the group", 2, compose.onAllNodes(hasText("France")).fetchSemanticsNodes().size)
+        assertShown("Stade")
+        listOf("1", "2", "12", "13").forEach { compose.onNode(hasText("Ici $it")).assertDoesNotExist() }
+        assertShown("2 chaînes")
+        assertEquals("the heading alone, the groups being folded", 1, compose.onAllNodes(hasText("France")).fetchSemanticsNodes().size)
         assertShown("11 · Hexa")
         assertShown("Replay 7 jours")
     }
@@ -285,7 +390,8 @@ class ChannelListScreenTest {
         press(Key.DirectionUp)
         assertCursorOn("12 Stade")
         listOf("Canal Meuse", "Arena", "Azur").forEach { compose.onNode(hasText(it)).assertDoesNotExist() }
-        assertTrue("${selected()}", selected().any { it.startsWith("France") })
+        press(Key.DirectionLeft)
+        assertCursorOn("France 2")
     }
 
     /** Another group is chosen in their column: it takes the place of the one shown. */
@@ -297,7 +403,8 @@ class ChannelListScreenTest {
         assertShown("Arena")
         listOf("Hexa", "Stade", "Azur").forEach { compose.onNode(hasText(it)).assertDoesNotExist() }
         // The group of the channel is marked in its column, in each ranking.
-        assertTrue("${selected()}", selected().any { it.startsWith("Belgique") })
+        press(Key.DirectionLeft)
+        assertCursorOn("Belgique 2")
     }
 
     @Test
@@ -344,44 +451,73 @@ class ChannelListScreenTest {
     }
 
     @Test
-    fun theRankingIsOnTheLeftOfAnyGroupAndBackAloneCloses() {
+    fun onAChannelTheHelpSaysThreeThings() {
         show()
-        press(Key.DirectionLeft)
-        assertShown("Droite : chaînes · OK long : menu · Gauche : classer")
-        press(listOf(Key.DirectionLeft, Key.DirectionLeft))
-        assertCursorOn("Classer")
-        press(Key.DirectionRight)
-        assertCursorOn("France 2")
-        press(Key.DirectionRight)
-        assertCursorOn("11 Hexa")
-        assertEquals(emptyList<String>(), events)
-        press(listOf(Key.DirectionLeft, Key.DirectionLeft, Key.Back))
-        assertEquals(listOf("close"), events)
+        assertShown("OK : regarder ici · OK long : menu · Gauche : groupes")
     }
 
     @Test
-    fun theRankingIsChosenAboveTheGroupsAndTold() {
+    fun leftAndBackGoFurtherUpFromTheColumnAlone() {
         show()
-        press(listOf(Key.DirectionLeft, Key.DirectionUp, Key.DirectionUp, Key.DirectionUp))
-        assertCursorOn("Classer")
-        press(Key.DirectionCenter)
-        assertEquals(listOf("THEME"), events)
-        assertEquals("the group in its column alone, another being open", 1, compose.onAllNodes(hasText("Autres")).fetchSemanticsNodes().size)
-        // The way up went through every group, to the favourites. The country is told, as the groups no longer do.
-        press(listOf(Key.DirectionRight, Key.DirectionRight))
-        assertCursorOn("12 FR Stade")
-
-        press(listOf(Key.DirectionLeft, Key.DirectionUp, Key.DirectionUp, Key.DirectionCenter))
-        assertEquals(listOf("THEME", "COUNTRY_THEME"), events)
-        press(Key.DirectionDown)
+        press(Key.DirectionLeft)
+        assertShown("Droite : chaînes · OK long : menu · Gauche : menu principal")
+        assertEquals(emptyList<String>(), events)
+        press(Key.DirectionLeft)
+        assertEquals(listOf("close"), events)
         assertCursorOn("France 2")
         press(Key.DirectionRight)
-        assertCursorOn("Sport 1")
+        assertCursorOn("11 Hexa")
+        press(listOf(Key.DirectionLeft, Key.Back))
+        assertEquals(listOf("close", "close"), events)
+    }
+
+    /** The groups are on the right of the channels: each arrow goes to what it points at. */
+    @Test
+    fun rightToLeftTheArrowsAreSwapped() {
+        show(direction = LayoutDirection.Rtl)
+        press(Key.DirectionRight)
+        assertCursorOn("France 2")
+        assertShown("Gauche : chaînes · OK long : menu · Droite : menu principal")
+        press(Key.DirectionLeft)
+        assertCursorOn("11 Hexa")
+        press(Key.DirectionLeft)
+        assertCursorOn("Le Quiz du soir En direct")
+        press(listOf(Key.DirectionRight, Key.DirectionRight, Key.DirectionRight))
+        assertEquals(listOf("close"), events)
+    }
+
+    /** The groups are ranked in the settings: the first of them tops the column, and Up from it goes round to the last. */
+    @Test
+    fun theFirstGroupTopsTheColumnAndUpGoesRoundToTheLast() {
+        show()
+        press(listOf(Key.DirectionLeft, Key.DirectionUp, Key.DirectionUp))
+        assertCursorOn("Favoris 1")
+        compose.onNodeWithTag(CHANNEL_LIST_TAG).performKeyInput { pressKey(Key.DirectionUp) }
+        compose.waitForIdle()
+        assertCursorOn("LATAM 1")
         press(Key.DirectionDown)
-        assertCursorOn("Autres 1")
-        // Above the channels, the group shown is named with its country.
-        assertEquals(1, compose.onAllNodes(hasText(" · Autres", substring = true)).fetchSemanticsNodes().size)
-        assertTrue(compose.onAllNodes(hasText("LATAM")).fetchSemanticsNodes().isNotEmpty())
+        assertCursorOn("Favoris 1")
+        // Held down, it goes up to the first and stays there.
+        press(listOf(Key.DirectionDown, Key.DirectionDown))
+        compose.onNodeWithTag(CHANNEL_LIST_TAG).performKeyInput { pressKey(Key.DirectionUp, pressDurationMillis = 1_500) }
+        compose.waitForIdle()
+        assertCursorOn("Favoris 1")
+        compose.onAllNodes(hasText("Classer", substring = true)).assertCountEquals(0)
+        assertEquals(emptyList<String>(), events)
+    }
+
+    /** By theme, the country of a channel is told, as the groups do not. */
+    @Test
+    fun byThemeALineTellsItsCountry() {
+        show(number = 12, ranking = ChannelRanking.THEME)
+        assertCursorOn("12 FR Stade")
+    }
+
+    /** Above the channels, the group shown is named with its country. */
+    @Test
+    fun byCountryAndThemeTheHeadingNamesBoth() {
+        show(number = 11, ranking = ChannelRanking.COUNTRY_THEME)
+        assertShown("France · Autres")
     }
 
     @Test
@@ -389,10 +525,11 @@ class ChannelListScreenTest {
         show()
         press(Key.DirectionRight)
         assertCursorOn("Le Quiz du soir En direct")
-        assertEquals(2, compose.onAllNodes(hasText("Revoir")).fetchSemanticsNodes().size)
+        assertEquals(2, compose.onAllNodes(hasContentDescription("Revoir")).fetchSemanticsNodes().size)
         assertShown("Programme sans titre")
         press(Key.DirectionUp)
         assertCursorOn("Cuisine Revoir")
+        compose.onAllNodesWithText("Revoir").assertCountEquals(0)
         press(listOf(Key.DirectionDown, Key.DirectionCenter))
         assertEquals(listOf("play 11"), events)
         press(Key.Back)
@@ -454,7 +591,7 @@ class ChannelListScreenTest {
         assertShown("Sans replay")
         press(Key.DirectionCenter)
         assertEquals(emptyList<String>(), events)
-        compose.onAllNodesWithText("Revoir").assertCountEquals(0)
+        compose.onAllNodes(hasContentDescription("Revoir")).assertCountEquals(0)
         assertCursorOn("Cuisine")
     }
 
@@ -495,7 +632,7 @@ class ChannelListScreenTest {
         compose.mainClock.advanceTimeBy(6_000)
         compose.waitForIdle()
         assertCursorOn("Les Voisins En direct")
-        assertEquals(3, compose.onAllNodes(hasText("Revoir")).fetchSemanticsNodes().size)
+        assertEquals(3, compose.onAllNodes(hasContentDescription("Revoir")).fetchSemanticsNodes().size)
     }
 
     @Test
@@ -584,7 +721,7 @@ class ChannelListScreenTest {
         assertCursorOn("Belgique 2")
         assertTold("Belgique, 2 thèmes, 2 chaînes")
         compose.onNodeWithTag(LIST_CURSOR_TAG).assert(hasContentDescription("Belgique, 2 thèmes, 2 chaînes"))
-        assertShown("Droite : thèmes · Gauche : classer")
+        assertShown("Droite : thèmes · Gauche : menu principal")
         assertEquals("no theme shows", 0, themes())
         press(Key.DirectionDown)
         assertCursorOn("France 2")
@@ -623,24 +760,29 @@ class ChannelListScreenTest {
     fun whatTheRemoteReachesIsReadAloud() {
         show()
         fun assertTold(text: String) = compose.onNode(hasContentDescription(text)).assertExists()
-        assertTold("11 Hexa")
-        press(Key.DirectionDown)
+        assertTold("11 Hexa, Ici 11, jusqu’à 21:00")
+        onAir = { flowOf(OnAir("g", onAirNow("Atelier"), listOf(next("La suite")))) }
+        // The channel at once, what it shows once the remote rests.
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag(CHANNEL_LIST_TAG).performKeyInput { pressKey(Key.DirectionDown, pressDurationMillis = 0) }
+        compose.mainClock.advanceTimeBy(50)
         assertTold("12 Stade")
+        compose.mainClock.autoAdvance = true
+        settle()
+        assertTold("12 Stade, Atelier, jusqu’à 21:00, puis La suite")
         press(Key.DirectionLeft)
         assertTold("France")
         press(Key.DirectionRight)
-        assertTold("12 Stade")
+        assertTold("12 Stade, Atelier, jusqu’à 21:00, puis La suite")
         press(Key.Back)
         assertTold("France")
-        press(Key.DirectionLeft)
-        assertTold("Classer : Pays")
-        press(listOf(Key.DirectionRight, Key.DirectionRight, Key.DirectionRight))
+        press(listOf(Key.DirectionRight, Key.DirectionRight))
         settle()
         assertTold("${LocaleFormats(Locale.FRENCH, is24Hour = true).time(SAMPLE_TIME - 11.minutes)} Le Quiz du soir, En direct")
     }
 
     private companion object {
-        /** Where the column of the channels starts, that of the groups being before, in pixels of this screen. */
-        const val CHANNELS_START = 175f
+        /** Where the column of the channels starts, in pixels of this screen. */
+        const val CHANNELS_START = 28f
     }
 }

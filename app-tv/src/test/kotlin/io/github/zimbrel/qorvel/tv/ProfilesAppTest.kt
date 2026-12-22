@@ -1,6 +1,7 @@
 package io.github.zimbrel.qorvel.tv
 
 import android.graphics.Rect
+import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.Window
@@ -29,6 +30,7 @@ import io.github.zimbrel.qorvel.tv.channels.CHANNEL_LIST_TAG
 import io.github.zimbrel.qorvel.tv.channels.LIST_CURSOR_TAG
 import io.github.zimbrel.qorvel.tv.organize.MENU_CURSOR_TAG
 import io.github.zimbrel.qorvel.tv.profiles.PIN_FIELD_TAG
+import io.github.zimbrel.qorvel.tv.rail.RAIL_TAG
 import io.github.zimbrel.qorvel.tv.sources.SourceTestApp
 import io.github.zimbrel.qorvel.tv.sources.SourceTestApp.Companion.MAC
 import io.github.zimbrel.qorvel.tv.sources.SourceTestApp.Companion.TIMEOUT_MS
@@ -40,6 +42,7 @@ import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 
@@ -133,6 +136,29 @@ abstract class ProfilesAppTest {
         compose.waitForIdle()
     }
 
+    /** Home, then the app again, its first frame a while after: as on a device, where none is drawn behind. */
+    protected fun leaveAndComeBackToALateFrame() {
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        activity.pause().stop().restart().resume()
+        repeat(10) {
+            Thread.sleep(30)
+            shadowOf(Looper.getMainLooper()).idle()
+            // What the former screens do before that frame, which this does not draw.
+            compose.runOnUiThread { compose.mainClock.scheduler.runCurrent() }
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+    }
+
+    /** A window of the system over the app, such as the voice assistant: the app is paused, not stopped. */
+    protected fun pauseAndResume(meanwhile: () -> Unit = {}) {
+        compose.runOnIdle { activity.pause() }
+        meanwhile()
+        compose.runOnIdle { activity.resume() }
+        compose.waitForIdle()
+    }
+
     protected fun press(vararg keys: Remote) = keys.forEach { key ->
         compose.onAllNodes(isFocused() and inFront()).onLast().performKeyInput { pressKey(key.key) }
         compose.waitForIdle()
@@ -145,21 +171,40 @@ abstract class ProfilesAppTest {
 
     protected fun awaitCursor(text: String) = compose.waitUntilExactlyOneExists(hasTestTag(LIST_CURSOR_TAG) and hasText(text), TIMEOUT_MS)
 
-    protected fun awaitFocus(text: String) = compose.waitUntilExactlyOneExists(isFocused() and hasText(text), TIMEOUT_MS)
+    /** In what is in front: what is under a dialog keeps its focus. */
+    protected fun awaitFocus(text: String) = compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(isFocused() and inFront() and hasText(text)).fetchSemanticsNodes().size == 1 }
 
-    /** From a channel of the list: by country and theme, Left folds the country of the theme first. */
+    /** From a channel of the list; the rail is under the window of the profiles, and there once it closes. */
     protected fun openProfiles(inUse: String) {
-        toTheSettings()
-        press(Remote.LEFT, Remote.UP, Remote.UP)
-        awaitCursor(inUse)
+        toTheRail()
+        press(Remote.UP, Remote.UP)
+        compose.waitUntilExactlyOneExists(isFocused() and hasText(inUse) and hasAnyAncestor(hasTestTag(RAIL_TAG)), TIMEOUT_MS)
         press(Remote.OK)
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty() }
         awaitFocus(inUse)
     }
 
-    /** From a channel of the list to the line of the settings, one Left from the column. */
-    protected fun toTheSettings() {
+    /** From a channel of the list to the rail, on its first entry: by country and theme, Left folds the country of the theme first. */
+    protected fun toTheRail() {
         press(Remote.LEFT, Remote.LEFT)
         if (runBlocking { graph.ranking() } == ChannelRanking.COUNTRY_THEME) press(Remote.LEFT)
+        compose.waitUntilExactlyOneExists(hasTestTag(RAIL_TAG), TIMEOUT_MS)
+    }
+
+    /** From a channel of the list to the entry of the settings in the rail. */
+    protected fun toTheSettings() {
+        toTheRail()
+        press(Remote.UP)
+    }
+
+    /** From any entry of the rail to a channel of the list, by the first entry. */
+    protected fun fromTheRailToTheList() {
+        val onTheList = isFocused() and hasText("TV", ignoreCase = true) and hasAnyAncestor(hasTestTag(RAIL_TAG))
+        compose.waitUntilExactlyOneExists(hasTestTag(RAIL_TAG), TIMEOUT_MS)
+        repeat(5) { if (compose.onAllNodes(onTheList).fetchSemanticsNodes().isEmpty()) press(Remote.DOWN) }
+        compose.onNode(onTheList).assertExists()
+        press(Remote.OK)
+        compose.waitUntilExactlyOneExists(hasTestTag(CHANNEL_LIST_TAG), TIMEOUT_MS)
     }
 
     /** Down until the line [text], a few away at most. */
@@ -168,21 +213,37 @@ abstract class ProfilesAppTest {
         compose.waitUntilExactlyOneExists(isFocused() and inFront() and hasText(text, substring = true), TIMEOUT_MS)
     }
 
-    /** From a channel of the list; the remote is left on the first section, or on [section]. */
+    /** From a channel of the list; the remote is left on [section]. */
     protected fun openSettings(section: String = "Lecture") {
         toTheSettings()
-        awaitCursor("Réglages")
+        awaitFocus("Réglages")
         press(Remote.OK)
-        awaitFocus("Lecture")
+        awaitFocus("Aide")
         toSection(section)
     }
 
-    /** From an entry of [section] in the settings: Back goes up to the section, then out to the line that opened them. */
-    protected fun leaveSettings(section: String, line: String = "Réglages") {
+    /** From an entry of [section] in the settings: Back goes up to the section, then to the rail, which leads to the list. */
+    protected fun leaveSettings(section: String) {
         back()
         awaitFocus(section)
         back()
-        awaitCursor(line)
+        awaitFocus("Réglages")
+        fromTheRailToTheList()
+    }
+
+    /** From a channel of the list and back to it: the list and the guide group the channels as [title] says, chosen in the settings. */
+    protected fun rankBy(title: String) {
+        openSettings("Guide et liste")
+        press(Remote.RIGHT)
+        repeat(9) { if (compose.onAllNodes(isFocused() and hasText(RANKING)).fetchSemanticsNodes().isEmpty()) press(Remote.DOWN) }
+        awaitFocus(RANKING)
+        press(Remote.OK)
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty() }
+        downTo(title)
+        press(Remote.OK)
+        awaitNoDialog()
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(isFocused() and hasText(RANKING) and hasText(title)).fetchSemanticsNodes().size == 1 }
+        leaveSettings("Guide et liste")
     }
 
     /** From a section above it. */
@@ -247,12 +308,13 @@ abstract class ProfilesAppTest {
     protected fun choose(entry: String) {
         holdOk()
         val on = hasTestTag(MENU_CURSOR_TAG) and hasText(entry)
-        repeat(9) { if (compose.onAllNodes(on).fetchSemanticsNodes().isEmpty()) press(Remote.DOWN) }
+        repeat(15) { if (compose.onAllNodes(on).fetchSemanticsNodes().isEmpty()) press(Remote.DOWN) }
         compose.onNode(on).assertExists()
         press(Remote.OK)
     }
 
     protected companion object {
         const val CODE = "4711"
+        const val RANKING = "Classer les chaînes"
     }
 }

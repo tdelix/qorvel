@@ -13,6 +13,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onLast
@@ -346,13 +347,37 @@ abstract class ChildProfileContract {
 
     /** The setting [title] of the guide and of the list, from a channel of the list. */
     private fun openOfTheList(title: String) {
-        press(Remote.LEFT, Remote.LEFT)
-        awaitCursor("Réglages")
+        // One level more where the countries have their own.
+        repeat(MOST_LEVELS) { if (!isOn("TV")) press(Remote.LEFT) }
+        press(Remote.UP)
+        awaitOn("Réglages")
         press(Remote.OK)
-        awaitOn("Lecture")
-        press(Remote.DOWN, Remote.RIGHT)
+        awaitOn("Aide")
+        press(Remote.DOWN, Remote.DOWN, Remote.RIGHT)
         repeat(MOST_LINES) { if (!isOn(title)) press(Remote.DOWN) }
         press(Remote.OK)
+    }
+
+    /** By the settings, from a channel of the list and back to it: the groups of the list are then those of [ranking]. */
+    private fun rankBy(ranking: ChannelRanking) {
+        openOfTheList("Classer les chaînes")
+        val name = when (ranking) {
+            ChannelRanking.COUNTRY -> "Pays"
+            ChannelRanking.THEME -> "Thème"
+            ChannelRanking.COUNTRY_THEME -> "Pays + thème"
+        }
+        compose.waitUntil(TIMEOUT_MS) { exists(isDialog()) }
+        repeat(RANKINGS) { press(Remote.UP) }
+        repeat(RANKINGS) { if (!isOn(name)) press(Remote.DOWN) }
+        press(Remote.OK)
+        compose.waitUntil(TIMEOUT_MS) { runBlocking { graph.ranking() } == ranking }
+        compose.waitUntil(TIMEOUT_MS) { !exists(isDialog()) }
+        assertNothingForAdults("the settings of the list")
+        // The setting, then its section.
+        repeat(2) { back() }
+        awaitOn("Réglages")
+        press(Remote.DOWN, Remote.OK)
+        await(hasTestTag(LIST_CURSOR_TAG))
     }
 
     /** The groups of the settings: each way to see them, with the channels of each. */
@@ -374,8 +399,8 @@ abstract class ChildProfileContract {
         }
         // The groups, their setting, then its section.
         repeat(3) { back() }
-        awaitCursor("Réglages")
-        press(Remote.RIGHT, Remote.RIGHT)
+        awaitOn("Réglages")
+        press(Remote.DOWN, Remote.OK)
         awaitCursor("Alpha")
     }
 
@@ -411,17 +436,11 @@ abstract class ChildProfileContract {
         await(hasText("Film alpha", substring = true))
         repeat(RANKINGS) { ranking ->
             walkTheList("ranking $ranking")
-            // By country and theme, the country of a theme is a level of its own.
             val now = runBlocking { graph.ranking() }
-            val next = ChannelRanking.entries[(now.ordinal + 1) % ChannelRanking.entries.size]
-            // The settings are one Left from the column, the ranking selector one more.
-            press(Remote.LEFT, Remote.LEFT, Remote.LEFT)
-            if (now == ChannelRanking.COUNTRY_THEME) press(Remote.LEFT)
-            press(Remote.OK)
-            compose.waitUntil(TIMEOUT_MS) { runBlocking { graph.ranking() } == next }
+            rankBy(ChannelRanking.entries[(now.ordinal + 1) % ChannelRanking.entries.size])
+            press(Remote.LEFT)
             assertNothingForAdults("the groups, ranking $ranking")
-            press(Remote.RIGHT, Remote.RIGHT)
-            if (next == ChannelRanking.COUNTRY_THEME) press(Remote.RIGHT)
+            press(Remote.RIGHT)
         }
         awaitCursor("Alpha")
 
@@ -445,10 +464,19 @@ abstract class ChildProfileContract {
             assertEquals(emptyList<String>(), said().filter { text -> ADULT_WORDS.any { it in text } && text != word })
         }
         assertEquals(setOf("Film alpha", "Film beta"), runBlocking { found() })
-        // To the guide, then through the column of its groups to the list.
+        // To the rail and by it to the list, then from the guide through the column of its groups.
         backOutOf(SEARCH_TAG)
+        awaitOn("Rechercher")
+        // Under it, only what was typed.
+        assertEquals(emptyList<String>(), said().filter { text -> ADULT_WORDS.any { it in text } && text != "interdit" })
+        // No movies are among its entries.
+        press(Remote.UP, Remote.UP, Remote.OK)
+        awaitCursor("Alpha")
+        press(Remote.GUIDE)
         await(hasTestTag(GUIDE_TAG))
         backOutOf(GUIDE_TAG) { assertNothingForAdults("the groups of the guide") }
+        awaitOn("TV")
+        press(Remote.OK)
         awaitCursor("Alpha")
 
         // From one channel to the next, all of them and back, then in the corner.
@@ -553,8 +581,9 @@ abstract class ChildProfileContract {
         backToTheList()
         step("looking for a picture")
         assertNoPicture()
-        // Its group first, then the whole screen.
+        // Its group first, then the rail, which gives the list back, for OK on the channel to give it the whole screen.
         backOutOf(CHANNEL_LIST_TAG) { assertTrue("on the way out of the list", exists(hasTestTag(BLOCKED_TAG))) }
+        press(Remote.RIGHT, Remote.RIGHT, Remote.OK)
 
         press(Remote.OK)
         await(hasTestTag(PIN_FIELD_TAG))
@@ -579,6 +608,7 @@ abstract class ChildProfileContract {
 
         /** The list in each of its orders. */
         const val RANKINGS = 3
+        const val MOST_LEVELS = 4
         const val CHANNELS_LEFT = 2
         const val MOST_LINES = 20
 

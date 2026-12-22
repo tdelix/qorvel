@@ -1,18 +1,31 @@
 package io.github.zimbrel.qorvel.tv.guide
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,6 +49,7 @@ import io.github.zimbrel.qorvel.resources.guide_close
 import io.github.zimbrel.qorvel.resources.guide_forget
 import io.github.zimbrel.qorvel.resources.guide_minutes
 import io.github.zimbrel.qorvel.resources.guide_remind
+import io.github.zimbrel.qorvel.resources.guide_sheet_help_scroll
 import io.github.zimbrel.qorvel.resources.guide_watch
 import io.github.zimbrel.qorvel.resources.list_no_title
 import io.github.zimbrel.qorvel.resources.list_watch_again
@@ -81,7 +95,33 @@ internal enum class SheetAction {
     }
 }
 
-/** A [programme] of [channel] and its [actions], the remote on the one at [button], in the middle of the screen, over all the rest, which is veiled; [about] completes it, and [help] says what the keys do. */
+/**
+ * What Up and Down do on an open sheet whose text is longer than the room it has: they scroll it, a line or two for a press, less for each
+ * repeat of a key held down, so that it runs on without leaping. Nothing else of the sheet moves.
+ */
+@Stable
+internal class SheetScroll(val state: ScrollState, private val press: Float, private val repeat: Float) {
+    /** Down reads on, Up reads back; what is not there to scroll is left as it is. */
+    fun by(down: Boolean, isHeld: Boolean) {
+        state.dispatchRawDelta((if (isHeld) repeat else press) * if (down) 1f else -1f)
+    }
+
+    /** Whether the text goes beyond what the sheet shows. */
+    val isScrollable: Boolean get() = state.maxValue > 0
+}
+
+@Composable
+internal fun rememberSheetScroll(): SheetScroll {
+    val state = rememberScrollState()
+    val density = LocalDensity.current
+    return remember(state, density) { SheetScroll(state, with(density) { 36.dp.toPx() }, with(density) { 12.dp.toPx() }) }
+}
+
+/**
+ * A [programme] of [channel] and its [actions], the remote on the one at [button], in the middle of the screen, over all the rest, which is veiled;
+ * [about] completes it, and [help] says what the keys do. It is as high as its text, in the room the screen leaves it: past that, the title, the
+ * hours and the buttons stay and the summary, which is all there, is read on with [scroll]. A title cut short is given whole at the head of it.
+ */
 @Composable
 internal fun GuideSheet(
     channel: Channel,
@@ -92,6 +132,7 @@ internal fun GuideSheet(
     about: State<ShownProgramme?>,
     context: GuideContext,
     help: String? = null,
+    scroll: SheetScroll = rememberSheetScroll(),
 ) = Box(Modifier.toTheEdges().fillMaxSize().background(VEIL).inScreenMargin(), Alignment.Center) {
     val accent = MaterialTheme.colorScheme.primary
     val shape = RoundedCornerShape(12.dp)
@@ -104,32 +145,57 @@ internal fun GuideSheet(
             ChannelLogo(logo, details.name, details.number, context.loader, 32.dp, Modifier.clearAndSetSemantics {})
             Line(listOfNotNull("${details.number}", details.name, details.place.country?.let { countryTitle(it) }).joinToString(SEPARATOR), CadranColors.Text)
         }
+        val title = programme.title ?: stringResource(Res.string.list_no_title)
+        var isTitleCut by remember(title) { mutableStateOf(false) }
         Text(
-            programme.title ?: stringResource(Res.string.list_no_title),
+            title,
             Modifier.padding(top = 9.dp, bottom = 5.dp),
             color = CadranColors.Text,
             style = cadranTitle(32.sp),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            onTextLayout = { isTitleCut = it.hasVisualOverflow },
         )
         // What the guide says of its kind, as it writes it: what tells the theme of the channel.
         about.value?.categories?.firstOrNull()?.let { Line(it, CadranColors.TextSecondary) }
         val length = stringResource(Res.string.guide_minutes, (programme.stop - programme.start).inWholeMinutes)
         Line(listOfNotNull(LocalFormats.current.hours(programme, context.now), length, themeName(details.place.theme)).joinToString(SEPARATOR), accent)
-        about.value?.summary?.let {
-            Text(
-                it,
-                Modifier.padding(top = 9.dp),
-                color = CadranColors.TextSecondary,
-                style = cadranText(13.sp).copy(fontStyle = FontStyle.Italic, lineHeight = 1.4.em),
-                maxLines = 5,
-                overflow = TextOverflow.Ellipsis,
-            )
+        val summary = about.value?.summary
+        LaunchedEffect(Unit) { scroll.state.scrollTo(0) }
+        if (summary != null || isTitleCut) Box(Modifier.weight(1f, fill = false).padding(top = 9.dp)) {
+            // The signs have their own room, once there is something to read on.
+            Column(Modifier.verticalScroll(scroll.state).padding(end = if (scroll.isScrollable) 16.dp else 0.dp)) {
+                // Read once, by the title above.
+                if (isTitleCut) Text(title, Modifier.padding(bottom = 6.dp).clearAndSetSemantics {}, color = CadranColors.Text, style = cadranText(13.sp).copy(lineHeight = 1.4.em))
+                summary?.let {
+                    Text(it, color = CadranColors.TextSecondary, style = cadranText(13.sp).copy(fontStyle = FontStyle.Italic, lineHeight = 1.4.em))
+                }
+            }
+            if (scroll.state.canScrollBackward) MoreSign(isUp = true, Modifier.align(Alignment.TopEnd))
+            if (scroll.state.canScrollForward) MoreSign(isUp = false, Modifier.align(Alignment.BottomEnd))
         }
         Row(Modifier.padding(top = 13.dp), Arrangement.spacedBy(10.dp)) {
             actions.forEachIndexed { index, action -> Button(action, isUnderRemote = index == button, isAlone = actions.size == 1) }
         }
-        help?.let { Text(it, Modifier.padding(top = 9.dp), color = CadranColors.TextSecondary, style = cadranText(10.sp), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        val keys = listOfNotNull(help, stringResource(Res.string.guide_sheet_help_scroll).takeIf { scroll.isScrollable }).joinToString(SEPARATOR)
+        keys.takeIf { it.isNotEmpty() }?.let { Text(it, Modifier.padding(top = 9.dp), color = CadranColors.TextSecondary, style = cadranText(10.sp), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+/** A small arrow at the edge of the summary that says there is more beyond it, up or down. */
+@Composable
+private fun MoreSign(isUp: Boolean, modifier: Modifier) {
+    val color = CadranColors.TextSecondary
+    Canvas(modifier.background(CadranColors.Banner).padding(2.dp).width(12.dp).height(8.dp)) {
+        val path = Path().apply {
+            if (isUp) {
+                moveTo(0f, size.height); lineTo(size.width / 2, 0f); lineTo(size.width, size.height)
+            } else {
+                moveTo(0f, 0f); lineTo(size.width / 2, size.height); lineTo(size.width, 0f)
+            }
+            close()
+        }
+        drawPath(path, color)
     }
 }
 

@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -22,9 +23,9 @@ import io.github.zimbrel.qorvel.core.profile.ProfileStore
 import io.github.zimbrel.qorvel.tv.channels.CHANNEL_LIST_TAG
 import io.github.zimbrel.qorvel.tv.channels.LIST_CURSOR_TAG
 import io.github.zimbrel.qorvel.tv.guide.GUIDE_TAG
-import io.github.zimbrel.qorvel.tv.guide.GUIDE_TITLE_TAG
 import io.github.zimbrel.qorvel.tv.live.INSET_TAG
 import io.github.zimbrel.qorvel.tv.organize.MENU_CURSOR_TAG
+import io.github.zimbrel.qorvel.tv.rail.RAIL_TAG
 import io.github.zimbrel.qorvel.tv.search.SEARCH_TAG
 import io.github.zimbrel.qorvel.tv.search.SEARCH_TEXT_TAG
 import io.github.zimbrel.qorvel.tv.sources.SourceTestApp
@@ -106,12 +107,12 @@ class SearchFromListTest {
     private fun awaitStream(expected: String) = compose.waitUntil(TIMEOUT_MS) { seen += app.routes(); seen.lastOrNull { it.endsWith(".ts") } == expected }
 
     @Test
-    fun theLineAboveTheGroupsOpensItAndAChannelIsWatched() {
+    fun theRailOpensItAndAChannelIsWatched() {
         show()
-        press(listOf(Key.DirectionLeft, Key.DirectionLeft, Key.DirectionLeft, Key.DirectionUp, Key.DirectionCenter))
+        press(listOf(Key.DirectionLeft, Key.DirectionLeft, Key.DirectionDown, Key.DirectionDown, Key.DirectionDown, Key.DirectionCenter))
         compose.onNodeWithTag(SEARCH_TEXT_TAG).assertIsFocused()
         press(Key.Back)
-        awaitSelected("Rechercher")
+        compose.waitUntilExactlyOneExists(isFocused() and hasText("Rechercher"), TIMEOUT_MS)
         press(Key.DirectionCenter)
         compose.onNodeWithTag(INSET_TAG).assertDoesNotExist()
         search("bet", found = "Beta")
@@ -136,30 +137,31 @@ class SearchFromListTest {
         compose.onNodeWithTag(INSET_TAG).assertDoesNotExist()
     }
 
+    /** The rail is above it, whatever it was opened over, and gives it back as it was. */
     @Test
-    fun backGivesBackWhatItWasOpenedOver() {
+    fun backLeadsToTheRailWhateverItWasOpenedOver() {
         show()
-        press(listOf(Key.DirectionDown, Key.Search))
-        compose.onNodeWithTag(SEARCH_TEXT_TAG).assertIsFocused()
-        press(Key.Back)
+        for (keys in listOf(listOf(Key.DirectionDown, Key.Search), listOf(Key.Guide, Key.DirectionUp, Key.Search), listOf(Key.DirectionCenter, Key.DirectionCenter, Key.Search))) {
+            press(keys)
+            compose.onNodeWithTag(GUIDE_TAG).assertDoesNotExist()
+            compose.onNodeWithTag(SEARCH_TEXT_TAG).assertIsFocused()
+            press(Key.Back)
+            awaitOnTheRail()
+            press(Key.DirectionRight)
+            compose.onNodeWithTag(SEARCH_TEXT_TAG).assertIsFocused()
+            press(listOf(Key.Back, Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionCenter))
+            compose.onNodeWithTag(CHANNEL_LIST_TAG).assertIsFocused()
+        }
         awaitSelected("Beta")
-        press(listOf(Key.Guide, Key.DirectionUp, Key.Search))
-        compose.onNodeWithTag(GUIDE_TAG).assertDoesNotExist()
-        press(Key.Back)
-        compose.onNodeWithTag(GUIDE_TAG).assertIsFocused()
-        compose.waitUntilExactlyOneExists(hasTestTag(GUIDE_TITLE_TAG) and hasText("Journal"), TIMEOUT_MS)
-        press(listOf(Key.Back, Key.Back))
-        compose.onNodeWithTag(CHANNEL_LIST_TAG).assertIsFocused()
-        watchFullScreen { press(Key.DirectionCenter) }
         awaitStream("/beta.ts")
-        press(listOf(Key.Search, Key.Back))
-        compose.onNodeWithTag(PLAYER_TAG).assertIsFocused()
         assertEquals(listOf("/beta.ts"), seen.filter { it.endsWith(".ts") }.distinct())
     }
 
-    /** Left on the text does the same, and held down it does nothing more to what is under the search. */
+    private fun awaitOnTheRail() = compose.waitUntilExactlyOneExists(isFocused() and hasText("Rechercher") and hasAnyAncestor(hasTestTag(RAIL_TAG)), TIMEOUT_MS)
+
+    /** Left on the text does the same, and held down it does nothing more to the rail, where Left asks to leave. */
     @Test
-    fun leftGivesBackWhatItWasOpenedOver() {
+    fun leftLeadsToTheRailAndGoesNoFurtherHeldDown() {
         show()
         press(Key.DirectionDown)
         for (millis in listOf(50L, 1_500L)) {
@@ -168,13 +170,10 @@ class SearchFromListTest {
             compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionLeft, pressDurationMillis = millis) }
             compose.waitForIdle()
             compose.onNodeWithTag(SEARCH_TAG).assertDoesNotExist()
+            awaitOnTheRail()
+            press(listOf(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionCenter))
             awaitSelected("Beta")
         }
-        press(listOf(Key.Guide, Key.Search))
-        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionLeft, pressDurationMillis = 1_500) }
-        compose.waitForIdle()
-        compose.onNodeWithTag(GUIDE_TAG).assertIsFocused()
-        compose.onNodeWithTag(GUIDE_TITLE_TAG).assertExists()
     }
 
     /**
@@ -190,7 +189,9 @@ class SearchFromListTest {
             val profile = graph.overlayEditor.await().profile(ProfileStore(graph.database.await(), graph.clock).current().id)
             profile.createGroup("Soir", null, listOf(delivered.getValue("Alpha"), delivered.getValue("Beta")))
         }
+        press(Key.DirectionLeft)
         compose.waitUntilAtLeastOneExists(hasText("Soir", substring = true), TIMEOUT_MS)
+        press(Key.DirectionRight)
         press(Key.Search)
         search("bet", found = "Beta")
         press(Key.DirectionCenter)
@@ -237,7 +238,8 @@ class SearchFromListTest {
         // The same stream has the whole screen again.
         press(Key.Back)
         compose.waitUntilExactlyOneExists(hasTestTag(SEARCH_TEXT_TAG) and isFocused(), TIMEOUT_MS)
-        press(Key.Back)
+        // By the rail and the list, on what plays.
+        press(listOf(Key.Back, Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionCenter, Key.DirectionCenter))
         compose.onNodeWithTag(SEARCH_TAG).assertDoesNotExist()
         compose.waitUntilExactlyOneExists(hasTestTag(PLAYER_TAG) and isFocused(), TIMEOUT_MS)
         assertEquals(emptyList<String>(), app.routes())

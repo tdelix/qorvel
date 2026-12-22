@@ -52,7 +52,7 @@ class GuideNumberTest {
                         listsOf(GuideSamples.channels, favourites = listOf(12, 4)), ranking, GuideSamples.channel(number), null, guideSource(),
                         onPlay = { channel, group -> led += "play ${channel.key} in $group" },
                         onReplay = { channel, _, _ -> led += "replay ${channel.key}" },
-                        onClose = { led += "close" },
+                        onTop = { led += "close" },
                     )
                 }
             }

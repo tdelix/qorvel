@@ -1,20 +1,6 @@
 package io.github.zimbrel.qorvel.tv.guide
 
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import io.github.zimbrel.qorvel.resources.profile_in_use
-import io.github.zimbrel.qorvel.tv.channels.ChannelListFocus
-import io.github.zimbrel.qorvel.tv.channels.ChannelListKey
-import io.github.zimbrel.qorvel.tv.channels.ChannelListOutcome
-import io.github.zimbrel.qorvel.tv.channels.ChannelListState
-import io.github.zimbrel.qorvel.tv.channels.GroupsColumn
-import io.github.zimbrel.qorvel.tv.channels.ProfileInUse
-import io.github.zimbrel.qorvel.tv.channels.columnSpoken
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -82,11 +69,17 @@ import io.github.zimbrel.qorvel.resources.list_no_title
 import io.github.zimbrel.qorvel.resources.settings_remote_key_left
 import io.github.zimbrel.qorvel.resources.settings_remote_key_right
 import io.github.zimbrel.qorvel.tv.channels.Brand
+import io.github.zimbrel.qorvel.tv.channels.ChannelListFocus
+import io.github.zimbrel.qorvel.tv.channels.ChannelListKey
+import io.github.zimbrel.qorvel.tv.channels.ChannelListOutcome
+import io.github.zimbrel.qorvel.tv.channels.ChannelListState
 import io.github.zimbrel.qorvel.tv.channels.ChannelLists
+import io.github.zimbrel.qorvel.tv.channels.GroupsPanel
 import io.github.zimbrel.qorvel.tv.channels.InsetShows
 import io.github.zimbrel.qorvel.tv.channels.ListNotice
 import io.github.zimbrel.qorvel.tv.channels.Message
 import io.github.zimbrel.qorvel.tv.channels.RowReads
+import io.github.zimbrel.qorvel.tv.channels.columnSpoken
 import io.github.zimbrel.qorvel.tv.channels.spokenKind
 import io.github.zimbrel.qorvel.tv.live.InsetPlaceholder
 import io.github.zimbrel.qorvel.tv.live.LiveInset
@@ -101,6 +94,7 @@ import io.github.zimbrel.qorvel.tv.reminders.rememberReminders
 import io.github.zimbrel.qorvel.tv.remote.RemoteBack
 import io.github.zimbrel.qorvel.tv.remote.rememberGestureDetector
 import io.github.zimbrel.qorvel.tv.remote.remoteKeys
+import io.github.zimbrel.qorvel.tv.ui.helpWithArrows
 import io.github.zimbrel.qorvel.tv.ui.language.LocalFormats
 import io.github.zimbrel.qorvel.tv.ui.language.LocaleFormats
 import io.github.zimbrel.qorvel.tv.ui.rememberNow
@@ -145,7 +139,8 @@ internal class GuideContext(
  * group; what is said of the selected programme above; its sheet. Left at the start of the grid unfolds the column of the groups of the
  * list over it, which leads to the grid of another group and folds again. It opens on what [openOn] shows now, on its line in the group
  * with the key [group]. [lists] may be replaced while it is open. Back goes up one level at a time: from the sheet to the grid, to the
- * column on the group shown, to its country where it is folded under it, then to [onClose].
+ * column on the group shown, to its country where it is folded under it, then to [onTop]; Left
+ * does the same from the column.
  *
  * Written for a slow device, as the list of the channels: the remote has one focus, that of the whole screen, and moves a cursor, in the
  * grid or in the column. A key draws again the programmes it leaves and reaches; of the grid, it composes only what it brings in; of the
@@ -153,15 +148,12 @@ internal class GuideContext(
  *
  * @param onPlay a channel is to be watched in the window, in the group with that key.
  * @param onReplay the same for a programme of the past.
- * @param onClose Back was pressed at the top of the column of the groups, where nothing in the guide is left to go up to.
- * @param onSearch the search was asked for, the remote being on that channel, in the group with that key; [onProfiles], the profiles.
+ * @param onTop Back or Left was pressed at the top of the column of the groups, where nothing in the guide is left to go up to.
+ * @param hasRemote false while what is above the guide has the keys: the guide only shows.
+ * @param onSearch the search was asked for by its key, the remote being on that channel, in the group with that key; [onProfiles], the profiles.
  * @param inset where the channel that plays on under it has its picture: nothing is painted there but the sheet and its veil.
  * @param shown what the window shows, null when nothing plays in it: OK on that again is [onFullScreen], as are the buttons of the sheet.
  * @param isWindowEmpty nothing plays under [inset]: the window says which channel OK would put there.
- * @param onRanking another ranking was chosen in the column, the same as that of the list.
- * @param onSettings the settings were asked for from the column, the remote being on that channel, in the group with that key; null
- * where there are none.
- * @param profile the name of the one in use, shown above the column for [onProfiles] to be reached from there; null where it cannot be changed.
  */
 @Composable
 fun GuideScreen(
@@ -172,7 +164,7 @@ fun GuideScreen(
     source: GuideSource,
     onPlay: (Channel, group: String?) -> Unit,
     onReplay: (Channel, group: String?, programme: ListedProgramme) -> Unit,
-    onClose: () -> Unit,
+    onTop: () -> Unit,
     modifier: Modifier = Modifier,
     inset: LiveInset? = null,
     onSearch: (Channel?, group: String?) -> Unit = { _, _ -> },
@@ -180,14 +172,13 @@ fun GuideScreen(
     shown: InsetShows<Channel>? = null,
     onFullScreen: () -> Unit = {},
     isWindowEmpty: Boolean = false,
-    onRanking: (ChannelRanking) -> Unit = {},
-    onSettings: ((Channel?, group: String?) -> Unit)? = null,
-    profile: String? = null,
+    onAt: (Channel?, group: String?) -> Unit = { _, _ -> },
+    hasRemote: Boolean = true,
 ) {
     val now = rememberNow(source.clock)
     val shownLists = rememberUpdatedState(lists)
     val column = remember {
-        GuideColumn(ChannelListState(ranking, ChannelListFocus.CHANNELS, openOn, group), shownLists, hasProfile = profile != null, hasSettings = onSettings != null)
+        GuideColumn(ChannelListState(ranking, ChannelListFocus.CHANNELS, openOn, group), shownLists)
     }
     val lines = remember(column) {
         // The same lines as long as they show the same: the column follows the remote down the grid.
@@ -202,39 +193,38 @@ fun GuideScreen(
     val cursor = remember { GuideCursor(lines, now, openOn) }
     val reads = remember(source) { RowReads(onAirOf = { _, _ -> emptyFlow() }, source.logoUrl) }
     LaunchedEffect(reads) { reads.run() }
+    // The line the cursor is on, told without these screens being made again at each move.
+    val currentOnAt by rememberUpdatedState(onAt)
+    LaunchedEffect(cursor) { snapshotFlow { cursor.channel to cursor.group }.collect { (channel, group) -> currentOnAt(channel, group) } }
     val language = LocalConfiguration.current.locales[0].toLanguageTag()
 
     val currentOnPlay by rememberUpdatedState(onPlay)
     val currentOnReplay by rememberUpdatedState(onReplay)
-    val currentOnClose by rememberUpdatedState(onClose)
+    val currentOnTop by rememberUpdatedState(onTop)
     val currentOnSearch by rememberUpdatedState(onSearch)
     val currentShown by rememberUpdatedState(shown)
     val currentOnFullScreen by rememberUpdatedState(onFullScreen)
-    val currentOnRanking by rememberUpdatedState(onRanking)
-    val currentOnSettings by rememberUpdatedState(onSettings)
     val currentOnProfiles by rememberUpdatedState(onProfiles)
     val notice = remember { ListNotice() }
     val reminders = rememberReminders(source.reminders, language, notice, now)
-    val inColumn = { key: ChannelListKey ->
-        val ranking = column.ranking
-        val outcome = column.press(key, currentShown)
-        if (column.ranking != ranking) currentOnRanking(column.ranking)
+    val inColumn = { key: ChannelListKey, isHeld: Boolean ->
+        val outcome = column.press(key, currentShown, isHeld)
         if (!column.isOpen) cursor.fromColumn(source.clock.now())
-        when (outcome) {
-            ChannelListOutcome.Top -> currentOnClose()
-            ChannelListOutcome.Search -> currentOnSearch(cursor.channel, cursor.group)
-            ChannelListOutcome.Profiles -> currentOnProfiles()
-            ChannelListOutcome.Settings -> currentOnSettings?.invoke(cursor.channel, cursor.group)
-            else -> Unit
-        }
+        if (outcome == ChannelListOutcome.Top) currentOnTop()
     }
     val leave = { exit: GuideExit ->
-        val before = cursor.where
-        column.follow(cursor.channel, cursor.group, cursor.line)
-        if (exit == GuideExit.COLUMN) cursor.toColumn()
-        column.press(exit.columnKey, currentShown)
-        if (exit != GuideExit.COLUMN) cursor.inAnotherGroup(before, source.clock.now())
+        // An empty list shows no column.
+        if (exit == GuideExit.COLUMN && column.ranked.groups.all { it.channels.isEmpty() }) {
+            currentOnTop()
+        } else {
+            val before = cursor.where
+            column.follow(cursor.channel, cursor.group, cursor.line)
+            if (exit == GuideExit.COLUMN) cursor.toColumn()
+            column.press(exit.columnKey, currentShown)
+            if (exit != GuideExit.COLUMN) cursor.inAnotherGroup(before, source.clock.now())
+        }
     }
+    val sheetScroll = rememberSheetScroll()
     val inGrid = inGrid@{ key: GuideKey, isFirst: Boolean ->
         val channel = cursor.channel
         val programme = cursor.selected
@@ -243,6 +233,11 @@ fun GuideScreen(
         val actions = kind?.let { SheetAction.of(it, reminders.stateOf(checkNotNull(channel), programme.start) != null, cursor.wasToCome) }.orEmpty()
         val button = cursor.sheetButton.coerceAtMost(actions.lastIndex)
         val action = actions.getOrNull(button).takeIf { wasOpen }
+        // Up and Down read the summary of an open sheet on; they move nothing else.
+        if (wasOpen && (key == GuideKey.UP || key == GuideKey.DOWN)) {
+            sheetScroll.by(down = key == GuideKey.DOWN, isHeld = !isFirst)
+            return@inGrid
+        }
         // Kept down, Left goes to the first button and stays there: only a press of its own closes the sheet.
         if (wasOpen && !isFirst && key == GuideKey.LEFT && button <= 0) return@inGrid
         val ok = if (key == GuideKey.OK && !wasOpen && channel != null) {
@@ -253,8 +248,7 @@ fun GuideScreen(
         // OK on a closed sheet leaves it so: the long one opens it.
         if (key != GuideKey.OK || wasOpen) cursor.press(key, source.clock.now(), actions.size)
         when {
-            // An empty list shows no column.
-            key == GuideKey.BACK && !wasOpen -> if (column.ranked.groups.all { it.channels.isEmpty() }) currentOnClose() else leave(GuideExit.COLUMN)
+            key == GuideKey.BACK && !wasOpen -> leave(GuideExit.COLUMN)
             key != GuideKey.OK || channel == null -> Unit
             ok?.fullScreen == true -> currentOnFullScreen()
             ok is GuideOk.Live -> currentOnPlay(channel, cursor.group)
@@ -276,7 +270,8 @@ fun GuideScreen(
         notice.hide()
         val exit = if (column.isOpen || (key == GuideKey.LEFT && !isFirst)) null else cursor.exitOf(key, source.clock.now())
         when {
-            column.isOpen -> inColumn(columnKeyOf(key))
+            // Nor does it go up two levels of the column.
+            column.isOpen -> if (key != GuideKey.LEFT || isFirst) inColumn(columnKeyOf(key), !isFirst)
             exit != null -> leave(exit)
             else -> {
                 inGrid(key, isFirst)
@@ -332,7 +327,7 @@ fun GuideScreen(
     }
     RemoteBack(RemoteContext.GUIDE, detector)
     val focus = remember { FocusRequester() }
-    LaunchedEffect(focus) { focus.requestFocus() }
+    LaunchedEffect(focus, hasRemote) { if (hasRemote) focus.requestFocus() }
     val direction = LocalLayoutDirection.current
     val arrow = remember { HeldArrow() }
     // The repeats of a key that went from the grid to the column, or back, or closed the sheet, are not for where it arrived.
@@ -378,12 +373,12 @@ fun GuideScreen(
             }
             val about = rememberAbout(cursor, reads, source, language)
             val context = remember(reads, logos, loader, now, level, scale) { GuideContext(reads, logos, loader, now, level, scale) }
-            Summary(cursor, about, now, column.isOpen, scale, Modifier.padding(start = 40.dp, end = inset?.let { it.end + it.width + 30.dp } ?: 40.dp))
+            Summary(cursor, about, now, column.isOpen, hasRemote, scale, Modifier.padding(start = 40.dp, end = inset?.let { it.end + it.width + 30.dp } ?: 40.dp))
             GuideGrid(cursor, context, reminders, onCount = { count -> Reads(cursor, count, source, language) }, Modifier.padding(top = GRID_TOP))
             if (inset != null && isWindowEmpty) EmptyWindow(inset, cursor, lists, context)
-            if (column.isOpen) GroupsPanel(column, profile, level, scale)
-            if (cursor.isSheetOpen) Sheet(cursor, about, context, reminders)
-            Announcer(cursor, column, reminders, profile.orEmpty())
+            if (column.isOpen) GroupsPanel(column, level, scale, Modifier.padding(top = COLUMN_TOP).testTag(GUIDE_GROUPS_TAG))
+            if (cursor.isSheetOpen) Sheet(cursor, about, context, reminders, sheetScroll)
+            if (hasRemote) Announcer(cursor, column, reminders)
             notice.Content(onGone = {}, Modifier.align(Alignment.BottomCenter).padding(horizontal = 28.dp).padding(bottom = 20.dp))
             typing.Shown({ typed -> find(typed.value)?.let { lists.channels.nameOf(it) } }, Modifier.align(Alignment.TopEnd).numberPlace(inset))
         }
@@ -429,7 +424,7 @@ private fun rememberAbout(cursor: GuideCursor, reads: RowReads, source: GuideSou
 
 /** The selected programme: its channel and its hours, its title, what is said of it; under it, the keys of the grid, or those of the column of the groups. */
 @Composable
-private fun Summary(cursor: GuideCursor, about: State<ShownProgramme?>, now: State<Instant>, inColumn: Boolean, heightScale: Float, modifier: Modifier) = Box(modifier.fillMaxWidth()) {
+private fun Summary(cursor: GuideCursor, about: State<ShownProgramme?>, now: State<Instant>, inColumn: Boolean, showsHelp: Boolean, heightScale: Float, modifier: Modifier) = Box(modifier.fillMaxWidth()) {
     val channel = cursor.channel?.let(cursor.lines.channels::get) ?: return@Box
     val programme = cursor.selected
     val formats = LocalFormats.current
@@ -457,8 +452,8 @@ private fun Summary(cursor: GuideCursor, about: State<ShownProgramme?>, now: Sta
         val text = if (programme == null && cursor.isRead) stringResource(Res.string.list_no_guide) else about.value?.summary.orEmpty()
         Text(text, color = CadranColors.TextSecondary, style = cadranText(13.sp).copy(lineHeight = 1.3.em), maxLines = if (heightScale > 1.15f) 1 else 2, overflow = TextOverflow.Ellipsis)
     }
-    Text(
-        stringResource(if (inColumn) Res.string.guide_help_groups else Res.string.guide_help),
+    if (showsHelp) Text(
+        helpWithArrows(if (inColumn) Res.string.guide_help_groups else Res.string.guide_help),
         Modifier.padding(top = HELP_TOP),
         color = CadranColors.TextSecondary,
         style = cadranText(10.sp),
@@ -476,7 +471,7 @@ internal fun LocaleFormats.hours(programme: ListedProgramme, now: State<Instant>
 }
 
 @Composable
-private fun Sheet(cursor: GuideCursor, about: State<ShownProgramme?>, context: GuideContext, reminders: ScreenReminders) {
+private fun Sheet(cursor: GuideCursor, about: State<ShownProgramme?>, context: GuideContext, reminders: ScreenReminders, scroll: SheetScroll) {
     val channel = cursor.channel ?: return
     val programme = cursor.selected ?: return
     val actions = SheetAction.of(cursor.selectedKind ?: return, reminders.stateOf(channel, programme.start) != null, cursor.wasToCome)
@@ -484,38 +479,14 @@ private fun Sheet(cursor: GuideCursor, about: State<ShownProgramme?>, context: G
     // The arrow that goes back to what is before: the other way round where the time goes to the left.
     val back = stringResource(if (LocalLayoutDirection.current == LayoutDirection.Ltr) Res.string.settings_remote_key_left else Res.string.settings_remote_key_right)
     val help = if (button <= 0) stringResource(Res.string.guide_sheet_help, back) else stringResource(Res.string.guide_sheet_help_further)
-    GuideSheet(channel, cursor.lines.channels[channel] ?: return, programme, actions, button, about, context, help)
-}
-
-/**
- * The column of the groups, over the start of the grid, under the name of the group it shows: the same as that of the list, the profile
- * in use above it where it can be changed.
- */
-@Composable
-private fun GroupsPanel(column: GuideColumn, profile: String?, level: RenderLevel, heightScale: Float) {
-    if (profile != null) ProfileInUse(column, profile, level, Modifier.padding(start = 175.dp, top = 20.dp))
-    Box(
-        Modifier
-            .padding(top = COLUMN_TOP)
-            .width(COLUMN_WIDTH)
-            .fillMaxHeight()
-            .background(MaterialTheme.colorScheme.background)
-            .drawBehind {
-                val x = if (layoutDirection == LayoutDirection.Ltr) size.width - 1.dp.toPx() else 0f
-                drawRect(CadranColors.HairlineStrong, Offset(x, 0f), Size(1.dp.toPx(), size.height))
-            }
-            .testTag(GUIDE_GROUPS_TAG),
-    ) {
-        GroupsColumn(column, level, heightScale, Modifier.padding(start = 15.dp, end = 15.dp, bottom = 12.dp))
-    }
+    GuideSheet(channel, cursor.lines.channels[channel] ?: return, programme, actions, button, about, context, help, scroll)
 }
 
 /** Tells what the remote reaches: the system's focus does not move, and what it holds would be read as a whole. */
 @Composable
-private fun Announcer(cursor: GuideCursor, column: GuideColumn, reminders: ScreenReminders, profile: String) {
+private fun Announcer(cursor: GuideCursor, column: GuideColumn, reminders: ScreenReminders) {
     if (column.isOpen) {
-        val text = if (column.focus == ChannelListFocus.PROFILE) stringResource(Res.string.profile_in_use, profile) else columnSpoken(column)
-        if (text != null) Spacer(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = text })
+        columnSpoken(column)?.let { text -> Spacer(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = text }) }
         return
     }
     val on = cursor.channel ?: return
@@ -542,9 +513,6 @@ private val GRID_TOP = 203.dp
 
 /** Under the name of the group the grid shows, which stays in sight. */
 private val COLUMN_TOP = GRID_TOP + GUIDE_HEADER_HEIGHT
-
-/** That of the list, and of the channels of the grid. */
-private val COLUMN_WIDTH = 180.dp
 
 /** The channel that plays is over the grid, beside what is said of the selected programme. */
 internal val GUIDE_INSET = LiveInset(top = 18.dp, end = 20.dp, width = 320.dp)

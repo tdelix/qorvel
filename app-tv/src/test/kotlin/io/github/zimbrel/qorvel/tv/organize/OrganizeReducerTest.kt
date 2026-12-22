@@ -1,5 +1,6 @@
 package io.github.zimbrel.qorvel.tv.organize
 
+import io.github.zimbrel.qorvel.core.device.EngineChoice
 import io.github.zimbrel.qorvel.core.model.ChannelRanking
 import io.github.zimbrel.qorvel.core.model.ChannelRanking.COUNTRY
 import io.github.zimbrel.qorvel.core.model.ChannelRanking.COUNTRY_THEME
@@ -17,8 +18,6 @@ import io.github.zimbrel.qorvel.tv.channels.ChannelListFocus.CHANNELS
 import io.github.zimbrel.qorvel.tv.channels.ChannelListFocus.COUNTRIES
 import io.github.zimbrel.qorvel.tv.channels.ChannelListFocus.GROUPS
 import io.github.zimbrel.qorvel.tv.channels.ChannelListFocus.PROGRAMMES
-import io.github.zimbrel.qorvel.tv.channels.ChannelListFocus.RANKING
-import io.github.zimbrel.qorvel.tv.channels.ChannelListFocus.SEARCH
 import io.github.zimbrel.qorvel.tv.channels.ChannelListKey
 import io.github.zimbrel.qorvel.tv.channels.ChannelListKey.BACK
 import io.github.zimbrel.qorvel.tv.channels.ChannelListKey.DOWN
@@ -61,17 +60,17 @@ class OrganizeReducerTest {
         /** The qualities each channel stands for, and those given a line of their own. */
         val qualities: Map<Int, List<Int>> = emptyMap(),
         val alone: Set<Int> = emptySet(),
+        val engine: EngineChoice = EngineChoice.AUTOMATIC,
         val actions: Set<MenuAction> = MenuAction.entries.toSet(),
-        /** The way to the settings under the groups, and what plays in the window over the list. */
-        val hasSettings: Boolean = false,
+        /** What plays in the window over the list. */
         val inWindow: InsetShows<Int>? = null,
     ) {
         val ranking get() = state.list.ranking
         val kept get() = user.groups(ranking)
         val shown get() = state.shown(kept)
         val content get() = OrganizedList(
-            kept, user.hiddenItems(), SampleChannels::placeOf, SampleChannels::programmes, actions, hasSettings = hasSettings, inWindow = inWindow,
-            variantsOf = { qualities[it].orEmpty() }, isAlone = { it in alone },
+            kept, user.hiddenItems(), SampleChannels::placeOf, SampleChannels::programmes, actions, inWindow = inWindow,
+            variantsOf = { qualities[it].orEmpty() }, isAlone = { it in alone }, engineOf = { engine },
         )
         val menu get() = state.menuIn(content)
 
@@ -114,6 +113,20 @@ class OrganizeReducerTest {
 
     // The menus.
 
+    /** On the engine in use, for all the qualities of the line; a group has none. */
+    @Test
+    fun theMenuOfAChannelListsWhatMayReadIt() {
+        val line = opened().copy(qualities = mapOf(HEXA to listOf(HEXA, 901)), engine = EngineChoice.MEDIA3)
+        val listed = line.choose(MenuAction.CHOOSE_ENGINE)
+        assertEquals(EngineChoice.entries.map(::UseEngine), listed.menu?.entries)
+        assertEquals(UseEngine(EngineChoice.MEDIA3), listed.menu?.selected)
+        val chosen = listed.press(DOWN, OK)
+        assertEquals(OrganizeGesture.ChooseEngine(listOf(HEXA, 901), EngineChoice.LIBVLC), chosen.gesture)
+        assertNull(chosen.menu)
+        assertNull(listed.press(BACK).gesture)
+        assertFalse(MenuAction.CHOOSE_ENGINE in checkNotNull(opened().press(LEFT, MENU).menu).entries)
+    }
+
     /** The qualities of a line are offered one by one, for one to have its own line; one that has is offered to go back to it. */
     @Test
     fun aLineOfSeveralQualitiesOffersToSeparateOneAndASeparatedChannelToGoBack() {
@@ -145,7 +158,7 @@ class OrganizeReducerTest {
         )
         for ((ranking, hides) in hiding) {
             val menu = opened(ranking = ranking).press(MENU).menu
-            assertEquals("$ranking", first + hides + MenuAction.SELECT_MANY + MenuAction.HIDDEN_ITEMS, menu?.entries)
+            assertEquals("$ranking", first + hides + MenuAction.CHOOSE_ENGINE + MenuAction.SELECT_MANY + MenuAction.HIDDEN_ITEMS, menu?.entries)
             assertEquals(HEXA, menu?.channel)
         }
     }
@@ -156,7 +169,7 @@ class OrganizeReducerTest {
         assertEquals(
             listOf(
                 MenuAction.REMOVE_FAVOURITE, MenuAction.NEW_GROUP, MenuAction.RENAME, MenuAction.CHANGE_LOGO, MenuAction.MOVE,
-                MenuAction.HIDE_CHANNEL, MenuAction.HIDE_THEME, MenuAction.SELECT_MANY, MenuAction.HIDDEN_ITEMS,
+                MenuAction.HIDE_CHANNEL, MenuAction.HIDE_THEME, MenuAction.CHOOSE_ENGINE, MenuAction.SELECT_MANY, MenuAction.HIDDEN_ITEMS,
             ),
             menu?.entries,
         )
@@ -180,7 +193,7 @@ class OrganizeReducerTest {
             listOf(
                 MenuAction.ADD_FAVOURITE, AddToGroup("M2"), MenuAction.REMOVE_FROM_GROUP, MenuAction.NEW_GROUP, MenuAction.RENAME,
                 MenuAction.CHANGE_LOGO, MenuAction.MOVE,
-                MenuAction.HIDE_CHANNEL, MenuAction.HIDE_THEME, MenuAction.SELECT_MANY, MenuAction.HIDDEN_ITEMS,
+                MenuAction.HIDE_CHANNEL, MenuAction.HIDE_THEME, MenuAction.CHOOSE_ENGINE, MenuAction.SELECT_MANY, MenuAction.HIDDEN_ITEMS,
             ),
             inPersonal.press(MENU).menu?.entries,
         )
@@ -213,11 +226,10 @@ class OrganizeReducerTest {
     }
 
     @Test
-    fun noMenuOpensAboveTheGroupsNorOnAProgramme() {
-        for ((focus, screen) in mapOf(SEARCH to opened().press(LEFT, LEFT, UP), RANKING to opened().press(LEFT, UP, UP, UP), PROGRAMMES to opened().press(RIGHT))) {
-            assertEquals(focus, screen.state.list.focus)
-            assertEquals(screen, screen.press(MENU))
-        }
+    fun noMenuOpensOnAProgramme() {
+        val screen = opened().press(RIGHT)
+        assertEquals(PROGRAMMES, screen.state.list.focus)
+        assertEquals(screen, screen.press(MENU))
     }
 
     @Test
@@ -576,11 +588,11 @@ class OrganizeReducerTest {
 
     /**
      * step-organize-trace.txt: 5,000 keys drawn at random and where each must lead. Each line: key (OL is a long OK), mode
-     * (-, menu:entry, mv for a move, hid:index), ranking (p, t, c), column (-1 selector, 0 groups, 1 channels, 2 programmes, 3 a country folded),
+     * (-, menu:entry, mv for a move, hid:index), ranking (p, t, c), column (0 groups, 1 channels, 2 programmes, 3 a country folded),
      * group key, channel index, start of the selected programme (minutes, - out of the programmes), hash of the list shown,
      * outcome (-, close, play:channel, replay:channel:start), gesture asked for (-, or its kind and target). A key that
-     * closes the list leaves the other columns as they were; the list then opens again on the channel left playing.
-     * Nothing is above the selector there: the way to the search is left at once.
+     * closes the list leaves the other columns as they were; the list then opens again on the channel left playing,
+     * in a ranking of its own.
      */
     @Test
     fun followsTheRecordedKeysStepByStep() {
@@ -589,24 +601,25 @@ class OrganizeReducerTest {
         val gestures = hashSetOf<String>()
         var playing = HEXA
         // The recorded mock-up has no ticks.
-        val recorded = MenuAction.entries.toSet() - MenuAction.SELECT_MANY
+        val recorded = MenuAction.entries.toSet() - MenuAction.SELECT_MANY - MenuAction.CHOOSE_ENGINE
         var screen = opened(actions = recorded)
         trace.forEachIndexed { index, line ->
-            screen = screen.press(KEYS.getValue(line.substringBefore(' '))).let { if (it.state.list.focus == SEARCH) it.press(DOWN) else it }
+            screen = screen.press(KEYS.getValue(line.substringBefore(' ')))
             assertEquals("step ${index + 1}", line.substringAfter(' '), screen.traced())
             screen.gesture?.let { gestures += it::class.simpleName.orEmpty() }
             when (val outcome = screen.outcome) {
                 null, is ChannelListOutcome.Remind -> return@forEachIndexed
                 is ChannelListOutcome.Play -> playing = outcome.channel
                 is ChannelListOutcome.Replay -> playing = outcome.channel
-                ChannelListOutcome.Top, ChannelListOutcome.Search, ChannelListOutcome.Profiles, ChannelListOutcome.Settings -> Unit
+                ChannelListOutcome.Top -> Unit
             }
-            screen = opened(playing, screen.ranking, screen.user, actions = recorded)
+            val next = trace.getOrNull(index + 1) ?: return@forEachIndexed
+            screen = opened(playing, RANKINGS.getValue(next.split(' ')[2]), screen.user, actions = recorded)
         }
         // Those of the settings.
         val others = setOf(OrganizeGesture.ChooseGuide::class.java, OrganizeGesture.PlaceChannel::class.java, OrganizeGesture.PlaceGroup::class.java, OrganizeGesture.TakeRenamed::class.java, OrganizeGesture.RefuseRenamed::class.java)
-        // The recorded mock-up has no line of several qualities.
-        val unrecorded = setOf(OrganizeGesture.SetAlone::class.java)
+        // The recorded mock-up has no line of several qualities, and one engine.
+        val unrecorded = setOf(OrganizeGesture.SetAlone::class.java, OrganizeGesture.ChooseEngine::class.java)
         // Nor any tick: those on what is ticked have their own tests.
         val kinds = OrganizeGesture::class.java.declaredClasses
             .filter { !it.isInterface && it !in others && it !in unrecorded && !OrganizeGesture.Batch::class.java.isAssignableFrom(it) }
@@ -615,7 +628,7 @@ class OrganizeReducerTest {
 
     private fun Screen.traced(): String {
         val (group, channel) = row
-        val column = mapOf(RANKING to -1, GROUPS to 0, CHANNELS to 1, PROGRAMMES to 2, COUNTRIES to 3).getValue(state.list.focus)
+        val column = mapOf(GROUPS to 0, CHANNELS to 1, PROGRAMMES to 2, COUNTRIES to 3).getValue(state.list.focus)
         val programme = channel?.takeIf { state.list.focus == PROGRAMMES }?.let { SampleChannels.programmes(it).selectedBy(state.list, NOW) }
         val mode = when (val mode = state.mode) {
             OrganizeMode.Browsing -> "-"
@@ -625,7 +638,7 @@ class OrganizeReducerTest {
             is OrganizeMode.Selecting, is OrganizeMode.MovingTicked -> error("The recorded mock-up has no ticks")
         }
         val list = shown.joinToString(" ") { "${it.key}:${it.channels.joinToString(",")}" }.hashCode()
-        val ranking = mapOf(COUNTRY to "p", THEME to "t", COUNTRY_THEME to "c").getValue(ranking)
+        val ranking = RANKINGS.entries.single { it.value == ranking }.key
         val start = programme?.let { it.start / at(0, 1) } ?: "-"
         return listOf(mode, ranking, column, group, channel, start, list, traced(outcome), gesture?.let(::traced) ?: "-").joinToString(" ")
     }
@@ -636,9 +649,6 @@ class OrganizeReducerTest {
         // The trace is from before the reminders.
         null, is ChannelListOutcome.Remind -> "-"
         ChannelListOutcome.Top -> "close"
-        ChannelListOutcome.Search -> "search"
-        ChannelListOutcome.Profiles -> "profiles"
-        ChannelListOutcome.Settings -> "settings"
         is ChannelListOutcome.Play -> "play:${outcome.channel}"
         is ChannelListOutcome.Replay -> "replay:${outcome.channel}:${outcome.programme.start / at(0, 1)}"
     }
@@ -669,7 +679,7 @@ class OrganizeReducerTest {
         }
         is OrganizeGesture.Undo -> "undo:${traced(gesture.gesture)}"
         is OrganizeGesture.Batch, is OrganizeGesture.ChooseGuide, is OrganizeGesture.PlaceChannel, is OrganizeGesture.PlaceGroup, is OrganizeGesture.TakeRenamed,
-        is OrganizeGesture.RefuseRenamed, is Given, is Unlocked -> error("No key asks for it")
+        is OrganizeGesture.ChooseEngine, is OrganizeGesture.RefuseRenamed, is Given, is Unlocked -> error("No key asks for it")
     }
 
     // Several ticked at once.
@@ -757,12 +767,13 @@ class OrganizeReducerTest {
         val groups = selecting.press(LEFT)
         assertEquals(GROUPS, groups.state.list.focus)
         assertEquals(groups.state, groups.press(LEFT).state)
-        val top = groups.press(*Array(10) { UP })
+        val top = groups.press(UP, UP)
         assertEquals("FAV", top.row.first)
         assertEquals(GROUPS, top.state.list.focus)
-        val last = opened().copy(hasSettings = true).choose(MenuAction.SELECT_MANY).press(LEFT, *Array(10) { DOWN })
-        assertEquals(GROUPS, last.state.list.focus)
-        assertEquals(last.state, last.press(DOWN).state)
+        val last = top.press(UP)
+        assertEquals("round to the last group", GROUPS, last.state.list.focus)
+        assertTrue(last.selecting != null)
+        assertEquals("FAV", last.press(DOWN).row.first)
         val next = selecting.press(NEXT_GROUP)
         assertEquals("UK", next.row.first)
         assertEquals(selecting.ticked, next.ticked)
@@ -960,6 +971,7 @@ class OrganizeReducerTest {
     }
 
     private companion object {
+        val RANKINGS = mapOf("p" to COUNTRY, "t" to THEME, "c" to COUNTRY_THEME)
         val KEYS = mapOf(
             "U" to UP, "D" to DOWN, "L" to LEFT, "R" to RIGHT, "P" to NEXT_GROUP, "M" to PREVIOUS_GROUP,
             "OK" to OK, "OL" to MENU, "B" to BACK,

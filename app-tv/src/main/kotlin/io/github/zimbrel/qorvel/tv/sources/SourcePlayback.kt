@@ -4,6 +4,7 @@ import io.github.zimbrel.qorvel.core.catchup.ReplaySlot
 import io.github.zimbrel.qorvel.core.db.CacheRead
 import io.github.zimbrel.qorvel.core.db.ChannelStore
 import io.github.zimbrel.qorvel.core.db.MovieStore
+import io.github.zimbrel.qorvel.core.db.MovieWrite
 import io.github.zimbrel.qorvel.core.model.Channel
 import io.github.zimbrel.qorvel.core.sources.MovieSource
 import io.github.zimbrel.qorvel.core.sources.ReadChannel
@@ -55,6 +56,17 @@ class SourcePlayback(
     suspend fun channel(key: String): Channel {
         val channel = read(key)
         return Channel(name = channel.name, streamUrl = reader.playbackUrl(channel.stream, secrets), attributes = channel.headers)
+    }
+
+    /**
+     * Replaces the movie catalogue of the source by the provider's: the categories, then the movies, one request each, one after the other.
+     * Null when the source is gone. Fails with [MovieUnavailable] for a source that has no movies (M3U, Stalker), as its reader does otherwise.
+     */
+    suspend fun loadMovies(): MovieWrite? {
+        val source = reader as? MovieSource ?: throw MovieUnavailable()
+        movies.clearStaged()
+        val categories = source.movieCategories(secrets)
+        return movies.write(sourceId, categories, source.movies(secrets))
     }
 
     /**

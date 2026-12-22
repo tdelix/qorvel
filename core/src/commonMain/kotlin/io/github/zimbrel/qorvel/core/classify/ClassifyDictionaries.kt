@@ -53,12 +53,12 @@ data class ThemeDictionary(
     companion object {
         const val ADULT = "adult"
         const val RADIO = "radio"
-        const val REGIONAL = "regional"
-        const val VOD_ENTERTAINMENT = "vod_entertainment"
-        const val VOD_KIDS = "vod_kids"
+        const val REGIONAL = ThemeCodes.REGIONAL
+        const val VOD_ENTERTAINMENT = ThemeCodes.VOD_ENTERTAINMENT
+        const val VOD_KIDS = ThemeCodes.VOD_KIDS
 
         /** The platforms of free channels, each a theme of its own. */
-        val PLATFORMS = listOf("pluto_tv", "samsung_tv_plus", "rakuten_tv", "tf1_plus", "molotov", "m6_plus")
+        val PLATFORMS = ThemeCodes.PLATFORMS
 
         /** The themes no keyword leads to. */
         val WITHOUT_KEYWORD = setOf(RADIO, VOD_ENTERTAINMENT, VOD_KIDS) + PLATFORMS

@@ -8,11 +8,14 @@ import android.database.sqlite.SQLiteFullException
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import android.view.Surface
 import app.cash.sqldelight.db.SqlDriver
 import io.github.zimbrel.qorvel.core.classify.RatedProgramme
 import io.github.zimbrel.qorvel.core.db.ChannelClassifier
 import io.github.zimbrel.qorvel.core.db.ChannelGuide
 import io.github.zimbrel.qorvel.core.db.ChannelStore
+import io.github.zimbrel.qorvel.core.db.MovieResume
+import io.github.zimbrel.qorvel.core.db.MovieResumeStore
 import io.github.zimbrel.qorvel.core.db.MovieStore
 import io.github.zimbrel.qorvel.core.db.DeviceSettingStore
 import io.github.zimbrel.qorvel.core.db.DriverFactory
@@ -44,13 +47,20 @@ import io.github.zimbrel.qorvel.core.db.SubscriptionNotices
 import io.github.zimbrel.qorvel.core.db.QorvelDatabase
 import io.github.zimbrel.qorvel.core.db.WatchHistoryStore
 import io.github.zimbrel.qorvel.core.db.createDatabase
+import io.github.zimbrel.qorvel.core.device.EngineChoice
+import io.github.zimbrel.qorvel.core.device.EngineChoiceStore
 import io.github.zimbrel.qorvel.core.device.RenderLevel
 import io.github.zimbrel.qorvel.core.device.RenderLevelStore
 import io.github.zimbrel.qorvel.core.device.RenderSetting
 import io.github.zimbrel.qorvel.core.device.IdleStopStore
+import io.github.zimbrel.qorvel.core.device.ResumePlace
+import io.github.zimbrel.qorvel.core.device.ResumeStore
 import io.github.zimbrel.qorvel.core.device.ScreenMarginStore
+import io.github.zimbrel.qorvel.core.device.StartScreen
+import io.github.zimbrel.qorvel.core.device.StartScreenStore
 import io.github.zimbrel.qorvel.core.epg.ShortGuides
 import io.github.zimbrel.qorvel.core.device.LevelProposals
+import io.github.zimbrel.qorvel.core.device.ofLine
 import io.github.zimbrel.qorvel.core.log.Journal
 import io.github.zimbrel.qorvel.core.model.ChannelRanking
 import io.github.zimbrel.qorvel.core.model.GroupMode
@@ -104,9 +114,14 @@ import io.github.zimbrel.qorvel.tv.device.RenderLevelSetup
 import io.github.zimbrel.qorvel.tv.groups.GroupsSource
 import io.github.zimbrel.qorvel.tv.logo.LogoLoader
 import io.github.zimbrel.qorvel.tv.logo.Logos
+import io.github.zimbrel.qorvel.tv.movies.MoviesLoad
 import io.github.zimbrel.qorvel.tv.organize.GestureEnd
 import io.github.zimbrel.qorvel.tv.organize.GestureWriter
 import io.github.zimbrel.qorvel.tv.organize.ListOrganizer
+import io.github.zimbrel.qorvel.tv.organize.MenuAction
+import io.github.zimbrel.qorvel.tv.organize.OrganizeGesture
+import io.github.zimbrel.qorvel.tv.organize.Unlocked
+import io.github.zimbrel.qorvel.tv.player.PlaybackEngine
 import io.github.zimbrel.qorvel.tv.player.StreamGate
 import io.github.zimbrel.qorvel.tv.player.timeshift.SegmentRing
 import io.github.zimbrel.qorvel.tv.profiles.ForgottenPin
@@ -123,6 +138,7 @@ import io.github.zimbrel.qorvel.tv.secret.KeystoreCipher
 import io.github.zimbrel.qorvel.tv.settings.SettingEnd
 import io.github.zimbrel.qorvel.tv.sources.AccountParts
 import io.github.zimbrel.qorvel.tv.sources.DataFailure
+import io.github.zimbrel.qorvel.tv.sources.MovieUnavailable
 import io.github.zimbrel.qorvel.tv.sources.SourceAccounts
 import io.github.zimbrel.qorvel.tv.sources.SourceFlow
 import io.github.zimbrel.qorvel.tv.sources.SourceManager
@@ -174,6 +190,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -214,7 +231,7 @@ class AppGraph(
     private val updateApiUrl: () -> String? = { UpdateChecker.GITHUB_API },
     private val refreshTasks: (Context, Refreshed) -> RefreshTasks? = { _, _ -> null },
     startsInFront: Boolean = true,
-    elapsed: () -> Duration = { SystemClock.elapsedRealtime().milliseconds },
+    val elapsed: () -> Duration = { SystemClock.elapsedRealtime().milliseconds },
 ) : AutoCloseable {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
@@ -318,6 +335,8 @@ class AppGraph(
                 take(profiles)
                 marginInUse.value = ScreenMarginStore(DeviceSettingStore(it, clock)).load()
                 idleStopInUse.value = IdleStopStore(DeviceSettingStore(it, clock)).load()
+                enginesInUse.value = EngineChoiceStore(DeviceSettingStore(it, clock)).all()
+                startInUse.value = StartScreenStore(DeviceSettingStore(it, clock)).load()
                 RemoteStore(DeviceSettingStore(it, clock)).let { store ->
                     remoteInUse.value = store.controls()
                     remoteTroubleToTell.value = store.trouble()
@@ -469,6 +488,7 @@ class AppGraph(
      * player stops it without waiting), and [lastRenderLevel] for its decoder.
      */
     suspend fun beforePlaying() {
+        choosingStart.first { !it }
         awaitYield()
         runInterruptible(ioDispatcher) { streamGate.awaitClosed() }
         if (lastRenderLevel == null) renderLevel()
@@ -628,12 +648,14 @@ class AppGraph(
 
     /** Changes the list of the profile in use. */
     val organizer: ListOrganizer = ListOrganizer(
-        GestureWriter.ACTIONS,
+        GestureWriter.ACTIONS + MenuAction.CHOOSE_ENGINE,
         hidden = retried("hidden items", onFailure = emptyList()) { effectiveLists.await().followHidden(profileId(), adults.value) },
         corrections = { channel -> orElse("corrections of a channel", null) { overlayEditor.await().household.channel(channel) } },
         pin = PinSource({ pin(profileId()).attempt(it) }, { pin(profileId()).waitLeft() }, ForgottenPin({ wayPast(profileId()) }, ::leave)),
+        engineOf = { line -> enginesInUse.value.ofLine(line) },
     ) { gesture ->
-        scope.async(start = CoroutineStart.UNDISPATCHED) {
+        val asked = (gesture as? Unlocked)?.gesture ?: gesture
+        if (asked is OrganizeGesture.ChooseEngine) chooseEngine(asked, (gesture as? Unlocked)?.pass) else scope.async(start = CoroutineStart.UNDISPATCHED) {
             organizing.withLock {
                 withContext(ioDispatcher) {
                     orElse("change of the list", GestureEnd.Failed) {
@@ -713,7 +735,12 @@ class AppGraph(
         choosing.withLock {
             organizing.withLock {
                 // Before anything else is written for the one in use, whichever it is from then on.
-                (profiles.delete(id, *passes.toTypedArray()) == ProfileChange.DONE).also { if (it) take(profiles) }
+                (profiles.delete(id, *passes.toTypedArray()) == ProfileChange.DONE).also {
+                    if (it) {
+                        take(profiles)
+                        forgetPlace(profileId = id)
+                    }
+                }
             }
         }
     }
@@ -800,6 +827,101 @@ class AppGraph(
         true
     }
 
+    private val enginesInUse = MutableStateFlow<Map<Channel, EngineChoice>>(emptyMap())
+
+    /** What reads the channels on this device, where something was chosen: read as the database opens, before any channel plays. */
+    val engines: StateFlow<Map<Channel, EngineChoice>> = enginesInUse.asStateFlow()
+
+    private val choosingEngine = Mutex()
+
+    private suspend fun saveEngine(line: List<Channel>, engine: EngineChoice) = choosingEngine.withLock {
+        val store = EngineChoiceStore(DeviceSettingStore(database.await(), clock))
+        enginesInUse.value = withContext(ioDispatcher) {
+            store.save(line, engine)
+            store.all()
+        }
+    }
+
+    /** As any setting of the device, a child's profile asks for its PIN. */
+    private fun chooseEngine(gesture: OrganizeGesture.ChooseEngine<Channel>, pass: PinPass?): Deferred<GestureEnd> {
+        val saved = settingTheDevice("engine", pass) {
+            saveEngine(gesture.channels, gesture.engine)
+            true
+        }
+        return scope.async {
+            when (saved.await()) {
+                SettingEnd.DONE -> GestureEnd.Done
+                SettingEnd.LOCKED -> GestureEnd.Locked
+                SettingEnd.FAILED -> GestureEnd.Failed
+            }
+        }
+    }
+
+    /** Has libVLC read a [line] that Media3 could not, as proposed over it: without a PIN, for it changes nothing but that it plays. */
+    fun useLibVlc(line: List<Channel>): Job = scope.launch { orElse("engine", Unit) { saveEngine(line, EngineChoice.LIBVLC) } }
+
+    private val choosingStart = MutableStateFlow(false)
+
+    /**
+     * The app came back after a long absence and the screens that open are not known yet: no stream is asked for until [startChosen],
+     * so that the channel that played before is not asked for again.
+     */
+    fun holdForStart() {
+        choosingStart.value = true
+    }
+
+    fun startChosen() {
+        choosingStart.value = false
+    }
+
+    private val startInUse = MutableStateFlow(StartScreen.DEFAULT)
+
+    /** What the app opens on, now and each time it changes: read as the database opens, the default until then. */
+    val startScreen: StateFlow<StartScreen> = startInUse.asStateFlow()
+
+    fun chooseStartScreen(choice: StartScreen, pass: PinPass? = null): Deferred<SettingEnd> = settingTheDevice("start screen", pass) {
+        val settings = DeviceSettingStore(database.await(), clock)
+        startInUse.value = withContext(ioDispatcher) {
+            StartScreenStore(settings).save(choice)
+            // What was kept goes with the choice: nothing is written for another one, and it would be stale if this one came back.
+            if (choice != StartScreen.WHERE_I_WAS) resuming.withLock { ResumeStore(settings).clear() }
+            StartScreenStore(settings).load()
+        }
+        true
+    }
+
+    private val resuming = Mutex()
+
+    /** Where the profile [profileId] was when the app was left, null for nowhere. */
+    suspend fun resumePlace(profileId: String): ResumePlace? = orElse("place kept", null) {
+        withContext(ioDispatcher) { resuming.withLock { ResumeStore(DeviceSettingStore(database.await(), clock)).load(profileId) } }
+    }
+
+    /** Keeps where the viewer is, once "where I was" is what the app opens on and not before. */
+    fun keepPlace(place: ResumePlace): Job = scope.launch {
+        if (startInUse.value != StartScreen.WHERE_I_WAS) return@launch
+        orElse("place to keep", Unit) { withContext(ioDispatcher) { resuming.withLock { ResumeStore(DeviceSettingStore(database.await(), clock)).save(place) } } }
+    }
+
+    /** Keeps how far the replay of the place was seen. */
+    fun keepPosition(position: Duration): Job = scope.launch {
+        if (startInUse.value != StartScreen.WHERE_I_WAS) return@launch
+        orElse("position to keep", Unit) { withContext(ioDispatcher) { resuming.withLock { ResumeStore(DeviceSettingStore(database.await(), clock)).savePosition(position) } } }
+    }
+
+    /** The profile or the source is gone: what was kept of it goes with it. */
+    private fun forgetPlace(profileId: String? = null, sourceId: String? = null): Job = scope.launch {
+        orElse("place to forget", Unit) {
+            withContext(ioDispatcher) {
+                resuming.withLock {
+                    val store = ResumeStore(DeviceSettingStore(database.await(), clock))
+                    profileId?.let(store::clearOfProfile)
+                    sourceId?.let(store::clearOfSource)
+                }
+            }
+        }
+    }
+
     private val remoteInUse = MutableStateFlow(RemoteControls())
 
     /** What the keys of the remote do on this device; the defaults until the database is open. */
@@ -849,6 +971,41 @@ class AppGraph(
                 // One at a time: what the first reads is not to be shown after what the second does.
                 changing.withLock { change(store).also { if (it) take(store) } }
             }
+        }
+    }
+
+    private val movieResumes: Opening<MovieResumeStore> = Opening(scope) { MovieResumeStore(database.await(), clock, ioDispatcher) }
+
+    /** Where [profileId] stopped the movie [key] of [sourceId]; null when it did not, or when that cannot be read. */
+    suspend fun movieResume(profileId: String, sourceId: String, key: String): MovieResume? = orElse("movie resume", null) { movieResumes.await().read(profileId, sourceId, key) }
+
+    /** Keeps where [profileId] stopped the movie [key]; nothing is told of a failure, the screen of the movie goes on. */
+    suspend fun keepMovieResume(profileId: String, sourceId: String, key: String, positionMs: Long, durationMs: Long?) =
+        orElse("movie resume", Unit) { movieResumes.await().write(profileId, sourceId, key, positionMs, durationMs) }
+
+    suspend fun forgetMovieResume(profileId: String, sourceId: String, key: String) = orElse("movie resume", Unit) { movieResumes.await().clear(profileId, sourceId, key) }
+
+    private val moviesRead = mutableSetOf<String>()
+    private val moviesReading = Mutex()
+
+    /**
+     * Reads the movie catalogue of [sourceId] from its provider the first time it is asked for in this session, and not again: the movies
+     * of the cache are those of the session. The staged rows a killed process left are forgotten first. A failure leaves the catalogue of
+     * before, and the next ask tries again.
+     */
+    suspend fun loadMovies(playbacks: SourcePlaybacks, sourceId: String): MoviesLoad = moviesReading.withLock {
+        if (sourceId in moviesRead) return@withLock MoviesLoad.LOADED
+        try {
+            if (playbacks.loadMovies(sourceId) == null) return@withLock MoviesLoad.FAILED
+            moviesRead += sourceId
+            MoviesLoad.LOADED
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: MovieUnavailable) {
+            MoviesLoad.UNSUPPORTED
+        } catch (e: Exception) {
+            logFailure("movies", e)
+            MoviesLoad.FAILED
         }
     }
 
@@ -1063,6 +1220,7 @@ class AppGraph(
         scope, sourceFlow,
         retried = { read -> retried("sources", onFailure = null, read) },
         write = { pass, change -> settingTheDevice("sources", pass, change) },
+        onDeleted = { id -> forgetPlace(sourceId = id) },
     ) {
         AccountParts(
             sources.await(), channels.await(), importer.await(), guides.await(), guideImporter.await(), announcedGuides.await(),
@@ -1097,7 +1255,11 @@ class AppGraph(
     val selfUpdate: SelfUpdate? = Distribution.selfUpdate(appContext, scope, net, ioDispatcher, ::checkForUpdate)
 
     /** What the screens start once shown and follow, without [selfUpdate] nothing. */
-    val updates: UpdateFlow? get() = selfUpdate?.flow
+    internal var updatesIn: UpdateFlow? = null
+    val updates: UpdateFlow? get() = updatesIn ?: selfUpdate?.flow
+
+    /** What plays in place of the engine of the app: a test has no decoder for a stream to go by. */
+    internal var engineIn: ((Context) -> PlaybackEngine<Surface>)? = null
 
     private suspend fun updateChannels() = UpdateChannelStore(DeviceSettingStore(database.await(), clock), ioDispatcher, versionName())
 

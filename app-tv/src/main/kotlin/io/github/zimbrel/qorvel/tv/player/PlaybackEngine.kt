@@ -1,5 +1,6 @@
 package io.github.zimbrel.qorvel.tv.player
 
+import io.github.zimbrel.qorvel.core.device.EngineChoice
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -35,8 +36,14 @@ interface PlaybackEngine<S : Any> {
      */
     val subtitles: StateFlow<Subtitles?>
 
-    /** Position in the current item, in milliseconds; 0 after [prepare] and [stop]. */
+    /** Position in the current item, in milliseconds: its [PlaybackItem.startMs] after [prepare], 0 after [stop]. */
     val positionMs: Long
+
+    /**
+     * How long the current item lasts, in milliseconds: null until the engine knows, for a live, and from [prepare] and [stop] on. A
+     * stream that tells no duration keeps it null.
+     */
+    val durationMs: Long?
 
     /**
      * What the stream gave since the last [prepare]: what tells a stream that still plays from one that stays open without giving
@@ -90,14 +97,30 @@ interface PlaybackEngine<S : Any> {
 /**
  * What the engine plays: the stream address and the request headers of the channel.
  *
+ * @property startMs where the item starts, given with it: opened there at once, never from its beginning and moved after, for that
+ * would ask the server twice. Only for what has a length, a live starts where it is.
  * @property isRecording whether the address always gives the same programme from its beginning, where that of a live gives the present. Cut
  * short, it fails rather than start over: only the caller can ask for the rest.
+ * @property engine what is to read it, for an engine that holds several.
  */
-class PlaybackItem(val url: String, val headers: Map<String, String> = emptyMap(), val isRecording: Boolean = false) {
-    override fun equals(other: Any?): Boolean =
-        other is PlaybackItem && url == other.url && headers == other.headers && isRecording == other.isRecording
+class PlaybackItem(
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+    val isRecording: Boolean = false,
+    val engine: EngineChoice = EngineChoice.AUTOMATIC,
+    val startMs: Long = 0,
+) {
+    init {
+        require(startMs >= 0) { "A start before the beginning" }
+    }
 
-    override fun hashCode(): Int = 31 * (31 * url.hashCode() + headers.hashCode()) + isRecording.hashCode()
+    /** The same, for [engine] to read. */
+    fun readBy(engine: EngineChoice): PlaybackItem = PlaybackItem(url, headers, isRecording, engine, startMs)
+
+    override fun equals(other: Any?): Boolean = other is PlaybackItem && url == other.url && headers == other.headers &&
+        isRecording == other.isRecording && engine == other.engine && startMs == other.startMs
+
+    override fun hashCode(): Int = listOf(url, headers, isRecording, engine, startMs).hashCode()
 
     /** Never the address nor a header value: Xtream and Stalker addresses carry the account. */
     override fun toString(): String = "PlaybackItem(headers=${headers.keys})"

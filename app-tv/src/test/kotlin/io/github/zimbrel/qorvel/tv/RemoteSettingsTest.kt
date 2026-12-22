@@ -56,7 +56,6 @@ class RemoteSettingsTest : ProfilesAppTest() {
         back()
         awaitFocus("Boutons")
         leaveSettings("Télécommande")
-        press(Remote.RIGHT, Remote.RIGHT)
         awaitCursor("Delta")
     }
 
@@ -151,6 +150,7 @@ class RemoteSettingsTest : ProfilesAppTest() {
         press(Remote.OK)
         awaitTag(GUIDE_TAG)
         repeat(2) { back() }
+        fromTheRailToTheList()
         awaitCursor("Delta")
 
         openTable()

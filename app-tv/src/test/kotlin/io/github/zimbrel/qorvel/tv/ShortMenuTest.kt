@@ -5,6 +5,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import io.github.zimbrel.qorvel.core.secret.AesGcmCipher
 import io.github.zimbrel.qorvel.tv.guide.GUIDE_TAG
 import io.github.zimbrel.qorvel.tv.live.INSET_TAG
 import io.github.zimbrel.qorvel.tv.menu.SHORT_MENU_TAG
@@ -28,7 +29,7 @@ class ShortMenuTest : ProfilesAppTest() {
     }
 
     /** From a channel of the list to its group, then out of the list. */
-    private fun backFromTheChannel() = leaveTheList(compose) { back() }
+    private fun backFromTheChannel() = leaveTheListForTheShortMenu(compose) { back() }
 
     private fun awaitTag(tag: String) = compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() }
 
@@ -38,7 +39,7 @@ class ShortMenuTest : ProfilesAppTest() {
         graph = app.start()
         showPortal()
         compose.onNode(hasTestTag(SHORT_MENU_TAG)).assertDoesNotExist()
-        backFromTheChannel()
+        leaveTheList(compose) { back() }
         awaitTag(QUIT_DIALOG_TAG)
         compose.onNode(hasTestTag(SHORT_MENU_TAG)).assertDoesNotExist()
     }
@@ -75,21 +76,31 @@ class ShortMenuTest : ProfilesAppTest() {
         awaitFocus("Regarder")
     }
 
-    /** On its channel and by its ranking, whatever column the remote was in. */
+    /** On its channel and by the ranking chosen in the settings, the remote having gone by the groups to leave it. */
     @Test
     fun theListOpensAgainAsItWasLeft() {
-        openShortMenu()
+        val key = AesGcmCipher.sessionKey()
+        graph = app.start(key)
+        showPortal()
+        // The settings are not reached from the short menu: the ranking is chosen before it.
+        rankBy("Thème")
+        awaitCursor("Delta")
+        close()
+
+        isMenuShort = true
+        graph = app.start(key)
+        show()
+        awaitFocus("Regarder")
         press(Remote.OK)
         awaitCursor("Delta")
         press(Remote.DOWN)
         awaitCursor("Epsilon")
-        press(Remote.LEFT, Remote.LEFT, Remote.LEFT, Remote.OK)
-        await("Thème")
-        back()
+        backFromTheChannel()
         awaitFocus("Regarder")
         press(Remote.OK)
         awaitCursor("Epsilon")
-        compose.onNode(hasText("Thème")).assertExists()
+        press(Remote.LEFT)
+        awaitCursor("Infos")
     }
 
     @Test

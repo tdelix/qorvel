@@ -70,6 +70,11 @@ class QueriesInstrumentedTest {
         queries.deleteByKey("render_level")
         assertNull(queries.selectByKey("render_level").executeAsOneOrNull())
         assertEquals("kept", queries.selectByKey("device_id").executeAsOne().value_)
+
+        listOf("engine.a", "engine.b", "engines").forEach { queries.replace(it, "libvlc", 4L) }
+        assertEquals(setOf("engine.a", "engine.b"), queries.selectBetween("engine.", "engine/").executeAsList().map { it.key }.toSet())
+        queries.deleteBetween("engine.", "engine/")
+        assertEquals(2L, queries.count().executeAsOne())
     }
 
     @Test
@@ -95,6 +100,32 @@ class QueriesInstrumentedTest {
         assertEquals(listOf("elsewhere"), ids())
         queries.deleteByProfile("viewer")
         assertEquals(listOf(0, 1), listOf("viewer", "another").map { queries.selectByProfile(it).executeAsList().size })
+    }
+
+    @Test
+    fun movieResumeQueries() {
+        db.profileQueries.insertIfEmpty("viewer", "Default", 1L, 1L)
+        db.profileQueries.insert("another", "Another", 1L, 1L)
+        val queries = db.movieResumeQueries
+        queries.write("viewer", "s", "m1", 60_000L, 7_200_000L, 10L)
+        queries.write("viewer", "s", "m2", 30_000L, null, 20L)
+        queries.write("another", "s", "m1", 90_000L, 7_200_000L, 30L)
+        // Replaced, not added.
+        queries.write("viewer", "s", "m1", 75_000L, 7_200_000L, 40L)
+
+        val one = queries.selectOne("viewer", "s", "m1").executeAsOne()
+        assertEquals(listOf(75_000L, 7_200_000L, 40L), listOf(one.position_ms, one.duration_ms, one.updated_at))
+        assertEquals(listOf("m1", "m2"), queries.selectLatest("viewer", 10L).executeAsList().map { it.movie_key })
+        assertEquals(listOf("m1"), queries.selectLatest("another", 1L).executeAsList().map { it.movie_key })
+
+        queries.deleteOne("viewer", "s", "m2")
+        assertNull(queries.selectOne("viewer", "s", "m2").executeAsOneOrNull())
+        queries.deleteBySource("s")
+        assertEquals(0, queries.selectLatest("viewer", 10L).executeAsList().size + queries.selectLatest("another", 10L).executeAsList().size)
+        queries.write("viewer", "s", "m1", 1L, null, 1L)
+        queries.write("another", "s", "m1", 1L, null, 1L)
+        queries.deleteByProfile("viewer")
+        assertEquals(listOf(0, 1), listOf("viewer", "another").map { queries.selectLatest(it, 10L).executeAsList().size })
     }
 
     @Test
@@ -354,6 +385,8 @@ class QueriesInstrumentedTest {
         assertEquals(listOf("m3"), queries.selectByCategory("source-1", null).executeAsList().map { it.key })
         assertEquals(poster.toList(), queries.selectByCategory("source-1", "a").executeAsList().first().poster_cipher?.toList())
 
+        assertEquals(listOf("m2"), queries.selectByName("source-1", "%AN%", 10L).executeAsList().map { it.key })
+        assertEquals(listOf("m1"), queries.selectByName("source-1", "%p%", 1L).executeAsList().map { it.key })
         assertEquals("Cherry", queries.selectByKey("source-1", "m3").executeAsOne().name)
         assertNull(queries.selectByKey("source-1", "m9").executeAsOneOrNull())
         queries.deleteStagedBySource("source-1")
@@ -1189,7 +1222,7 @@ class QueriesInstrumentedTest {
                 "deleteBySource",
             ),
             "ClassificationDueQueries" to setOf("ask", "askAll", "selectNext", "selectBySource", "advance", "deleteBySource"),
-            "DeviceSettingQueries" to setOf("selectByKey", "replace", "deleteByKey", "count"),
+            "DeviceSettingQueries" to setOf("selectByKey", "selectBetween", "replace", "deleteByKey", "deleteBetween", "count"),
             "EffectiveListQueries" to setOf(
                 "open",
                 "selectByProfile",
@@ -1286,8 +1319,10 @@ class QueriesInstrumentedTest {
                 "deleteCategoriesBySource",
                 "selectCategories",
                 "selectByCategory",
+                "selectByName",
                 "selectByKey",
             ),
+            "MovieResumeQueries" to setOf("write", "selectOne", "selectLatest", "deleteOne", "deleteBySource", "deleteByProfile"),
             "HistoryQueries" to setOf("insertMissing", "addWatched", "selectLatest", "addWatchedOf", "moveToChannel", "deleteByChannel", "deleteBySource", "deleteByProfile"),
             "ReminderQueries" to setOf("insert", "selectByProfile", "deleteOne", "deleteBySource", "deleteByProfile"),
             "OverlayFieldQueries" to setOf("selectByRecord", "selectField", "selectFieldAmong", "replace", "selectBetween", "selectMentioning", "selectGivenMentioning", "selectTexts", "sealText", "deleteField"),

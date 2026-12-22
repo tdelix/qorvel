@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.dp
 import io.github.zimbrel.qorvel.core.classify.RatedProgramme
 import io.github.zimbrel.qorvel.core.db.OnAir
+import io.github.zimbrel.qorvel.core.device.EngineChoice
 import io.github.zimbrel.qorvel.core.device.RenderLevel
 import io.github.zimbrel.qorvel.core.model.ChannelRanking
 import io.github.zimbrel.qorvel.core.net.NetException
@@ -121,6 +122,8 @@ class LiveScreenTest {
     private val watched = mutableListOf<String>()
 
     private var cap: RatingCap? = null
+    private val engineChoices = MutableStateFlow(emptyMap<Channel, EngineChoice>())
+    private val accepted = mutableListOf<List<Channel>>()
     private var profiles = 0
     private val languages = MutableStateFlow(TrackLanguages(listOf("fr"), null))
 
@@ -142,6 +145,7 @@ class LiveScreenTest {
         watched = WatchedChannels(latest) { channel, _ -> if (watched.lastOrNull() != keyOf(channel)) watched += keyOf(channel) },
             trackLanguages = languages,
             cap = cap,
+            engines = LiveEngines(engineChoices) { line -> accepted += line; engineChoices.value = line.associateWith { EngineChoice.LIBVLC } },
         )
     }
 
@@ -1093,6 +1097,7 @@ class LiveScreenTest {
         compose.waitForIdle()
         assertShown("QorveL ne sait pas lire cette chaîne.")
         assertAbsent("Lecture/Pause pour réessayer")
+        assertAbsent(LIBVLC_OK)
 
         inset = null
         compose.waitForIdle()
@@ -1207,6 +1212,42 @@ class LiveScreenTest {
         assertShown("Réponse du fournisseur : HTTP 509 · Lecture/Pause pour réessayer")
     }
 
+    /** The choices are those of every channel: another one's opens nothing again here. */
+    @Test
+    fun whatReadsAnotherChannelLeavesThisOneAlone() {
+        show()
+        engineChoices.value = mapOf(samples[1].channel to EngineChoice.LIBVLC)
+        compose.waitForIdle()
+        assertEquals(1, engine.preparations)
+        engineChoices.value += samples[0].channel to EngineChoice.LIBVLC
+        compose.waitForIdle()
+        assertEquals(2, engine.preparations)
+    }
+
+    /** OK accepts, for that channel and from then on; a second OK is no other try, and Play/Pause tries again as ever. */
+    @Test
+    fun okHasLibVlcReadWhatCouldNotBe() {
+        show()
+        engine.fail(PlaybackError.FORMAT)
+        compose.waitForIdle()
+        assertShown(LIBVLC_OK)
+        press(Key.MediaPlayPause)
+        assertEquals(2, engine.preparations)
+        assertEquals(EngineChoice.AUTOMATIC, engine.item?.engine)
+
+        engine.fail(PlaybackError.FORMAT)
+        compose.waitForIdle()
+        press(Key.DirectionCenter, then = Key.DirectionCenter)
+        assertEquals(listOf(samples[0].channel), accepted.single())
+        assertEquals(3, engine.preparations)
+        assertEquals(EngineChoice.LIBVLC, engine.item?.engine)
+
+        engine.fail(PlaybackError.FORMAT)
+        compose.waitForIdle()
+        assertAbsent(LIBVLC_OK)
+        assertShown("Lecture/Pause pour réessayer")
+    }
+
     @Test
     fun aLoadingIsSaidWhenItLasts() {
         address = CompletableDeferred()
@@ -1226,7 +1267,7 @@ class LiveScreenTest {
         engine.fail(PlaybackError.FORMAT)
         compose.waitForIdle()
         assertShown("QorveL ne sait pas lire cette chaîne.")
-        assertShown("Lecture/Pause pour réessayer")
+        assertShown(LIBVLC_OK)
         compose.onNodeWithTag(COVER_TAG).assertIsDisplayed()
         assertFalse("a fixed message keeps the screen on", activity.get().surfaceView().keepScreenOn)
 
@@ -1348,6 +1389,7 @@ class LiveScreenTest {
     }
 
     private companion object {
+        const val LIBVLC_OK = "OK : la lire avec libVLC, maintenant et ensuite (menu de la chaîne pour changer)"
         const val BANNER_MS = 5_000L
 
         /** Far more than a block takes to be said. */

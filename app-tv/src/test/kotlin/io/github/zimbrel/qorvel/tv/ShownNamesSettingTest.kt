@@ -26,7 +26,7 @@ class ShownNamesSettingTest : ProfilesAppTest() {
     private fun awaitValue(value: String) =
         compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(isFocused() and hasText(ENTRY) and hasText(value)).fetchSemanticsNodes().isNotEmpty() }
 
-    private fun toTheList() = run { back(); awaitFocus("Guide et liste"); back() }
+    private fun toTheList() = leaveSettings("Guide et liste")
 
     private fun awaitInList(name: String) = compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText(name)).fetchSemanticsNodes().isNotEmpty() }
 

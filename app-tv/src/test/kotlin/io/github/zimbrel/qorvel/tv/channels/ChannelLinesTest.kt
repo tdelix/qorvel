@@ -79,33 +79,31 @@ class ChannelLinesTest {
     /** A group of 100 channels, then another. */
     private val long = listsOf(List(150) { ListedSample(it, "Channel $it", if (it < 100) "BE" else "FR", null) }).of(ChannelRanking.COUNTRY).lines(0)
 
-    private fun start(selected: Int, room: Int = 100) = long.windowStart(selected, room) { 10 }
+    private fun start(selected: Int, shown: Int = 7) = long.windowStart(selected, shown)
 
     @Test
     fun theWindowKeepsWhatIsAboveTheSelectionInSight() {
         assertEquals(0, start(0))
-        assertEquals(0, start(5))
-        assertEquals(25, start(30))
-        assertEquals(26, start(31))
+        assertEquals(0, start(2))
+        assertEquals(28, start(30))
+        assertEquals(29, start(31))
     }
 
     @Test
     fun theWindowStaysFullAtTheEndOfTheGroup() {
         assertEquals(100, long.size)
-        assertEquals(90, start(99))
-        assertEquals(90, start(96))
-        assertEquals("no room for the lines above", 99, start(99, room = 5))
+        assertEquals(93, start(99))
+        assertEquals(93, start(96))
+        assertEquals("no room for the lines above", 99, start(99, shown = 1))
+        assertEquals("a group shorter than the column", 0, lists.of(ChannelRanking.COUNTRY).lines(3).windowStart(2, 7))
     }
 
     /** Whatever the place and the room, the line the remote is on shows whole, and the window jumps to the other end after a round. */
     @Test
-    fun theSelectionIsAlwaysInTheWindow() = listOf(60, 75, 100, 133).forEach { room ->
-        (0 until long.size).forEach { selected ->
-            val from = start(selected, room)
-            assertTrue("$selected from $from in $room", from <= selected && (selected - from + 1) * 10 <= maxOf(room, 60))
-        }
-        assertEquals("round from the last to the first", 0, start(0, room))
-        assertTrue("round from the first to the last", start(99, room) > 90 - room / 10)
+    fun theSelectionIsAlwaysInTheWindow() = (1..7).forEach { shown ->
+        (0 until long.size).forEach { selected -> assertTrue("$selected of $shown", selected in start(selected, shown).let { it until it + shown }) }
+        assertEquals("round from the last to the first", 0, start(0, shown))
+        assertEquals("round from the first to the last", 100 - shown, start(99, shown))
     }
 
     /** Folded, a country is one line with the number of its themes and of their channels; open, it heads its own themes alone. */

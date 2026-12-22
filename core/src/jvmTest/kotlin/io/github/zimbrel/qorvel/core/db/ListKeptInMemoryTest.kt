@@ -14,6 +14,8 @@ import io.github.zimbrel.qorvel.core.overlay.Channel
 import io.github.zimbrel.qorvel.core.overlay.Country
 import io.github.zimbrel.qorvel.core.overlay.CountryTheme
 import io.github.zimbrel.qorvel.core.overlay.Delivered
+import io.github.zimbrel.qorvel.core.overlay.DeliveredChannel
+import io.github.zimbrel.qorvel.core.overlay.DeliveredSource
 import io.github.zimbrel.qorvel.core.overlay.DetectedGroup
 import io.github.zimbrel.qorvel.core.overlay.DeviceSettingHlcStore
 import io.github.zimbrel.qorvel.core.overlay.EffectiveChannel
@@ -21,13 +23,18 @@ import io.github.zimbrel.qorvel.core.overlay.EffectiveGroup
 import io.github.zimbrel.qorvel.core.overlay.EffectiveList
 import io.github.zimbrel.qorvel.core.overlay.FractionalIndex
 import io.github.zimbrel.qorvel.core.overlay.GroupCorrection
+import io.github.zimbrel.qorvel.core.overlay.Hlc
 import io.github.zimbrel.qorvel.core.overlay.HybridLogicalClock
+import io.github.zimbrel.qorvel.core.overlay.ListArrangement
 import io.github.zimbrel.qorvel.core.overlay.ListItem
 import io.github.zimbrel.qorvel.core.overlay.OrderContainer
 import io.github.zimbrel.qorvel.core.overlay.OverlayEditor
+import io.github.zimbrel.qorvel.core.overlay.OverlaySetEntry
+import io.github.zimbrel.qorvel.core.overlay.OverlayState
 import io.github.zimbrel.qorvel.core.overlay.PersonalGroup
 import io.github.zimbrel.qorvel.core.overlay.ProviderGroup
 import io.github.zimbrel.qorvel.core.overlay.Theme
+import io.github.zimbrel.qorvel.core.overlay.toField
 import io.github.zimbrel.qorvel.core.profile.PinPass
 import io.github.zimbrel.qorvel.core.secret.AesGcmCipher
 import io.github.zimbrel.qorvel.core.secret.CipherSecretVault
@@ -140,6 +147,30 @@ class ListKeptInMemoryTest {
             val lists = EffectiveListStore(createDatabase(driver), vault, io)
             assertTrue(lists.compute(ME))
             return ListGrouping.entries.associateWith { assertNotNull(lists.read(ME, it, pass)) }
+        }
+    }
+
+    /** The groups and their channels as whoever holds the rows of the overlay in memory makes them, the web for one, from what the sources deliver. */
+    private fun madeOfTheState(isLight: Boolean): Map<ListGrouping, List<Pair<OrderContainer, List<Channel>>>> {
+        val fields = database.overlayFieldQueries.selectBetween("", "\uFFFF").executeAsList().map { it.toField() }
+        val entries = database.overlaySetQueries.selectMentioning("").executeAsList().flatMap { (recordId, element) ->
+            // The tombstones are of no use to a list.
+            database.overlaySetQueries.selectAdditions(recordId).executeAsList().filter { it.element == element }
+                .map { OverlaySetEntry(recordId, element, assertNotNull(Hlc.decode(it.tag)), null) }
+        }
+        val overlay = OverlayState().mergedWith(fields, entries).listOverlay(ME, isLight)
+        val sources = database.sourceQueries.selectAll().executeAsList().map { source ->
+            DeliveredSource(
+                source.id, source.created_at,
+                database.providerGroupQueries.selectBySource(source.id).executeAsList().associate { it.key to it.sort_order },
+                database.channelQueries.selectToList(source.id) { key, group, order, country, theme, tvgId, variantKey, variantRank ->
+                    DeliveredChannel(key, group, order, country, theme, tvgId, variantKey, variantRank.toInt())
+                }.executeAsList(),
+            )
+        }
+        val shown = ListArrangement(sources, overlay).arrange(overlay).groups.filter { it.channels.isNotEmpty() || it.container is PersonalGroup }
+        return ListGrouping.entries.associateWith { grouping ->
+            shown.filter { it.grouping == null || it.grouping == grouping }.map { group -> group.container to group.channels.map { it.channel } }
         }
     }
 
@@ -261,6 +292,7 @@ class ListKeptInMemoryTest {
         assertTrue(lists.compute(ME))
         var following = follow()
         val done = ArrayList<String>()
+        var isLight = false
         repeat(gestures) { step ->
             repeat(random.nextInt(1, 3)) { done += upkeep.next() }
             when (random.nextInt(12)) {
@@ -272,7 +304,7 @@ class ListKeptInMemoryTest {
                     done += "restart"
                 }
                 1 -> assertTrue(lists.compute(OTHER))
-                2 -> lists.usePlayOrder(if (random.nextBoolean()) RenderLevel.LIGHT else RenderLevel.RICH).also { done += "play order" }
+                2 -> lists.usePlayOrder(if (random.nextBoolean().also { isLight = it }) RenderLevel.LIGHT else RenderLevel.RICH).also { done += "play order" }
                 3 -> {
                     // The run that comes next is overtaken by another gesture as it is about to write.
                     var writes = 0
@@ -306,6 +338,9 @@ class ListKeptInMemoryTest {
                     assertEquals(itsChannels, told.getValue(grouping).second, "$last, $grouping, $pass")
                 }
                 assertEquals(expected, ListGrouping.entries.associateWith { assertNotNull(lists.read(ME, it, pass)) }.told(), "$last, as it is in the database")
+                if (pass != null) {
+                    assertEquals(expected.mapValues { (_, list) -> list.first.map { it.container to it.channels } }, madeOfTheState(isLight), "$last, from the state in memory")
+                }
             }
         }
     }

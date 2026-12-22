@@ -6,6 +6,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.zimbrel.qorvel.core.device.EngineChoice
 import io.github.zimbrel.qorvel.core.db.HiddenItem
 import io.github.zimbrel.qorvel.core.model.ChannelRanking
 import io.github.zimbrel.qorvel.core.overlay.Channel
@@ -47,8 +48,7 @@ import kotlin.time.TimeSource
  * @param lists the list on the screen, which may be replaced at any time: the cursor stays on its channel, or near its place.
  * @param hidden what the profile hid.
  * @param actions what the menus offer.
- * @param hasProfile whether the profile in use shows above the list.
- * @param hasSettings whether the way to the settings shows under the groups.
+ * @param engineOf what a line, given with its qualities, is read by.
  */
 @Stable
 class ChannelListCursor(
@@ -56,8 +56,7 @@ class ChannelListCursor(
     private val lists: State<ChannelLists>,
     private val hidden: State<List<HiddenItem>>,
     private val actions: Set<MenuAction>,
-    private val hasProfile: Boolean = false,
-    override val hasSettings: Boolean = false,
+    private val engineOf: (line: List<Channel>) -> EngineChoice = { EngineChoice.AUTOMATIC },
 ) : GroupsColumnState {
     private var organizing: OrganizeState<Channel> by mutableStateOf(OrganizeState(initial))
 
@@ -71,7 +70,7 @@ class ChannelListCursor(
 
     override val focus: ChannelListFocus by derivedStateOf { state.focus }
 
-    override val ranking: ChannelRanking by derivedStateOf { state.ranking }
+    val ranking: ChannelRanking by derivedStateOf { state.ranking }
 
     /** The moves the list is still to be made again with, in the order they were asked for. */
     private var moves: List<AskedMove> by mutableStateOf(emptyList())
@@ -94,6 +93,9 @@ class ChannelListCursor(
 
     /** The country whose themes show, that of the theme or of the channel under the remote; null at the level of the countries. */
     override val openCountry: Country? by derivedStateOf { ranked.openCountryAt(focus, position) }
+
+    /** Never over a list without a group: nothing would be in it. */
+    override val isOpen: Boolean by derivedStateOf { focus.isInTheColumn && position != null }
 
     override val isOnCountry: Boolean by derivedStateOf { ranked.isOnCountryAt(focus, position) }
 
@@ -175,8 +177,8 @@ class ChannelListCursor(
     val isAllHidden: Boolean by derivedStateOf { organizing.isAllHidden(content { null }) }
 
     /** Takes a key as [stepOrganize] does, [shown] being what the window shows, and says what it leads to. */
-    fun press(key: ChannelListKey, now: Long, shown: InsetShows<Channel>?, programmesOf: (Channel) -> ChannelProgrammes?): OrganizeStep<Channel> =
-        stepOrganize(content(shown, programmesOf), organizing, key, now).also { step ->
+    fun press(key: ChannelListKey, now: Long, shown: InsetShows<Channel>?, isHeld: Boolean = false, programmesOf: (Channel) -> ChannelProgrammes?): OrganizeStep<Channel> =
+        stepOrganize(content(shown, programmesOf), organizing, key, now, isHeld).also { step ->
             val gesture = step.gesture
             undone = organizing.takeIf { gesture is OrganizeGesture.Undo }
             if (gesture is OrganizeGesture.Batch) inFlight = gesture to organizing.ticked
@@ -267,12 +269,11 @@ class ChannelListCursor(
         placeOf = { lists.value.channels[it]?.place ?: CountryTheme(null, null) },
         programmesOf,
         actions,
-        hasProfile,
-        hasSettings,
         shown,
         isListed = { it in lists.value.channels },
         variantsOf = { channel -> lists.value.channels[channel]?.variants.orEmpty().map { it.channel } },
         isAlone = { lists.value.channels[it]?.isAlone == true },
+        engineOf = { channel -> engineOf(listOf(channel) + lists.value.channels[channel]?.variants.orEmpty().map { it.channel }) },
     )
 
     private class Offered(
