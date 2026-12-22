@@ -1,0 +1,12 @@
+:core:jvmTest
+--tests
+*OverlayEditorTest
+--tests
+*EffectiveListStoreTest
+--tests
+*OverlayAcrossRefreshesTest
+--tests
+*ChannelNumbersTest
+--tests
+*ListKeptInMemoryTest
+--continue
