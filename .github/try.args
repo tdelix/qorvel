@@ -1,0 +1,8 @@
+:ui-app:compileAndroidMain
+:app-tv:testGithubDebugUnitTest
+--tests
+*ResourcesParityTest
+--tests
+*HardcodedTextTest
+--tests
+*LoadFailureTextTest
