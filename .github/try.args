@@ -1,0 +1,7 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*.tv.vault.*
+--tests
+*Hardcoded*
+--tests
+*ResourcesParity*
