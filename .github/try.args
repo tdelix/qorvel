@@ -1,0 +1,9 @@
+:core:jvmTest
+--tests
+*Series*
+--tests
+*Movie*
+--tests
+*Quer*
+:app-tv:compileGithubDebugUnitTestKotlin
+:app-tv:compileGithubDebugAndroidTestKotlin
