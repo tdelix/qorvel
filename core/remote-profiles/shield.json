@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "profile": "shield",
+  "overrides": [],
+  "global": [
+    { "key": 89, "gesture": "SHORT", "action": "SEEK_BACK" },
+    { "key": 90, "gesture": "SHORT", "action": "SEEK_FORWARD" }
+  ]
+}
