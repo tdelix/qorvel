@@ -1,0 +1,204 @@
+package io.github.zimbrel.qorvel.core.sync
+
+import io.github.zimbrel.qorvel.core.crypto.Identifier
+import io.github.zimbrel.qorvel.core.crypto.Keyring
+import io.github.zimbrel.qorvel.core.crypto.RefusedBytesException
+import io.github.zimbrel.qorvel.core.crypto.RefusedBytesException.Check
+import io.github.zimbrel.qorvel.core.crypto.SeenCounters
+import io.github.zimbrel.qorvel.core.crypto.SnapshotHeader
+import io.github.zimbrel.qorvel.core.crypto.openSnapshotHeader
+import io.github.zimbrel.qorvel.core.crypto.openSnapshotState
+import io.github.zimbrel.qorvel.core.crypto.sealSnapshot
+import io.github.zimbrel.qorvel.core.crypto.sha256
+import io.github.zimbrel.qorvel.core.crypto.signedEpoch
+import io.github.zimbrel.qorvel.core.db.QorvelDatabase
+import io.github.zimbrel.qorvel.core.overlay.OverlaySetEntry
+import io.github.zimbrel.qorvel.core.vault.OpenedVault
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.uuid.Uuid
+
+/** What became of the latest snapshot. */
+internal enum class SnapshotUse {
+    /** Nothing more is to be done of it: it was merged, or tells nothing new, or was left out. */
+    DONE,
+
+    /** The same, and the journal goes on from where it was made. */
+    STARTED_FROM,
+
+    /** As [Reception.KEYRING_BEHIND]. */
+    KEYRING_BEHIND,
+
+    /** As [Reception.CLOCK_REFUSED]. */
+    CLOCK_REFUSED,
+}
+
+/**
+ * The snapshots of the shared state, which stand for the entries of the journal that were read before them: the storage deletes these 30 days later.
+ * This device takes the latest one when it says more than what it has read, and makes one when much was written since.
+ *
+ * A removal is remembered for [REMEMBERED] and no longer. What a snapshot does not hold any more, though it stands for every entry that said so, was
+ * therefore removed.
+ */
+internal class Snapshots(
+    private val database: QorvelDatabase,
+    private val storage: JournalStorage,
+    private val receiver: RecordReceiver,
+    private val reader: SharedStateReader,
+    private val warnings: JournalWarnings,
+    private val wall: Clock,
+    private val ioContext: CoroutineContext,
+) {
+    private val counters = JournalCounters(database)
+    private val positions = database.syncCursorQueries
+    private val latest = database.snapshotReadQueries
+
+    /** The one that was left out last, and what it says that it stands for, null when it cannot be read. */
+    private var refused: Refused? = null
+
+    private class Refused(val hash: ByteArray, val covered: Map<Identifier, SeenCounters>?)
+
+    /** Whether the last reading was longer ago than removals are remembered. */
+    suspend fun wasAway(): Boolean = withContext(ioContext) {
+        positions.selectUpdatedAt(storage.id).executeAsOneOrNull()?.let { it < forgottenBefore() } == true
+    }
+
+    /**
+     * Takes [snapshot], the latest one, unless it was taken already. The journal goes on from it when none of it was read, or when this device [isAway].
+     * Unless [isKeyringLast], one that the keyring of [vault] does not explain asks for a later keyring first.
+     */
+    suspend fun take(snapshot: StoredSnapshot, vault: OpenedVault, isAway: Boolean, isKeyringLast: Boolean): SnapshotUse {
+        val hash = sha256(snapshot.header)
+        val (position, former) = withContext(ioContext) { positions.selectPosition(storage.id).executeAsOneOrNull() to latest.selectOne(storage.id).executeAsOneOrNull() }
+        if (refused?.hash.contentEquals(hash) || (position != null && former?.header_sha256.contentEquals(hash))) return SnapshotUse.DONE
+        var covered: Map<Identifier, SeenCounters>? = null
+        try {
+            val header = withContext(ioContext) { open(snapshot.header, vault.keyring) }
+            covered = header.covered
+            // Whoever revoked a device had read what that one published, and publishes in its place.
+            if (vault.keyring.signingKeyOf(header.author) == null) throw RefusedBytesException(Check.AUTHOR)
+            return merge(snapshot, hash, header, vault, position, isAway)
+        } catch (e: RefusedBytesException) {
+            val isUnexplained = covered == null && (e.check == Check.AUTHOR || (e.check == Check.EPOCH && signedEpoch(snapshot.header) > vault.keyring.epoch))
+            if (isUnexplained && !isKeyringLast) return SnapshotUse.KEYRING_BEHIND
+            refused = Refused(hash, covered)
+            warnings.add(JournalWarning.REFUSED_SNAPSHOT)
+            if (former == null || isAway) {
+                withContext(ioContext) {
+                    database.transaction {
+                        latest.insertNone(storage.id)
+                        latest.markPartial(storage.id)
+                    }
+                }
+            }
+            return SnapshotUse.DONE
+        }
+    }
+
+    /** Of a revoked device too: what it had read tells whether another one is to be published in the place of this one. */
+    private fun open(header: ByteArray, keyring: Keyring): SnapshotHeader {
+        val key = keyring.vaultKeyOf(signedEpoch(header)) ?: throw RefusedBytesException(Check.EPOCH)
+        return key.use { openSnapshotHeader(header, keyring.vault, it) { author -> keyring.body.devices.find { it.identifier == author }?.signingKey } }
+    }
+
+    private suspend fun merge(snapshot: StoredSnapshot, hash: ByteArray, header: SnapshotHeader, vault: OpenedVault, position: String?, isAway: Boolean): SnapshotUse {
+        class Before(val isKnown: Boolean, val isWhole: Boolean, val isOwnWhole: Boolean)
+        val before = withContext(ioContext) {
+            database.transactionWithResult {
+                Before(
+                    isKnown = counters.known(vault.author) covers header.covered,
+                    isWhole = header.covered covers counters.held() - vault.author,
+                    isOwnWhole = header.covered covers counters.writtenBy(vault.author),
+                )
+            }
+        }
+        val self = Uuid.fromByteArray(vault.author.toByteArray()).toString()
+        val isStart = position == null || (isAway && before.isWhole && !before.isKnown)
+        val keep = {
+            counters.cover(header.covered)
+            latest.replace(storage.id, hash, header.epoch)
+            if (isStart) positions.replace(storage.id, snapshot.position, now())
+        }
+        if (before.isKnown) {
+            withContext(ioContext) { database.transaction { keep() } }
+        } else {
+            val attachment = storage.readAttachment(header.attachment.identifier.toString()) ?: throw RefusedBytesException(Check.CONTENT)
+            val state = withContext(ioContext) {
+                vault.keyring.vaultKeyOf(header.epoch)!!.use { ReceivedRecords.of(openSnapshotState(attachment, header, vault.keyring.vault, it)) }
+            }
+            val gone = if (before.isWhole) withContext(ioContext) { database.transactionWithResult { absentFrom(state) } } else emptyList()
+            // An entry of this device may still be on its way there.
+            val (untold, removed) = gone.partition { !before.isOwnWhole && it.tag.deviceId == self }
+            val removals = removed.map { it.copy(removedAtMillis = now()) }
+            val isMerged = receiver.receive(ReceivedRecords(state.fields, state.entries + removals), isWhole = false) {
+                untold.forEach { database.outboxQueries.noteDated(it.recordId, it.element, true) }
+                database.overlaySetQueries.deleteOldTombstones(forgottenBefore())
+                keep()
+            }
+            if (!isMerged) return SnapshotUse.CLOCK_REFUSED
+            if (isAway) warnings.add(JournalWarning.AWAY_TOO_LONG)
+        }
+        refused = null
+        warnings.set(JournalWarning.REFUSED_SNAPSHOT, holds = false)
+        return if (isStart) SnapshotUse.STARTED_FROM else SnapshotUse.DONE
+    }
+
+    /**
+     * What stands here, was told and is not in [state]: someone took it out. What is of a source or of a profile deleted there left with it, which says nothing of what
+     * someone wants: it is given to the one that it was merged into, if any.
+     */
+    private fun absentFrom(state: ReceivedRecords): List<OverlaySetEntry> {
+        val gone = listOf(OverlayRecord.DeletedSources, OverlayRecord.DeletedProfiles)
+            .associateWith { record -> state.entries.filter { it.recordId == record.encode() }.mapNotNullTo(HashSet()) { record.idOf(it.element) } }
+        val held = state.entries.mapTo(HashSet()) { Triple(it.recordId, it.element, it.tag) }
+        return reader.standing().filter {
+            Triple(it.recordId, it.element, it.tag) !in held && database.outboxQueries.selectWaitingItem(it.recordId, true, it.element).executeAsOneOrNull() == null &&
+                gone.none { (record, ids) -> record.namedIn(it.recordId, it.element).any(ids::contains) }
+        }
+    }
+
+    /**
+     * Publishes a snapshot when it is time for one, once all that this device had to tell is sent. It is when much was written since the latest one, when the
+     * vault key is new, for whoever changed it, and when the latest one is refused and this device can do without it.
+     */
+    suspend fun publishIfDue(vault: OpenedVault) {
+        if (!withContext(ioContext) { database.transactionWithResult { isDue(vault) } }) return
+        class Seen(val position: String?, val covered: Map<Identifier, SeenCounters>, val former: ByteArray?)
+        val (state, seen) = reader.read {
+            database.overlaySetQueries.deleteOldTombstones(forgottenBefore())
+            Seen(positions.selectPosition(storage.id).executeAsOneOrNull(), counters.known(vault.author), latest.selectOne(storage.id).executeAsOneOrNull()?.header_sha256)
+        }
+        // Whoever starts from it would go without what is not in it.
+        if (!state.isWhole || seen.position == null) return
+        val sealed = withContext(ioContext) { sealSnapshot(vault.keyring, vault.author, vault.pairs.signing.privateKey, seen.covered, state.toRecords()) }
+        // Another device may have published one meanwhile.
+        val there = storage.readSince(seen.position, 1).snapshot?.let { sha256(it.header) }
+        if (!there.contentEquals(refused?.hash ?: seen.former)) return
+        if (!storage.publishSnapshot(StoredSnapshot(sealed.header, seen.position), sealed.identifier.toString(), sealed.content)) return
+        withContext(ioContext) { latest.replace(storage.id, sha256(sealed.header), vault.keyring.epoch) }
+        refused = null
+        warnings.set(JournalWarning.REFUSED_SNAPSHOT, holds = false)
+    }
+
+    private fun isDue(vault: OpenedVault): Boolean {
+        val read = latest.selectOne(storage.id).executeAsOneOrNull()?.takeIf { it.is_whole } ?: return false
+        val known = counters.known(vault.author)
+        val body = vault.keyring.body
+        if (body.devices.any { it.isActive && known[it.identifier]?.gaps.orEmpty().isNotEmpty() }) return false
+        refused?.let { return it.covered == null || known covers it.covered }
+        val isOfNewKey = vault.keyring.epoch > read.epoch && (body.signer == vault.author || body.signer == Identifier.RECOVERY)
+        return isOfNewKey || read.entry_count > MOST_ENTRIES || read.byte_count > MOST_BYTES
+    }
+
+    private fun now() = wall.now().toEpochMilliseconds()
+
+    private fun forgottenBefore() = (wall.now() - REMEMBERED).toEpochMilliseconds()
+
+    internal companion object {
+        val REMEMBERED = 180.days
+        const val MOST_ENTRIES = 2_000L
+        const val MOST_BYTES = 4L * 1024 * 1024
+    }
+}
