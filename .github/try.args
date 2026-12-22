@@ -1,0 +1,8 @@
+:core:jvmTest
+--tests
+*core.backup*
+--tests
+*core.vault*
+:app-tv:testAmazonDebugUnitTest
+--tests
+*VaultPackageTest*
