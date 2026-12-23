@@ -1,0 +1,6 @@
+--continue
+:app-tv:testGithubDebugUnitTest
+--tests
+*.MainActivityTest
+--tests
+*.MoviesWallTest
