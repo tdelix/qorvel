@@ -1,0 +1,32 @@
+-- Every keyring this device accepted, as it was received. The keys of the vault are inside, sealed for each device: this one opens its
+-- own envelope to read them, and keeps none in clear.
+CREATE TABLE keyring (
+    version INTEGER NOT NULL PRIMARY KEY,
+    epoch INTEGER NOT NULL,
+    -- Of [sealed]: what the next version must name.
+    sha256 BLOB NOT NULL CHECK (length(sha256) = 32),
+    sealed BLOB NOT NULL,
+    -- In milliseconds UTC.
+    accepted_at INTEGER NOT NULL
+);
+
+insert:
+INSERT INTO keyring (version, epoch, sha256, sealed, accepted_at) VALUES (?, ?, ?, ?, ?);
+
+selectVersion:
+SELECT * FROM keyring WHERE version = ?;
+
+selectAll:
+SELECT * FROM keyring ORDER BY version;
+
+-- Those of a branch that lost.
+deleteAfter:
+DELETE FROM keyring WHERE version > ?;
+
+-- The one in force.
+selectLatest:
+SELECT * FROM keyring ORDER BY version DESC LIMIT 1;
+
+-- Of a vault that is given up for another one.
+deleteAll:
+DELETE FROM keyring;
