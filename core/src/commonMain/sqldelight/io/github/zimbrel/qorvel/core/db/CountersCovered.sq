@@ -1,0 +1,17 @@
+-- The numbers of the entries, by author, that this device did not read itself, but whose content came in a snapshot or a backup. [seen] is written as
+-- the keyring writes those of a revoked device.
+CREATE TABLE counters_covered (
+    author BLOB NOT NULL PRIMARY KEY CHECK (length(author) = 16),
+    seen TEXT NOT NULL
+);
+
+selectAll:
+SELECT * FROM counters_covered;
+
+-- INSERT OR REPLACE: no UPSERT on Android 7 (SQLite 3.9).
+replace:
+INSERT OR REPLACE INTO counters_covered (author, seen) VALUES (?, ?);
+
+-- The vault is given up for another place in it.
+deleteAll:
+DELETE FROM counters_covered;
