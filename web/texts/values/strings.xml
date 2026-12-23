@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_label">Navigation</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_list">List</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_manage">Manage</string>
+    <string name="nav_back">Back</string>
+    <string name="search_field">Search a channel, a setting…</string>
+    <string name="search_close">Close the search</string>
+    <string name="site_not_paired">This site is not linked to your TV yet.</string>
+    <string name="site_theme">Theme of the site</string>
+    <string name="site_theme_dark">Dark</string>
+    <string name="site_theme_light">Light</string>
+    <string name="refused_insecure">QorveL only opens over HTTPS, and this address starts with http://. Open the site at its https:// address.</string>
+    <string name="refused_browser">This browser is too old for QorveL. Update it, or use Chrome or Edge 137, Firefox 130, Safari 17 or a later version.</string>
+    <string name="site_update">Update</string>
+    <string name="site_pair_title">Link this site</string>
+    <string name="site_pair_aim">Point at the code shown on the TV</string>
+    <string name="site_pair_private">The camera opens right here, and its picture never leaves this device.</string>
+    <string name="site_pair_other_code">This is not a QorveL code. Point at the one shown on the TV.</string>
+    <string name="site_pair_no_camera">The camera cannot be used. Allow it in the browser, or type the short code shown on the TV.</string>
+    <string name="site_pair_use_short">Type the short code</string>
+    <string name="site_pair_use_camera">Use the camera</string>
+    <string name="site_pair_short">Short code shown on the TV</string>
+    <string name="site_pair_short_wrong">The code has 10 letters and digits, never I, O, 0 or 1.</string>
+    <string name="site_pair_read">The code of the TV has been read.</string>
+    <string name="site_pair_no_reader">The code reader could not be downloaded. Try the camera again with the network, or type the short code.</string>
+    <string name="site_pair_trust">Whoever runs the server of this site can read your whole vault once it is linked. Link it only if the server is yours, or that of someone you would trust with it.</string>
+    <string name="site_source_waiting">“%1$s” is waiting for a TV</string>
+    <string name="site_source_waiting_how">Turn on a TV to publish its channels.</string>
+    <string name="site_source_unreadable">The channels of “%1$s” cannot be read</string>
+    <string name="site_source_unreadable_how">What was published did not pass the checks. Nothing of it is shown.</string>
+    <string name="site_source_unanswered">The channels of “%1$s” could not be received</string>
+    <string name="site_source_unanswered_how">The server of this site did not send them. They will be asked for again.</string>
+    <string name="site_list_rank">List by</string>
+    <string name="site_list_jump">Go to</string>
+    <string name="site_profile_ask">Which profile should open?</string>
+</resources>
