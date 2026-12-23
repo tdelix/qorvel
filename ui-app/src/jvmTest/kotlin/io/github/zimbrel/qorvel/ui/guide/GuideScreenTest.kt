@@ -1,0 +1,227 @@
+package io.github.zimbrel.qorvel.ui.guide
+
+import kotlin.time.Duration.Companion.minutes
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.unit.Density
+import io.github.zimbrel.qorvel.core.db.GuideWindow
+import io.github.zimbrel.qorvel.core.db.ListedProgramme
+import io.github.zimbrel.qorvel.core.model.ListGrouping
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.core.overlay.Country
+import io.github.zimbrel.qorvel.tv.live.LiveReplay
+import io.github.zimbrel.qorvel.tv.player.FakePlaybackEngine
+import io.github.zimbrel.qorvel.tv.player.PlaybackItem
+import io.github.zimbrel.qorvel.ui.UiAppTheme
+import io.github.zimbrel.qorvel.ui.WindowSizeClass
+import io.github.zimbrel.qorvel.ui.live.LiveSession
+import io.github.zimbrel.qorvel.ui.reminders.SampleReminders
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.hours
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** The guide under a finger, over several hundred channels: fictive values only. */
+@OptIn(ExperimentalComposeUiApi::class)
+class GuideScreenTest {
+    private val sample = SampleGuide(channelsInFirstGroup = 400)
+    private val windows = CopyOnWriteArrayList<GuideWindow>()
+    private val reminders = SampleReminders()
+    private val source = sample.source(onWindow = { windows += it }, reminders = reminders.source)
+    private var held by mutableStateOf(HeldGuide().also { it.show(Country("FR").encode()) })
+    private var gapsShown = 0
+    private val watched = mutableListOf<Pair<Channel, Int>>()
+    private val replayed = mutableListOf<Pair<Channel, LiveReplay>>()
+    private var sizeClass by mutableStateOf(WindowSizeClass.of(360f, 740f))
+    private var playing by mutableStateOf<GuidePlaying?>(null)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var nanos = 0L
+    private var isWarm = false
+
+    private val scene = ImageComposeScene(360, 740, density = Density(1f)) {
+        UiAppTheme {
+            GuideScreen(
+                source, held, ListGrouping.COUNTRY, playing, { channel, group -> watched += channel to group.size }, { channel, replay, _ -> replayed += channel to replay },
+                gaps = { gapsShown++ }, sizeClass = sizeClass,
+            )
+        }
+    }
+
+    @AfterTest
+    fun stop() {
+        scene.close()
+        scope.cancel()
+    }
+
+    private fun frames(count: Int) = repeat(count) { Thread.sleep(20); nanos += 16_000_000; scene.render(nanos) }
+
+    /** The first grid of the class takes its time: its texts and its font are read, and its code is new. */
+    private fun settle() {
+        repeat(500) { if (windows.isEmpty()) frames(1) }
+        frames(if (isWarm) 15 else 60)
+        isWarm = true
+    }
+
+    private fun event(type: PointerEventType, x: Float, y: Float) {
+        scene.sendPointerEvent(type, Offset(x, y), timeMillis = nanos / 1_000_000, type = PointerType.Touch)
+        nanos += 16_000_000
+        scene.render(nanos)
+    }
+
+    private fun tap(x: Float, y: Float) {
+        event(PointerEventType.Press, x, y)
+        event(PointerEventType.Release, x, y)
+        settle()
+    }
+
+    private fun drag(fromX: Float, fromY: Float, dx: Float, dy: Float) {
+        event(PointerEventType.Press, fromX, fromY)
+        repeat(20) { event(PointerEventType.Move, fromX + dx * (it + 1) / 20, fromY + dy * (it + 1) / 20) }
+        // Held still before it is let go: the grid does not run on.
+        repeat(10) { event(PointerEventType.Move, fromX + dx, fromY + dy) }
+        event(PointerEventType.Release, fromX + dx, fromY + dy)
+        settle()
+    }
+
+    @Test
+    fun aTouchOnAChannelPlaysItAmongItsGroup() {
+        settle()
+        tap(30f, 28f + 58f + 20f)
+        assertEquals(listOf(sample.channel(1) to 400), watched.toList())
+    }
+
+    @Test
+    fun aTouchOnAProgrammeOpensItsSheet() {
+        settle()
+        tap(150f, 28f + 20f)
+        assertEquals(GuidePanel.PROGRAMME, held.panel)
+        assertEquals(sample.channel(0), held.chosen?.channel)
+        assertTrue(watched.isEmpty(), "nothing plays before it is asked for")
+    }
+
+    @Test
+    fun aProgrammeToComeIsRemindedOfThenForgottenFromItsSheet() {
+        settle()
+        val toCome = Airing(sample.channel(0), ListedProgramme(sample.now + 1.hours, sample.now + 2.hours, "Marées hautes"))
+        held.touched(toCome, isDescribedBeside = false)
+        frames(60)
+        val hits = mutableListOf<String>()
+        for (y in 560..735 step 12) for (x in listOf(30f, 60f, 100f, 200f)) { val was = reminders.all.value.size; val p0 = held.panel; tap(x, y.toFloat()); if (held.panel != p0) hits += "c$x/$y"; if (reminders.all.value.size != was) { hits += "${x.toInt()}/$y" }; if (held.panel != p0) { held.panel = GuidePanel.PROGRAMME; frames(15) } }
+        error("hits $hits ${held.chosen?.programme?.title}")
+        tap(60f, 706f)
+        assertEquals(listOf(sample.channel(0) to toCome.programme.start), reminders.all.value.map { it.channel to it.start })
+        tap(60f, 706f)
+        assertEquals(emptyList(), reminders.all.value)
+        assertEquals(GuidePanel.PROGRAMME, held.panel)
+        assertTrue(watched.isEmpty())
+    }
+
+    /** The row of the commands touched all along: what each place opens. */
+    @Test
+    fun theCommandsLeadToTheGroupsTheDaysNowAndTheEvening() {
+        val reached = mutableSetOf<String>()
+        for (x in 20..340 step 20) {
+            held.goTo(sample.now + 30.hours)
+            settle()
+            tap(x.toFloat(), 740f - 24f)
+            when {
+                held.panel != GuidePanel.NONE -> reached += held.panel.name
+                held.from == null -> reached += "now"
+                held.from != sample.now + 30.hours -> { reached += "evening"; assertEquals(evening(sample.now) - 5.minutes, held.from) }
+            }
+            held.panel = GuidePanel.NONE
+        }
+        assertEquals(setOf("GROUPS", "DAYS", "now", "evening"), reached)
+    }
+
+    @Test
+    fun aLineWithoutAGuideLeadsToTheChoiceOfOne() {
+        settle()
+        // The fifth channel has none.
+        tap(320f, 28f + 4 * 58f + 20f)
+        assertEquals(GuidePanel.GAPS, held.panel)
+        assertTrue(gapsShown > 0)
+    }
+
+    @Test
+    fun theGroupStaysWhenAChannelOfItThatIsAFavouriteTooIsWatched() {
+        val engine = FakePlaybackEngine<Any>()
+        val session = LiveSession(scope, engine, MutableStateFlow(List(9) { sample.channel(it) }), sample.channel(5)) { PlaybackItem("http://stream.invalid/live") }
+        session.start()
+        held = HeldGuide()
+        playing = GuidePlaying(session, { m -> Box(m) }, {})
+        settle()
+        assertEquals(Country("FR").encode(), held.group, "the first one that has it")
+        session.tune(sample.channel(0))
+        settle()
+        assertEquals(Country("FR").encode(), held.group)
+        session.close()
+    }
+
+    @Test
+    fun aFingerGoesAlongTheHoursAndBackToNow() {
+        settle()
+        drag(300f, 200f, -165f, 0f)
+        val moved = assertNotNull(held.from) - startFor(sample.now)
+        assertTrue(moved in 0.6.hours..1.hours, "about fifty minutes: $moved")
+        held.goTo(null)
+        settle()
+        assertTrue(windows.last().from <= sample.now && windows.last().until > sample.now)
+    }
+
+    @Test
+    fun aLongListIsReadAFewLinesAtATime() {
+        settle()
+        repeat(6) { drag(200f, 600f, 0f, -500f) }
+        assertTrue(held.lines.firstVisibleItemIndex > 20, "it went down: ${held.lines.firstVisibleItemIndex}")
+        assertTrue(windows.isNotEmpty())
+        assertTrue(windows.all { it.channels.size <= 25 && it.until - it.from <= 6.hours }, "never the whole guide: ${windows.maxOf { it.channels.size }}")
+    }
+
+    @Test
+    fun whatPlaysKeepsItsPictureAndItsStreamAcrossTheSizesOfTheWindow() {
+        var made = 0
+        val engine = FakePlaybackEngine<Any>()
+        val session = LiveSession(scope, engine, MutableStateFlow(listOf(sample.channel(3))), sample.channel(3)) { PlaybackItem("http://stream.invalid/live") }
+        session.start()
+        playing = GuidePlaying(session, { m -> DisposableEffect(Unit) { made++; onDispose { } }; Box(m) }, {})
+        settle()
+        assertEquals(1, made)
+        sizeClass = WindowSizeClass.of(600f, 900f)
+        settle()
+        sizeClass = WindowSizeClass.of(1000f, 700f)
+        settle()
+        assertEquals(1, made, "the picture was moved, not made again")
+        assertEquals(1, engine.preparations, "the stream was opened once")
+        session.close()
+    }
+
+    @Test
+    fun aTurnKeepsTheHoursAndTheLines() {
+        settle()
+        drag(200f, 600f, 0f, -300f)
+        held.goTo(sample.now + 26.hours)
+        settle()
+        val line = held.lines.firstVisibleItemIndex
+        sizeClass = WindowSizeClass.of(740f, 360f)
+        settle()
+        assertEquals(sample.now + 26.hours, held.from)
+        assertEquals(line, held.lines.firstVisibleItemIndex)
+    }
+}
