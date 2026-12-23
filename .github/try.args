@@ -1,0 +1,4 @@
+:player:testAndroidHostTest
+--tests
+*LibVlcPlaybackEngine*
+:app-tv:compileGithubDebugAndroidTestKotlin
