@@ -1,0 +1,6 @@
+:ui-app:jvmTest
+--tests
+*ZapRingTest
+:app-mobile:testDebugUnitTest
+--tests
+*ZapsTogetherTest
