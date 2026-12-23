@@ -1,0 +1,12 @@
+:app-mobile:testDebugUnitTest
+--tests
+*TogetherTest
+:ui-app:jvmTest
+--tests
+*GuideScreenTest
+--tests
+*GuideTimesTest
+--tests
+*ProgrammeActionsTest
+--tests
+*MainFrame*Test
