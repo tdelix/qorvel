@@ -1,0 +1,3 @@
+--continue
+:core:jvmTest
+:app-tv:testGithubDebugUnitTest
