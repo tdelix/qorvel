@@ -1,0 +1,7 @@
+:core:jvmTest
+--tests
+*KeyringLimitsTest*
+--tests
+*KeyringLaterFieldsTest*
+--tests
+*HouseholdVaultTest*
