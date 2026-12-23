@@ -1,0 +1,222 @@
+package io.github.zimbrel.qorvel.ui
+
+import io.github.zimbrel.qorvel.core.db.GuideOrigin
+import io.github.zimbrel.qorvel.core.sources.SourceSecrets
+import io.github.zimbrel.qorvel.tv.settings.SettingEnd
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+import kotlin.time.toJavaInstant
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+
+/** What plays goes before the scheduled refreshes of the lists and the guides, as on the TV: an account may allow one connection. Fictive values only. */
+class AppDataRefreshDuringPlaybackTest {
+    private class SettableClock(@Volatile var instant: Instant) : Clock {
+        override fun now(): Instant = instant
+    }
+
+    private val clock = SettableClock(Instant.fromEpochMilliseconds(1_797_069_600_000))
+    private val support = TestAppData(clock)
+    private val data get() = support.data
+    private val server = MockWebServer()
+    private val asked = CopyOnWriteArrayList<String>()
+    private val release = CountDownLatch(1)
+
+    @Volatile
+    private var isGuideHeld = false
+
+    @Volatile
+    private var guideStatus = 200
+
+    @BeforeTest
+    fun start() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.url.encodedPath
+                asked += path
+                if (path != GUIDE) return MockResponse(body = "#EXTM3U\n#EXTINF:-1 tvg-id=\"one\",One\nhttp://stream.invalid/one\n")
+                if (isGuideHeld) release.await(30, TimeUnit.SECONDS)
+                return if (guideStatus == 200) MockResponse(body = guide()) else MockResponse(code = guideStatus)
+            }
+        }
+        server.start()
+    }
+
+    @AfterTest
+    fun stop() {
+        release.countDown()
+        support.close()
+        server.close()
+    }
+
+    /** Its programme is still to come at the next import: a guide without any gives way to nothing. */
+    private fun guide(): String {
+        val start = DateTimeFormatter.ofPattern("yyyyMMddHHmmss +0000").withZone(ZoneOffset.UTC).format((clock.instant + 40.hours).toJavaInstant())
+        return "<tv><channel id=\"one\"/><programme channel=\"one\" start=\"$start\"><title>Film</title></programme></tv>"
+    }
+
+    private fun test(body: suspend CoroutineScope.() -> Unit) = runBlocking { withTimeout(60_000) { body() } }
+
+    private suspend fun until(what: String, condition: suspend () -> Boolean) {
+        repeat(300) { if (condition()) return else delay(50) }
+        error("never: $what; asked $asked")
+    }
+
+    /** A source with its list, and its guide to be imported by the schedule. */
+    private suspend fun addGuide(): String {
+        val source = data.sources.await().add("List", null, SourceSecrets.M3u(server.url(LIST).toString()))
+        data.importer.await().import(source)
+        data.open()
+        val guides = data.guides.await()
+        return guides.add(server.url(GUIDE).toString()).also { guides.link(source, it, GuideOrigin.MANUAL) }
+    }
+
+    /** A guide in place, of which nothing is late. */
+    private suspend fun addImportedGuide(): String {
+        val id = addGuide()
+        until("the guide in place") { data.guides.await().hasProgrammes(id) && !isLate(id) && data.guideImporter.await().downloadingNow.value == null }
+        asked.clear()
+        return id
+    }
+
+    private suspend fun isLate(guide: String, after: Duration = Duration.ZERO) = data.guides.await().plans().single { it.id == guide }.isDue(clock.instant + after)
+
+    private suspend fun CoroutineScope.watch(): Job = launch { data.whilePlaying() }.also { until("something plays") { data.priority.isPlaying } }
+
+    @Test
+    fun aLateGuideWaitsForTheEndOfWhatPlaysHoweverLong() = test {
+        val id = addImportedGuide()
+        val playback = watch()
+        repeat(3) {
+            clock.instant += 7.hours
+            data.open()
+            delay(700)
+        }
+
+        assertFalse(GUIDE in asked, "no guide is asked for while something plays")
+        assertTrue(isLate(id), "it stays late, no failure is counted")
+        playback.cancelAndJoin()
+        until("the guide asked for once nothing plays") { GUIDE in asked }
+        until("the guide renewed") { !isLate(id) }
+    }
+
+    @Test
+    fun aPlaybackStopsTheDownloadOfAGuideAndWaitsForItsEnd() = test {
+        val id = addImportedGuide()
+        isGuideHeld = true
+        clock.instant += 12.hours
+        data.open()
+        until("the download") { GUIDE in asked }
+
+        val playback = watch()
+        data.beforePlaying()
+
+        assertEquals(null, data.guideImporter.await().downloadingNow.value, "the download is over before the stream is asked for")
+        assertTrue(data.guides.await().hasProgrammes(id), "the guide of before stays")
+        assertTrue(isLate(id), "no failure is counted")
+        isGuideHeld = false
+        release.countDown()
+        asked.clear()
+        playback.cancelAndJoin()
+        until("the guide asked for again") { GUIDE in asked }
+    }
+
+    /** It would never come to a viewer who always watches something. */
+    @Test
+    fun aGuideWithoutAnyProgrammeIsImportedWhateverPlays() = test {
+        watch().also { addImportedGuide() }.cancelAndJoin()
+        val id = data.guides.await().plans().single().id
+        clock.instant += 12.days
+        data.guideImporter.await().purgeOrphans()
+        assertFalse(data.guides.await().hasProgrammes(id))
+        val playback = watch()
+
+        data.open()
+
+        until("the guide that ran out") { data.guides.await().hasProgrammes(id) }
+        playback.cancelAndJoin()
+    }
+
+    /** The channel may hold the only connection of the account: the guide would be let in later. */
+    @Test
+    fun aGuideRefusedWhileSomethingPlaysIsTriedAgainSoon() = test {
+        guideStatus = 403
+        val playback = watch()
+        val id = addGuide()
+
+        until("the refusal") { GUIDE in asked && !isLate(id) }
+
+        assertTrue(isLate(id, after = 15.minutes), "tried again as any failure, not half a day later")
+        playback.cancelAndJoin()
+    }
+
+    /** What the viewer asks for is done at once, as on the TV. */
+    @Test
+    fun aGuideTheViewerAsksForIsNotPutOff() = test {
+        val id = addImportedGuide()
+        val playback = watch()
+
+        assertEquals(SettingEnd.DONE, data.sourceManager.refreshGuide(id, null).await())
+
+        until("the guide asked for") { GUIDE in asked }
+        playback.cancelAndJoin()
+    }
+
+    /** The app that plays is told which sources a download is for: those that use the guide. */
+    @Test
+    fun aRefreshTheViewerAsksForIsRunByTheAppThatPlays() = test {
+        addImportedGuide()
+        val source = data.sources.await().all().single().id
+        val guide = data.guides.await().plans().single().id
+
+        assertEquals(SettingEnd.DONE, data.sourceManager.refreshGuide(guide, null).await())
+        until("the guide") { GUIDE in asked && data.sourceManager.refreshing.value.isEmpty() }
+        assertEquals(SettingEnd.DONE, data.sourceManager.refreshSource(source, null).await())
+        until("the list") { LIST in asked && data.sourceManager.refreshing.value.isEmpty() }
+
+        assertEquals(listOf(setOf(guide, source), setOf(source)), support.refreshed.toList())
+    }
+
+    @Test
+    fun aLateListWaitsForTheEndOfWhatPlays() = test {
+        addImportedGuide()
+        val playback = watch()
+        clock.instant += 25.hours
+        data.open()
+        delay(700)
+        assertEquals(emptyList<String>(), asked.toList(), "nothing is asked of the provider while something plays")
+
+        playback.cancelAndJoin()
+
+        until("the list and the guide asked for once nothing plays") { LIST in asked && GUIDE in asked }
+    }
+
+    private companion object {
+        const val LIST = "/list.m3u"
+        const val GUIDE = "/guide.xml"
+    }
+}
