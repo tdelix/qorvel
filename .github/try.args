@@ -1,0 +1,7 @@
+:core:allTests
+:player:allTests
+:ui-app:jvmTest
+:desktop:test
+:app-mobile:testDebugUnitTest
+:app-tv:testGithubDebugUnitTest
+--continue
