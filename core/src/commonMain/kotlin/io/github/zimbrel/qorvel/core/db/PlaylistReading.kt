@@ -1,0 +1,141 @@
+package io.github.zimbrel.qorvel.core.db
+
+import io.github.zimbrel.qorvel.core.classify.ClassifyDictionaries
+import io.github.zimbrel.qorvel.core.epg.VariantNames
+import io.github.zimbrel.qorvel.core.epg.variantLines
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.core.overlay.ChannelCorrections
+import io.github.zimbrel.qorvel.core.overlay.EffectiveChannel
+import io.github.zimbrel.qorvel.core.overlay.EffectivePlaylist
+import io.github.zimbrel.qorvel.core.overlay.GROUP_VARIANTS
+import io.github.zimbrel.qorvel.core.overlay.OverlayRecord
+import io.github.zimbrel.qorvel.core.overlay.OverlayValue
+import io.github.zimbrel.qorvel.core.overlay.PlaylistChannel
+import io.github.zimbrel.qorvel.core.overlay.VARIANT_ALONE
+import io.github.zimbrel.qorvel.core.overlay.membersOf
+import io.github.zimbrel.qorvel.core.overlay.playlistsOf
+import io.github.zimbrel.qorvel.core.overlay.toField
+
+/**
+ * Reads the lists that a profile made ([io.github.zimbrel.qorvel.core.overlay.ProfilePlaylists]) along with its list in place, which tells what shows
+ * of their channels. [isAdult] tells it by a name, of a channel of which nothing else is left. To be called in the transaction that reads the list.
+ */
+internal class PlaylistReading(private val database: QorvelDatabase, private val isAdult: (String?) -> Boolean) {
+    private val names by lazy { VariantNames(ClassifyDictionaries.bundled) }
+
+    /** Those of profile [profileId], its list showing [channels], by the names [shown], its adult ones with [showsAdults] alone. */
+    fun read(profileId: String, channels: Map<Channel, EffectiveChannel>, shown: ListNames, showsAdults: Boolean): List<EffectivePlaylist> {
+        val lists = database.playlistsOf(profileId)
+        if (lists.isEmpty()) return emptyList()
+        val members = lists.mapValues { (id, content) -> database.membersOf(OverlayRecord.Playlist(profileId, id), content) }
+        val all = members.values.flatten().toSet()
+        // Read whatever shows: what a number is does not depend on it.
+        val ofLines = linesOf(profileId, all)
+        fun lineOf(channel: Channel) = ofLines[channel] ?: channel
+        val missing = missingNames(profileId, all.filter { lineOf(it) !in channels }, shown, showsAdults)
+        return lists.map { (id, content) ->
+            val lines = members.getValue(id).groupBy(::lineOf).entries.mapIndexedNotNull { rank, (line, its) ->
+                val number = content.firstNumber + rank
+                val name = channels[line]?.name
+                when {
+                    name != null -> PlaylistChannel(line, number, name, its)
+                    line in missing -> PlaylistChannel(line, number, missing[line], its, isMissing = true)
+                    else -> null
+                }
+            }
+            EffectivePlaylist(id, content.name, lines)
+        }
+    }
+
+    /** The channels of the list [id] that [line] stands for, in their order; none when it has none of them. */
+    fun membersOf(profileId: String, id: String, line: Channel): List<Channel> {
+        val content = database.playlistsOf(profileId)[id] ?: return emptyList()
+        val members = database.membersOf(OverlayRecord.Playlist(profileId, id), content)
+        val lines = linesOf(profileId, members.toSet() + line)
+        return members.filter { (lines[it] ?: it) == (lines[line] ?: line) }
+    }
+
+    /** The channel that leads the line each of [channels] is a quality of; those alone are not in it. */
+    private fun linesOf(profileId: String, channels: Set<Channel>): Map<Channel, Channel> {
+        val leaders = leadersOf(profileId, channels)
+        val others = channels - leaders.keys
+        if (others.isEmpty()) return leaders
+        val gone = others - others.readAtOnce { sourceId, keys -> database.channelQueries.selectVariantFacts(sourceId, keys).executeAsList().associateBy { it.key } }.keys
+        val left = if (gone.size >= 0) emptyMap<Channel, Channel>() else qualitiesLeft(profileId, gone)
+        return leaders + leadersOf(profileId, left.values.toSet()).let { leading -> left.mapValues { (_, other) -> leading[other] ?: other } }
+    }
+
+    private fun leadersOf(profileId: String, channels: Set<Channel>): Map<Channel, Channel> = channels.readAtOnce { sourceId, keys ->
+        database.effectiveListQueries.selectLeaders(profileId, sourceId, keys).executeAsList().associate { it.member_key to Channel(sourceId, it.channel_key) }
+    }
+
+    /**
+     * For each of [gone], which their providers no longer deliver, the best of those delivered that would make one line with it: a provider that
+     * takes away the quality that led a line, or gives it another key, leaves the channel there. By the name it last had; its country is no longer
+     * known once it is erased, and then no two may have that name.
+     */
+    private fun qualitiesLeft(profileId: String, gone: Set<Channel>): Map<Channel, Channel> {
+        if (!database.groupsVariants(profileId)) return emptyMap()
+        val facts = gone.readAtOnce { sourceId, keys -> database.channelQueries.selectGoneFacts(sourceId, keys).executeAsList().associateBy { it.key } }
+        val apart = database.aloneAmong(gone)
+        val keys = (gone - apart).mapNotNull { channel ->
+            val name = facts[channel]?.name ?: deliveredNameOf(channel) ?: return@mapNotNull null
+            names.of(name, facts[channel]?.country).key?.let { channel to it }
+        }.toMap()
+        val delivered = keys.entries.groupBy({ it.key.sourceId }, { names.nameOf(it.value) }).mapValues { (sourceId, wanted) ->
+            wanted.distinct().chunked(ChannelStore.KEYS_AT_ONCE).flatMap { database.channelQueries.selectByVariantNames(sourceId, it).executeAsList() }
+        }.let { found ->
+            val alone = database.aloneAmong(found.flatMap { (sourceId, rows) -> rows.map { Channel(sourceId, it.key) } })
+            found.mapValues { (sourceId, rows) -> rows.filter { Channel(sourceId, it.key) !in alone }.groupBy { names.nameOf(checkNotNull(it.variant_key)) } }
+        }
+        return keys.mapNotNull { (channel, key) ->
+            val known = facts[channel]
+            val same = delivered.getValue(channel.sourceId)[names.nameOf(key)].orEmpty().filter { known == null || it.variant_key == key }
+            if (same.distinctBy { it.variant_key }.size != 1) return@mapNotNull null
+            // It has none of their keys: it is gone.
+            val line = variantLines(listOf(channel.key to known?.tvg_id) + same.map { it.key to it.tvg_id }, { key }, { it.second }).firstOrNull { it.first().first == channel.key } ?: return@mapNotNull null
+            val best = same.filter { row -> line.any { it.first == row.key } }.minWith(compareBy({ it.variant_rank }, { it.sort_order }))
+            channel to Channel(channel.sourceId, best.key)
+        }.toMap()
+    }
+
+    /** The name of each of [channels] that is no longer delivered, those the profile hid and those it may not see left out. */
+    private fun missingNames(profileId: String, channels: List<Channel>, shown: ListNames, showsAdults: Boolean): Map<Channel, String?> {
+        if (channels.isEmpty()) return emptyMap()
+        val delivered = channels.readAtOnce { sourceId, keys -> database.channelQueries.selectVariantFacts(sourceId, keys).executeAsList().associateBy { it.key } }
+        val hidden = database.overlaySetQueries.selectElements(OverlayRecord.Hidden(profileId).encode()).executeAsList().toSet()
+        val gone = channels.filter { it !in delivered && it.encode() !in hidden }
+        val lastKnown = gone.readAtOnce { sourceId, keys -> database.channelQueries.selectLastKnownAmong(sourceId, keys).executeAsList().associateBy { it.key } }
+        return buildMap {
+            gone.forEach { channel ->
+                val last = lastKnown[channel]
+                val told = if (last == null) deliveredNameOf(channel) else null
+                if (!showsAdults && (last?.is_adult ?: isAdult(told))) return@forEach
+                put(channel, shown.names[channel] ?: last?.let { shown.nameOf(it.name, it.shown_name) } ?: told)
+            }
+        }
+    }
+
+    /** The name it had when a gesture was made of it. */
+    private fun deliveredNameOf(channel: Channel): String? = ChannelCorrections.of(
+        database.overlayFieldQueries.selectByRecord(OverlayRecord.ChannelMeta(channel).encode()).executeAsList().associate { it.field_ to it.toField() },
+    ).deliveredName
+}
+
+/** Whether the qualities of a channel are one line in the lists of profile [profileId]. */
+internal fun QorvelDatabase.groupsVariants(profileId: String): Boolean =
+    overlayFieldQueries.selectField(OverlayRecord.Layout(profileId).encode(), GROUP_VARIANTS).executeAsOneOrNull()?.toField()?.value != OverlayValue.Integer(0)
+
+/** Those of [channels] that the user put on a line of their own. */
+internal fun QorvelDatabase.aloneAmong(channels: Collection<Channel>): Set<Channel> {
+    val records = channels.associateBy { OverlayRecord.ChannelMeta(it).encode() }
+    return records.keys.chunked(ChannelStore.KEYS_AT_ONCE).flatMap { overlayFieldQueries.selectFieldAmong(it, VARIANT_ALONE).executeAsList() }
+        .filter { it.toField().value == OverlayValue.Integer(1) }.mapTo(HashSet()) { records.getValue(it.record_id) }
+}
+
+/** What [read] gives of each by its key, a few hundred of one source at a time. */
+internal inline fun <T : Any> Collection<Channel>.readAtOnce(read: (String, List<String>) -> Map<String, T>): Map<Channel, T> = buildMap {
+    this@readAtOnce.groupBy({ it.sourceId }, { it.key }).forEach { (sourceId, keys) ->
+        keys.distinct().chunked(ChannelStore.KEYS_AT_ONCE).forEach { some -> read(sourceId, some).forEach { (key, its) -> put(Channel(sourceId, key), its) } }
+    }
+}

@@ -1,0 +1,6 @@
+:core:jvmTest
+--tests
+*EffectiveListStoreTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*PlaylistWriterTest
