@@ -1,0 +1,4 @@
+:shared:jvmTest
+:core:jvmTest
+:app-tv:compileGithubDebugUnitTestKotlin
+:sync-client:test
