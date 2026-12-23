@@ -1,0 +1,13 @@
+:shared:jvmTest
+:shared:jsTest
+:core:jvmTest
+--tests
+*core.settings.*
+--tests
+*core.overlay.*
+--tests
+*core.sync.*
+--tests
+*core.db.*
+--tests
+*core.vod.*
