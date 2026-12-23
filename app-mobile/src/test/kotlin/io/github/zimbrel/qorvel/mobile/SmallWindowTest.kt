@@ -1,0 +1,206 @@
+package io.github.zimbrel.qorvel.mobile
+
+import android.util.Rational
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import io.github.zimbrel.qorvel.tv.player.PlaybackError
+import io.github.zimbrel.qorvel.tv.player.PlaybackState
+import io.github.zimbrel.qorvel.tv.player.VideoSize
+import io.github.zimbrel.qorvel.ui.live.Touch
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
+
+/** The app left and found again, its picture going on in the small window of the system, over a simulated engine and a local list. Fictive values only. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [37], application = OpenedAppTest.LocalApplication::class, shadows = [OpenedAppTest.SystemOfTheActivity::class])
+class SmallWindowTest : OpenedAppTest() {
+    @Test
+    fun theSystemOpensItWhileThePictureMovesOnItsScreenAndNotOtherwise() {
+        watch()
+        assertTrue("it plays", opensByItself)
+        assertEquals("the proportions of the picture", Rational(4, 3), system.said?.aspectRatio)
+        assertNotNull("where it grows from", system.said?.sourceRectHint)
+
+        graph.live.session!!.togglePause()
+        compose.waitForIdle()
+        assertFalse("paused", opensByItself)
+        graph.live.session!!.togglePause()
+        waitFor("resumed") { opensByItself }
+
+        compose.onNodeWithText("Settings").performClick()
+        compose.waitForIdle()
+        assertFalse("another screen than the picture's", opensByItself)
+        compose.onNodeWithText("TV").performClick()
+        waitFor("back on it") { opensByItself }
+
+        engine.fail(PlaybackError.FORMAT)
+        compose.waitForIdle()
+        assertFalse("the channel cannot be read", opensByItself)
+        controller.userLeaving()
+        assertEquals("the system does it, not the app", 0, system.asked)
+    }
+
+    @Test
+    fun theSameStreamGoesOnInItAloneThenInTheFullscreenItLeft() {
+        watch()
+        graph.live.session!!.touched(Touch.ENTER_FULLSCREEN)
+        graph.live.session!!.touched(Touch.TAP)
+        compose.waitForIdle()
+        assertTrue("the controls are over the picture: ${words()}", "Pause" in words())
+        val view = surface()
+
+        goSmall()
+        assertEquals("the picture alone", emptyList<String>(), words())
+        assertEquals(PlaybackState.Playing, engine.state.value)
+        assertTrue("the screen stays on", surface().keepScreenOn)
+        assertFalse("nothing is refreshed", graph.mayUpdate.value)
+
+        comeBack()
+        assertTrue("the fullscreen is back", graph.live.session!!.touch.value.fullscreen)
+        assertTrue(graph.mayUpdate.value)
+        graph.live.session!!.touched(Touch.LEAVE_FULLSCREEN)
+        compose.waitForIdle()
+        val screen = words()
+        assertTrue("the menu and the controls: $screen", screen.containsAll(listOf("Settings", "Pause")))
+
+        goSmall()
+        assertEquals("neither the menu nor the list", emptyList<String>(), words())
+        comeBack()
+        // The list is read again.
+        waitFor("the screen of before: $screen") { words() == screen }
+
+        assertSame("one surface", view, surface())
+        assertEquals("one engine", 1, application.engines.size)
+        assertEquals("opened once", 1, engine.preparations)
+    }
+
+    @Test
+    fun itsCommandsPauseAndChangeTheChannelOnTheOneEngine() {
+        watch()
+        goSmall()
+        assertEquals(listOf("Previous channel", "Pause", "Next channel"), system.said?.actions?.map { it.title.toString() })
+
+        touch("Next channel")
+        waitFor("it plays") { engine.preparations == 2 && engine.state.value == PlaybackState.Playing }
+        assertEquals("http://stream.invalid/2", engine.item?.url)
+        touch("Previous channel")
+        waitFor("it plays") { engine.preparations == 3 && engine.state.value == PlaybackState.Playing }
+        assertEquals("http://stream.invalid/1", engine.item?.url)
+
+        touch("Pause")
+        assertTrue(graph.live.session!!.state.value.paused)
+        touch("Play")
+        assertFalse(graph.live.session!!.state.value.paused)
+        assertEquals(1, application.engines.size)
+    }
+
+    @Test
+    fun aChannelThatFailsInItIsSaidWithoutAButtonNobodyCanTouch() {
+        watch()
+        goSmall()
+        engine.fail(PlaybackError.FORMAT)
+        compose.waitForIdle()
+        assertEquals("why, and nothing else", 1, words().size)
+        comeBack()
+        assertTrue("${words()}", "Try again" in words())
+    }
+
+    /** The window closed, the screen off, the app stopped by the system: the activity is stopped, whatever stopped it. */
+    @Test
+    fun onceItIsClosedNothingPlaysNorListens() {
+        watch()
+        goSmall()
+        val next = system.said!!.actions.last().actionIntent
+        controller.stop()
+        compose.waitForIdle()
+        assertNull("no session", graph.live.session)
+        assertTrue("the engine is released", runCatching { engine.stop() }.isFailure)
+        assertFalse("it does not open again by itself", opensByItself)
+
+        next.send()
+        ShadowLooper.idleMainLooper(10, TimeUnit.MINUTES)
+        assertNull(graph.live.session)
+        assertEquals(1, application.engines.size)
+        assertEquals(1, engine.preparations)
+    }
+
+    @Test
+    fun backLeavesTheAppWithoutIt() {
+        watch()
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertTrue(system.wentBehind)
+        assertFalse("refused before the app goes behind", opensByItself)
+        controller.pause().stop()
+        assertNull(graph.live.session)
+        compose.waitForIdle()
+
+        controller.start().resume()
+        waitFor("it plays") { application.engines.size == 2 && engine.state.value == PlaybackState.Playing }
+        waitFor("offered again once the app is back") { opensByItself }
+    }
+
+    @Test
+    fun whatStopsAForgottenChannelClosesItToo() {
+        watch()
+        goSmall()
+        graph.leave()
+        assertNull("nothing plays from then on", graph.live.session)
+        assertTrue("the window closes with the activity", activity.isFinishing)
+    }
+
+    @Test
+    fun aDeviceWithoutItIsToldNothingAndTheChannelStops() {
+        offers(false)
+        watch()
+        controller.userLeaving().pause().stop()
+        assertNull(system.said)
+        assertNull(graph.live.session)
+    }
+
+    @Test
+    @Config(sdk = [26])
+    fun beforeAndroid12TheAppAsksForItAsTheViewerLeaves() {
+        watch()
+        graph.live.session!!.togglePause()
+        compose.waitForIdle()
+        controller.userLeaving()
+        assertEquals("paused", 0, system.asked)
+
+        graph.live.session!!.togglePause()
+        waitFor("it plays again") { engine.state.value == PlaybackState.Playing }
+        compose.waitForIdle()
+        controller.userLeaving()
+        assertEquals("it plays", 1, system.asked)
+
+        SystemOfTheActivity.refuses = true
+        controller.userLeaving().pause().stop()
+        assertEquals("asked, and refused", 2, system.asked)
+        assertNull("the channel stops, the app does not crash", graph.live.session)
+    }
+
+    @Test
+    @Config(sdk = [24])
+    fun android7LeavesAsBefore() {
+        watch()
+        controller.userLeaving().pause().stop()
+        assertNull(graph.live.session)
+        assertTrue(runCatching { engine.stop() }.isFailure)
+    }
+
+    @Test
+    fun aPictureTooWideOrTooHighTakesTheNearestProportionsTheSystemAllows() {
+        assertEquals(Rational(16, 9), SmallWindow.proportionsOf(VideoSize(1920, 1080)))
+        assertEquals(Rational(239, 100), SmallWindow.proportionsOf(VideoSize(3000, 1000)))
+        assertEquals(Rational(100, 239), SmallWindow.proportionsOf(VideoSize(1000, 3000)))
+    }
+}

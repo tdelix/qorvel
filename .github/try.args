@@ -1,0 +1,7 @@
+:app-mobile:testDebugUnitTest
+--tests
+*LogosTogetherTest
+:ui-app:jvmTest
+--tests
+*LogoCaptureTest
+--continue
