@@ -1,0 +1,36 @@
+import kotlin.Boolean;
+
+-- qorvel:profile-scoped
+-- The programmes each profile wants to be told of when they start, as they were when that was asked for: the guide may change since.
+CREATE TABLE reminder (
+    id TEXT NOT NULL PRIMARY KEY,
+    profile_id TEXT NOT NULL REFERENCES profile(id),
+    source_id TEXT NOT NULL REFERENCES source(id),
+    channel_key TEXT NOT NULL,
+    -- Times in UTC milliseconds as they were shown, the offsets of the guide and of the source added.
+    start INTEGER NOT NULL,
+    stop INTEGER NOT NULL,
+    title TEXT,
+    -- 0 when a guide did not have it but the provider alone, whose programmes are not kept: nothing can tell what becomes of it.
+    in_guide INTEGER AS Boolean NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX reminder_by_profile ON reminder(profile_id, start);
+
+insert:
+INSERT INTO reminder (id, profile_id, source_id, channel_key, start, stop, title, in_guide, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectByProfile:
+SELECT * FROM reminder WHERE profile_id = ? ORDER BY start, created_at, id;
+
+deleteOne:
+DELETE FROM reminder WHERE profile_id = ? AND id = ?;
+
+-- Of every profile.
+deleteBySource:
+DELETE FROM reminder WHERE source_id = ? AND profile_id IN (SELECT id FROM profile);
+
+deleteByProfile:
+DELETE FROM reminder WHERE profile_id = ?;
