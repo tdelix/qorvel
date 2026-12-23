@@ -1,0 +1,7 @@
+:app-mobile:testDebugUnitTest
+--tests
+*BlockedScreenTest*
+--tests
+*QualitiesTogetherTest*
+:desktop:compileKotlin
+--continue
