@@ -1,0 +1,5 @@
+:core:jvmTest
+--tests
+*KeyringLaterFieldsTest*
+--tests
+*KeyringTest*
