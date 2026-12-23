@@ -1,0 +1,4 @@
+:ui-app:jvmTest
+--tests
+*ChannelLogosTest
+--continue
