@@ -1,0 +1,14 @@
+:core:jvmTest
+--tests
+*EffectiveListStoreTest
+--tests
+*overlay.*
+--tests
+*ListKeptInMemory*
+--tests
+*EffectiveListUpkeep*
+--tests
+*SchemaTest*
+:app-tv:testGithubDebugUnitTest
+--tests
+*tv.organize*
