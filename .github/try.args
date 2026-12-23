@@ -1,0 +1,11 @@
+:core:jvmTest
+--tests
+*DriverFactoryTest
+--tests
+*DatabaseFilesTest
+:app-mobile:testDebugUnitTest
+--tests
+*PinsTogether*
+--tests
+*QualitiesTogether*
+--continue
