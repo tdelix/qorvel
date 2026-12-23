@@ -1,0 +1,7 @@
+:core:jvmTest
+:shared:jvmTest
+:server:test
+:sync-client:test
+:spec-store:test
+:app-tv:compileGithubDebugUnitTestKotlin
+-Pqorvel.recordScreenshots
