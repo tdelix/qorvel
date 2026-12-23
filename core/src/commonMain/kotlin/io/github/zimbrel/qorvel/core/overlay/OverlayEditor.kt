@@ -1,0 +1,488 @@
+package io.github.zimbrel.qorvel.core.overlay
+
+import io.github.zimbrel.qorvel.core.db.QorvelDatabase
+import io.github.zimbrel.qorvel.core.db.newRecordId
+import io.github.zimbrel.qorvel.core.db.proposedFor
+import io.github.zimbrel.qorvel.core.model.ChannelRanking
+import io.github.zimbrel.qorvel.core.model.GroupMode
+import io.github.zimbrel.qorvel.core.profile.PinPass
+import io.github.zimbrel.qorvel.core.secret.SecretVault
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
+
+/**
+ * The gestures of the user over the lists of the providers: corrections, common to the [household], and
+ * organisation, of one [profile] each. A gesture is whole: one clock value and one transaction, whatever it changes. Unless
+ * the clock [issued][HlcResult.Issued] that value, nothing was written and the caller is to say so. [clock] is the one of
+ * [OverlayStore].
+ *
+ * A gesture about a source deleted meanwhile does nothing.
+ */
+class OverlayEditor(
+    private val database: QorvelDatabase,
+    vault: SecretVault,
+    private val clock: HybridLogicalClock,
+    private val ioContext: CoroutineContext,
+    private val newId: () -> String = ::newRecordId,
+) {
+    private val rows = OverlayRows(database)
+    private val secrets = OverlaySecrets(database, vault, ioContext)
+
+    val household: HouseholdOverlay = HouseholdOverlay(this)
+
+    fun profile(id: String): ProfileOverlay = ProfileOverlay(id, this, newId)
+
+    /**
+     * @param alongside runs first in the transaction of the gesture; nothing is written if it throws.
+     * @throws IllegalStateException if the last clock value cannot be read; any error of the database.
+     */
+    internal suspend fun gesture(alongside: () -> Unit = {}, block: Gesture.() -> Unit): HlcResult = clock.now().alsoIssued { hlc ->
+        val gesture = Gesture(hlc).apply(block)
+        // Encrypting cannot be done in a transaction.
+        val writes = secrets.seal(gesture.writes)
+        withContext(ioContext) {
+            database.transaction {
+                alongside()
+                rows.keepFields(writes)
+                rows.keepEntries(gesture.additions)
+                gesture.removals.forEach { (recordId, elements) -> rows.remove(recordId, elements, hlc.physicalMillis) }
+            }
+        }
+    }
+
+    /**
+     * A [gesture] that [block] makes of what [read] finds, which is still so in the transaction that writes it: read again otherwise.
+     *
+     * @throws IllegalStateException, nothing being written, when it never stays so.
+     */
+    internal suspend fun <T> gestureOver(read: QorvelDatabase.() -> T, block: Gesture.(T) -> Unit): HlcResult {
+        suspend fun once(): HlcResult {
+            val found = reading(read)
+            return gesture(alongside = { if (database.read() != found) throw MovedMeanwhile() }) { block(found) }
+        }
+        repeat(MOST_TRIES - 1) {
+            try {
+                return once()
+            } catch (_: MovedMeanwhile) {
+                // Written between the reading and the gesture.
+            }
+        }
+        return once()
+    }
+
+    /**
+     * Gives [new] all that the household and every profile gave [gone], which its provider renamed, with what they watched of it.
+     *
+     * @throws IllegalStateException, nothing being written, when that is not proposed any more: the one is back, or the other is gone.
+     */
+    internal suspend fun rename(gone: ProviderItem, new: Delivered<*>): HlcResult {
+        repeat(MOST_TRIES - 1) {
+            try {
+                return renameOnce(gone, new)
+            } catch (_: MovedMeanwhile) {
+                // Written between the reading and the gesture: read again, rather than lose it.
+            }
+        }
+        return renameOnce(gone, new)
+    }
+
+    private suspend fun renameOnce(gone: ProviderItem, new: Delivered<*>): HlcResult {
+        val item = new.item
+        val read = { database.fieldsToMove(gone, item) to database.setsOf(gone) }
+        // The writes are made, and their secrets sealed, out of a transaction: what they move is checked again in that of the gesture.
+        val (fields, sets) = withContext(ioContext) { database.transactionWithResult { read() } }
+        return gesture(alongside = {
+            check(database.proposedFor(gone) == item) { "No longer proposed" }
+            if (read() != fields to sets) throw MovedMeanwhile()
+            database.renameProposalQueries.deleteOne(gone.sourceId, gone.encode())
+            if (gone is Channel) database.historyQueries.run {
+                addWatchedOf(old_key = gone.key, source_id = gone.sourceId, new_key = item.key)
+                moveToChannel(new_key = item.key, source_id = gone.sourceId, old_key = gone.key)
+                deleteByChannel(gone.sourceId, gone.key)
+            }
+        }) {
+            describe(listOf(new))
+            fields.forEach {
+                write(it.from, mapOf(it.field to OverlayValue.Cleared))
+                write(it.to, mapOf(it.newField to it.value))
+            }
+            sets.forEach {
+                add(it, listOf(item))
+                remove(it, listOf(gone))
+            }
+        }
+    }
+
+    /** Keeps that [gone] did not become [new], for good: it is not proposed again, on any device. */
+    internal suspend fun refuse(gone: ProviderItem, new: ProviderItem): HlcResult =
+        gesture(alongside = { if (database.proposedFor(gone) == new) database.renameProposalQueries.deleteOne(gone.sourceId, gone.encode()) }) {
+            write(metaOf(gone), mapOf(refusalOf(new) to OverlayValue.Integer(1)))
+        }
+
+    /** What [write] gives, null and nothing written for the profile of a child without [pass], that of its PIN. */
+    internal suspend fun unlocked(profileId: String, pass: PinPass?, write: suspend () -> HlcResult): HlcResult? =
+        if (pass?.profileId != profileId && isChild(profileId)) null else write()
+
+    /** What [read] finds, in one transaction. */
+    internal suspend fun <T> reading(read: QorvelDatabase.() -> T): T = withContext(ioContext) { database.transactionWithResult { database.read() } }
+
+    internal suspend fun isChild(profileId: String): Boolean = withContext(ioContext) { database.profileQueries.selectIsChild(profileId).executeAsOneOrNull() == true }
+
+    internal suspend fun fields(record: OverlayRecord): Map<String, OverlayField> = withContext(ioContext) {
+        secrets.open(database.overlayFieldQueries.selectByRecord(record.encode()).executeAsList().associate { it.field_ to it.toField() })
+    }
+
+    internal suspend fun items(record: OverlayRecord): Set<ListItem> = withContext(ioContext) {
+        database.overlaySetQueries.selectElements(record.encode()).executeAsList().mapNotNull(ListItem::decode).toSet()
+    }
+
+    /** The fields of each personal group of profile [profileId], the deleted ones included. */
+    internal suspend fun personalGroups(profileId: String): Map<PersonalGroup, Map<String, OverlayField>> = withContext(ioContext) {
+        buildMap {
+            database.fieldsByRecord(OverlayRecord.groupsPrefix(profileId)).forEach { (record, fields) ->
+                if (record is OverlayRecord.PersonalGroupMeta) put(record.group, fields)
+            }
+        }
+    }
+
+    internal suspend fun playlists(profileId: String): Map<String, PlaylistContent> =
+        withContext(ioContext) { database.transactionWithResult { database.playlistsOf(profileId) } }
+
+    /** Null for a list that is not there. */
+    internal suspend fun playlistMembers(record: OverlayRecord.Playlist): List<Channel>? = withContext(ioContext) {
+        database.transactionWithResult { database.playlistsOf(record.profileId)[record.id]?.let { database.membersOf(record, it) } }
+    }
+
+    /** What one gesture changes, at its [hlc]: gathered, then written at once. */
+    internal class Gesture(private val hlc: Hlc) {
+        val writes = mutableListOf<OverlayField>()
+        val additions = mutableListOf<OverlaySetEntry>()
+
+        /** The elements each set loses, by record. */
+        val removals = mutableListOf<Pair<String, List<String>>>()
+
+        fun write(record: OverlayRecord, values: Map<String, OverlayValue>) {
+            values.mapTo(writes) { (field, value) -> OverlayField(record.encode(), field, value, hlc) }
+        }
+
+        /** Keeps what the provider calls the items of a set: their record is the only one to tell, once they are gone. */
+        fun describe(items: Collection<Delivered<*>>) = items.forEach { delivered ->
+            val (record, values) = delivered.summary()
+            write(record, values)
+        }
+
+        fun add(record: OverlayRecord, items: Collection<ListItem>) {
+            items.mapTo(additions) { OverlaySetEntry(record.encode(), it.encode(), hlc, removedAtMillis = null) }
+        }
+
+        fun remove(record: OverlayRecord, items: Collection<ListItem>) {
+            removals += record.encode() to items.map { it.encode() }
+        }
+    }
+}
+
+/** The corrections of the lists, the same for every profile; a [ProfileOverlay] alone writes them, as not every profile may. */
+class HouseholdOverlay internal constructor(private val editor: OverlayEditor) {
+    internal suspend fun correctChannel(channel: Delivered<Channel>, vararg corrections: ChannelCorrection): HlcResult = correct(channel, corrections)
+
+    internal suspend fun correctGroup(group: Delivered<ProviderGroup>, vararg corrections: GroupCorrection): HlcResult = correct(group, corrections)
+
+    /** The same corrections of each of [channels], in one gesture: the qualities of one line. */
+    internal suspend fun correctChannels(channels: Collection<Delivered<Channel>>, corrections: Array<out ChannelCorrection>): HlcResult {
+        require(corrections.isNotEmpty() && channels.isNotEmpty()) { "Nothing to correct" }
+        return editor.gesture {
+            channels.forEach { channel ->
+                val (record, summary) = channel.summary()
+                write(record, corrections.fold(summary) { values, correction -> values + correction.fields() })
+            }
+        }
+    }
+
+    /** Gives [channel] a line of its own, out of that of its other qualities, or puts it back there. */
+    internal suspend fun setAlone(channel: Delivered<Channel>, isAlone: Boolean): HlcResult {
+        val (record, summary) = channel.summary()
+        return editor.gesture { write(record, summary + (VARIANT_ALONE to if (isAlone) OverlayValue.Integer(1) else OverlayValue.Cleared)) }
+    }
+
+    suspend fun channel(channel: Channel): ChannelCorrections = ChannelCorrections.of(editor.fields(OverlayRecord.ChannelMeta(channel)))
+
+    suspend fun group(group: ProviderGroup): GroupCorrections = GroupCorrections.of(editor.fields(OverlayRecord.GroupMeta(group)))
+
+    private suspend fun correct(delivered: Delivered<*>, corrections: Array<out ChannelCorrection>): HlcResult {
+        require(corrections.isNotEmpty()) { "Nothing to correct" }
+        val (record, summary) = delivered.summary()
+        return editor.gesture { write(record, corrections.fold(summary) { values, correction -> values + correction.fields() }) }
+    }
+}
+
+/** A group made by [ProfileOverlay.createGroup]; there is none unless [result] is [HlcResult.Issued]. */
+data class CreatedGroup(val group: PersonalGroup, val result: HlcResult)
+
+/** How profile [profileId] organises the lists. Nothing here reads or changes another profile, the corrections aside, which all share. */
+class ProfileOverlay internal constructor(
+    val profileId: String,
+    private val editor: OverlayEditor,
+    private val newId: () -> String,
+) {
+    private val layout = OverlayRecord.Layout(profileId)
+    private val hidden = OverlayRecord.Hidden(profileId)
+    private val hiddenCategories = OverlayRecord.HiddenCategories(profileId)
+    private val favourites = OverlayRecord.Favourites(profileId)
+
+    /** The lists the profile makes of channels of any source. */
+    val playlists: ProfilePlaylists = ProfilePlaylists(profileId, editor, newId)
+
+    /** The channels of several sources that stand for one another, common to the household. */
+    val variants: ChannelVariants = ChannelVariants(profileId, editor, newId)
+
+    suspend fun layout(): ListLayout = ListLayout.of(editor.fields(layout))
+
+    suspend fun setRanking(ranking: ChannelRanking): HlcResult =
+        editor.gesture { write(layout, mapOf(RANKING to OverlayValue.Text(ranking.code))) }
+
+    suspend fun setGroupMode(mode: GroupMode): HlcResult =
+        editor.gesture { write(layout, mapOf(GROUP_MODE to OverlayValue.Text(mode.code))) }
+
+    /** Whether the qualities of a channel show as one line. */
+    suspend fun setVariantsGrouped(isGrouped: Boolean): HlcResult =
+        editor.gesture { write(layout, mapOf(GROUP_VARIANTS to OverlayValue.Integer(if (isGrouped) 1 else 0))) }
+
+    /** Whether the lists show the names without their country prefix nor their quality marks; that changes no list, only what it shows. */
+    suspend fun setNamesSimplified(isSimplified: Boolean): HlcResult =
+        editor.gesture { write(layout, mapOf(SIMPLE_NAMES to OverlayValue.Integer(if (isSimplified) 1 else 0))) }
+
+    /** Whether the screens show the numbers of the channels; that changes no list, and a number typed finds its channel either way. */
+    suspend fun setNumbersShown(isShown: Boolean): HlcResult =
+        editor.gesture { write(layout, mapOf(SHOW_NUMBERS to OverlayValue.Integer(if (isShown) 1 else 0))) }
+
+    suspend fun hidden(): Set<ListItem> = editor.items(hidden)
+
+    suspend fun hide(item: Delivered<*>): HlcResult = add(hidden, listOf(item))
+
+    suspend fun hide(group: DetectedGroup): HlcResult = editor.gesture { add(hidden, listOf(group)) }
+
+    /** Hides them all at once: the qualities of one line. */
+    suspend fun hide(items: Collection<Delivered<*>>): HlcResult = add(hidden, items)
+
+    /** Hides them all in one gesture: [items] as their providers deliver them, and [groups] QorveL made. */
+    suspend fun hide(items: Collection<Delivered<*>>, groups: Collection<DetectedGroup>): HlcResult {
+        require(items.isNotEmpty() || groups.isNotEmpty()) { "Nothing to hide" }
+        return editor.gesture {
+            add(hidden, items.map { it.item } + groups)
+            describe(items)
+        }
+    }
+
+    /** Hides [category] of the movies or of the series, which its provider calls [name]. */
+    suspend fun hide(category: TitleCategory, name: String): HlcResult = editor.gesture {
+        add(hiddenCategories, listOf(category))
+        write(OverlayRecord.CategoryMeta(category), mapOf(DELIVERED_NAME to OverlayValue.Text(name)))
+    }
+
+    /** [show] for them all at once. */
+    suspend fun show(items: Collection<ListItem>, pass: PinPass? = null): HlcResult? = unlocked(pass) {
+        val (categories, others) = items.partition { it is TitleCategory }
+        editor.gesture {
+            if (categories.isNotEmpty()) remove(hiddenCategories, categories)
+            if (others.isNotEmpty()) remove(hidden, others)
+        }
+    }
+
+    /**
+     * Shows [item] again, or takes its hiding back. Null, and nothing is written, for a child's profile without [pass], that of its PIN:
+     * hiding is free, showing again is not.
+     */
+    suspend fun show(item: ListItem, pass: PinPass? = null): HlcResult? = show(listOf(item), pass)
+
+    private suspend fun unlocked(pass: PinPass?, write: suspend () -> HlcResult): HlcResult? = editor.unlocked(profileId, pass, write)
+
+    /** Corrects [channel] for the whole household. Null, and nothing is written, for a child's profile without [pass], as in [show]: the lists of the others would change. */
+    suspend fun correctChannel(channel: Delivered<Channel>, vararg corrections: ChannelCorrection, pass: PinPass? = null): HlcResult? =
+        unlocked(pass) { editor.household.correctChannel(channel, *corrections) }
+
+    /** [correctChannel] for each of [channels], in one gesture. */
+    suspend fun correctChannels(channels: Collection<Delivered<Channel>>, vararg corrections: ChannelCorrection, pass: PinPass? = null): HlcResult? =
+        unlocked(pass) { editor.household.correctChannels(channels, corrections) }
+
+    /**
+     * Gives [channel] a line of its own, out of that of its other qualities, for the whole household; false puts it back there. Null as in
+     * [correctChannel].
+     */
+    suspend fun setAlone(channel: Delivered<Channel>, isAlone: Boolean, pass: PinPass? = null): HlcResult? =
+        unlocked(pass) { editor.household.setAlone(channel, isAlone) }
+
+    /** The same for [group]. */
+    suspend fun correctGroup(group: Delivered<ProviderGroup>, vararg corrections: GroupCorrection, pass: PinPass? = null): HlcResult? =
+        unlocked(pass) { editor.household.correctGroup(group, *corrections) }
+
+    /**
+     * Takes [new] for [gone], renamed by its provider, in every profile: its places, its groups, its corrections and what was watched of it.
+     * Null, and nothing is written, for a child's profile without [pass], as in [correctChannel].
+     *
+     * @throws IllegalStateException when that is not proposed any more.
+     */
+    suspend fun rename(gone: ProviderItem, new: Delivered<*>, pass: PinPass? = null): HlcResult? = unlocked(pass) { editor.rename(gone, new) }
+
+    /** Keeps that [gone] is not [new], which no profile is proposed again. Null as in [rename]. */
+    suspend fun refuseRename(gone: ProviderItem, new: ProviderItem, pass: PinPass? = null): HlcResult? = unlocked(pass) { editor.refuse(gone, new) }
+
+    suspend fun favourites(): Set<Channel> = editor.items(favourites).channels()
+
+    suspend fun addFavourite(channel: Delivered<Channel>): HlcResult = add(favourites, listOf(channel))
+
+    suspend fun removeFavourite(channel: Channel): HlcResult = removeFavourites(listOf(channel))
+
+    /** Adds them all in one gesture, with the [positions] that keep them in the order they were asked for. */
+    suspend fun addFavourites(channels: Collection<Delivered<Channel>>, positions: Map<ListItem, String> = emptyMap()): HlcResult {
+        require(channels.isNotEmpty()) { "Nothing to add" }
+        positions.values.forEach(::requirePosition)
+        return editor.gesture {
+            add(favourites, channels.map { it.item })
+            describe(channels)
+            write(OverlayRecord.Order(profileId, OrderContainer.Favourites), positions.encoded())
+        }
+    }
+
+    /**
+     * Makes favourites again [channels] that a gesture took out, without describing them: their records still do. [positions] puts them back where
+     * they were, which the time they were first added gave those never moved.
+     */
+    suspend fun putBackFavourites(channels: Collection<Channel>, positions: Map<ListItem, String> = emptyMap()): HlcResult =
+        putBack(favourites, OrderContainer.Favourites, channels, positions)
+
+    /** Those of [channels] that are favourites are no longer: the qualities of one line. [positions] are given back as they were, null for none. */
+    suspend fun removeFavourites(channels: Collection<Channel>, positions: Map<ListItem, String?> = emptyMap()): HlcResult {
+        positions.values.forEach { it?.let(::requirePosition) }
+        return editor.gesture {
+            remove(favourites, channels)
+            write(OverlayRecord.Order(profileId, OrderContainer.Favourites), positions.encoded())
+        }
+    }
+
+    /** The positions given in [container]; an item without one follows the order of the provider. */
+    suspend fun positions(container: OrderContainer): Map<ListItem, OrderPosition> =
+        positionsOf(editor.fields(OverlayRecord.Order(profileId, container)))
+
+    /** Puts [item] at [position] of [container], a key of [FractionalIndex]; `null` gives its place back to the default order. */
+    suspend fun place(container: OrderContainer, item: ListItem, position: String?): HlcResult {
+        position?.let(::requirePosition)
+        return editor.gesture { write(OverlayRecord.Order(profileId, container), mapOf(item.encode() to position.orCleared())) }
+    }
+
+    /** [place] for several items at once, each with its position; `null` gives one its place back in the default order. */
+    suspend fun place(container: OrderContainer, positions: Map<ListItem, String?>): HlcResult {
+        positions.values.forEach { it?.let(::requirePosition) }
+        return editor.gesture { write(OverlayRecord.Order(profileId, container), positions.encoded()) }
+    }
+
+    /** The personal groups of the profile, in no order. */
+    suspend fun groups(): Map<PersonalGroup, PersonalGroupState> = buildMap {
+        editor.personalGroups(profileId).forEach { (group, fields) -> PersonalGroupState.of(fields)?.let { put(group, it) } }
+    }
+
+    /** The channels of [group], those of a deleted one included. */
+    suspend fun members(group: PersonalGroup): Set<Channel> = editor.items(meta(group)).channels()
+
+    /** Makes a group called [name], at [position] among the personal ones, after them all when it is null. */
+    suspend fun createGroup(name: String, position: String?, members: Collection<Delivered<Channel>> = emptyList()): CreatedGroup {
+        requireName(name)
+        position?.let(::requirePosition)
+        // After the deleted ones too, which may come back to theirs.
+        val at = position ?: FractionalIndex.between(editor.personalGroups(profileId).values.mapNotNull { it[POSITION]?.position()?.key }.maxOrNull(), null)
+        val group = PersonalGroup(newId())
+        val result = editor.gesture {
+            write(meta(group), mapOf(NAME to OverlayValue.Text(name), POSITION to OverlayValue.Text(at)))
+            add(meta(group), members.map { it.item })
+            describe(members)
+        }
+        return CreatedGroup(group, result)
+    }
+
+    /** Renames [group]; a deleted one is there again, with its channels: that is how its deletion is undone. */
+    suspend fun renameGroup(group: PersonalGroup, name: String): HlcResult {
+        requireName(name)
+        return editor.gesture { write(meta(group), mapOf(NAME to OverlayValue.Text(name))) }
+    }
+
+    suspend fun placeGroup(group: PersonalGroup, position: String): HlcResult {
+        requirePosition(position)
+        return editor.gesture { write(meta(group), mapOf(POSITION to OverlayValue.Text(position))) }
+    }
+
+    /** Puts [group] between [after] and [before], null at the ends of the personal groups; null when one of the two is no longer there, or when they are the other way round. */
+    suspend fun moveGroup(group: PersonalGroup, after: PersonalGroup?, before: PersonalGroup?): HlcResult? =
+        groupPlaces(listOf(group), after, before)?.let { placeGroups(it) }
+
+    /**
+     * What to write for [groups] to come between [after] and [before], in their order: their positions, and those of the next ones when they
+     * leave no room. Null as in [moveGroup].
+     */
+    suspend fun groupPlaces(groups: List<PersonalGroup>, after: PersonalGroup?, before: PersonalGroup?): Map<PersonalGroup, String>? {
+        val places = groups().mapValues { it.value.position }
+        // In the order of the list: those whose position cannot be read come last.
+        val order = places.entries.sortedWith(compareBy<Map.Entry<PersonalGroup, OrderPosition?>, OrderPosition?>(nullsLast()) { it.value }.thenBy { it.key.id }).map { it.key } - groups.toSet()
+        if (listOfNotNull(after, before).any { it !in order }) return null
+        val next = if (before == null) emptyList() else order.dropWhile { it != before }
+        val keys = FractionalIndex.placesAfter(after?.let { places[it]?.key }, groups.size) { rank -> next.getOrNull(rank)?.let { places[it]?.key } } ?: return null
+        return (groups + next).zip(keys).toMap()
+    }
+
+    /** Puts each of the personal groups at its position, in one gesture. */
+    suspend fun placeGroups(positions: Map<PersonalGroup, String>): HlcResult {
+        require(positions.isNotEmpty()) { "Nothing to place" }
+        positions.values.forEach(::requirePosition)
+        return editor.gesture { positions.forEach { (group, position) -> write(meta(group), mapOf(POSITION to OverlayValue.Text(position))) } }
+    }
+
+    /** Hides [group] or shows it again, which a child's profile refuses as [show] does. */
+    suspend fun setGroupHidden(group: PersonalGroup, isHidden: Boolean, pass: PinPass? = null): HlcResult? {
+        val write = suspend { editor.gesture { write(meta(group), mapOf(IS_HIDDEN to OverlayValue.Integer(if (isHidden) 1 else 0))) } }
+        return if (isHidden) write() else unlocked(pass, write)
+    }
+
+    /** Deletes [group] by its name alone, its channels staying for [renameGroup] to find. */
+    suspend fun deleteGroup(group: PersonalGroup): HlcResult = editor.gesture { write(meta(group), mapOf(NAME to OverlayValue.Cleared)) }
+
+    suspend fun addMembers(group: PersonalGroup, channels: Collection<Delivered<Channel>>): HlcResult = add(meta(group), channels)
+
+    /** [putBackFavourites] for the members of [group]. */
+    suspend fun putBackMembers(group: PersonalGroup, channels: Collection<Channel>, positions: Map<ListItem, String> = emptyMap()): HlcResult =
+        putBack(meta(group), group, channels, positions)
+
+    suspend fun removeMember(group: PersonalGroup, channel: Channel): HlcResult = removeMembers(group, listOf(channel))
+
+    suspend fun removeMembers(group: PersonalGroup, channels: Collection<Channel>): HlcResult = editor.gesture { remove(meta(group), channels) }
+
+    private fun meta(group: PersonalGroup) = OverlayRecord.PersonalGroupMeta(profileId, group)
+
+    private suspend fun putBack(record: OverlayRecord, container: OrderContainer, channels: Collection<Channel>, positions: Map<ListItem, String>): HlcResult {
+        require(channels.isNotEmpty()) { "Nothing to put back" }
+        positions.values.forEach(::requirePosition)
+        return editor.gesture {
+            add(record, channels)
+            write(OverlayRecord.Order(profileId, container), positions.encoded())
+        }
+    }
+
+    private fun Map<ListItem, String?>.encoded(): Map<String, OverlayValue> = entries.associate { (item, position) -> item.encode() to position.orCleared() }
+
+    private suspend fun add(record: OverlayRecord, items: Collection<Delivered<*>>): HlcResult {
+        require(items.isNotEmpty()) { "Nothing to add" }
+        return editor.gesture {
+            add(record, items.map { it.item })
+            describe(items)
+        }
+    }
+
+    private fun Set<ListItem>.channels(): Set<Channel> = filterIsInstance<Channel>().toSet()
+
+    private fun requireName(name: String) = require(name.isNotBlank()) { "An empty name" }
+
+    private fun requirePosition(position: String) = require(FractionalIndex.isValid(position)) { "Not a position" }
+}
+
+/** What a gesture is made of changed while it was made. */
+private class MovedMeanwhile : IllegalStateException("Changed meanwhile")
+
+/** Such a gesture is made this many times at most, then fails rather than lose a write. */
+private const val MOST_TRIES = 3
