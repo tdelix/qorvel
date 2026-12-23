@@ -1,0 +1,29 @@
+package io.github.zimbrel.qorvel.tv.organize
+
+import io.github.zimbrel.qorvel.core.db.HiddenItem
+import io.github.zimbrel.qorvel.core.device.EngineChoice
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.core.overlay.ChannelCorrections
+import io.github.zimbrel.qorvel.tv.profiles.PinSource
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.flow.Flow
+import kotlin.time.Duration
+
+/**
+ * How the list of the channels is changed.
+ *
+ * @param actions what [write] can carry out.
+ * @param hidden what the profile hid, as it is listed, then each time it changes: at once, the list following later.
+ * @param corrections what the household gave a channel in place of what the provider gives, null when it cannot be read.
+ * @param pin asks for the PIN of the profile, for what is [GestureEnd.Locked].
+ * @param engineOf what a line, given with its qualities, is read by on this device.
+ * @param write starts writing a gesture, which goes on whatever becomes of the screen; those of a list are written in the order they are made.
+ */
+class ListOrganizer(
+    val actions: Set<MenuAction>,
+    val hidden: Flow<List<HiddenItem>>,
+    val corrections: suspend (Channel) -> ChannelCorrections? = { null },
+    val pin: PinSource = PinSource({ null }, { Duration.ZERO }),
+    val engineOf: (line: List<Channel>) -> EngineChoice = { EngineChoice.AUTOMATIC },
+    val write: (OrganizeGesture<Channel>) -> Deferred<GestureEnd>,
+)

@@ -1,0 +1,12 @@
+:ui-app:jvmTest
+--tests
+*AppData*
+--tests
+*Source*
+--tests
+*GuideData*
+:app-tv:testGithubDebugUnitTest
+--tests
+*SourceFlowTest
+:app-mobile:testDebugUnitTest
+--continue
