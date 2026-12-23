@@ -1,0 +1,8 @@
+# What R8 must leave alone in an app that takes this module, on top of the rules each library brings.
+
+# JNA, through which core calls libsodium, comes without rules. Its native half finds its classes, their fields and their methods by
+# name, and it implements the interface of the library itself, which R8 would take for one that nothing implements.
+-keep class com.sun.jna.** { *; }
+-keep class * extends com.sun.jna.** { *; }
+# For the desktop alone.
+-dontwarn java.awt.**
