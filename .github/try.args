@@ -1,0 +1,10 @@
+--continue
+:app-tv:testGithubDebugUnitTest
+--tests
+io.github.zimbrel.qorvel.tv.search.*
+--tests
+io.github.zimbrel.qorvel.tv.movies.*
+--tests
+*.MovieConnectionsTest
+--tests
+*.MoviesAppTest
