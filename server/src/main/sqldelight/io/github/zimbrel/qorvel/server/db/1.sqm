@@ -1,0 +1,7 @@
+CREATE UNIQUE INDEX keyring_served_version ON keyring (vault, version) WHERE served = 1;
+
+ALTER TABLE device ADD COLUMN enrolled_by TEXT;
+ALTER TABLE device ADD COLUMN named INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE device ADD COLUMN expires_at INTEGER;
+
+ALTER TABLE attachment ADD COLUMN is_state INTEGER NOT NULL DEFAULT 0;
