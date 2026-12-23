@@ -1,0 +1,5 @@
+:app-mobile:testDebugUnitTest
+--tests
+*ZapsTogetherTest.leftThen*
+--tests
+*AccessTogetherTest.theHours*
