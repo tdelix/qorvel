@@ -1,0 +1,11 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*IdleStop*
+--tests
+*.remote.*
+--tests
+*SettingsTest
+:app-tv:compileGithubDebugAndroidTestKotlin
+:app-mobile:testDebugUnitTest
+:ui-app:compileKotlinJvm
+--continue
