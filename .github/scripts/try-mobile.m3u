@@ -1,0 +1,29 @@
+#EXTM3U url-tvg="@SERVER@/guide.xml"
+#EXTINF:-1 tvg-id="un.fr" group-title="FR| Généralistes",FR: Canal Bleu
+@SERVER@/streams/hls-blue/index.m3u8
+#EXTINF:-1 tvg-id="deux.fr" group-title="FR| Généralistes",FR: La Grande Chaîne Rouge des Régions et des Territoires UHD 4K HDR
+@SERVER@/streams/ts-red.ts
+#EXTINF:-1 group-title="FR| Généralistes",
+@SERVER@/streams/ts-red.ts?3
+#EXTINF:-1 group-title="FR| Sport",FR: Stade Un HD
+@SERVER@/streams/ts-red.ts?4
+#EXTINF:-1 group-title="FR| Sport",FR: Stade Un FHD
+@SERVER@/streams/ts-red.ts?5
+#EXTINF:-1 group-title="FR| Information",FR: Journal Deux
+@SERVER@/streams/ts-red.ts?6
+#EXTINF:-1 group-title="BE| Jeunesse",BE: Petits Trois
+@SERVER@/streams/ts-red.ts?7
+#EXTINF:-1 group-title="BE| Information",BE: Journal du Plat Pays
+@SERVER@/streams/ts-red.ts?8
+#EXTINF:-1 group-title="DE| Sport",DE: Stadion Vier
+@SERVER@/streams/ts-red.ts?9
+#EXTINF:-1 group-title="UK| Documentary",UK: Ocean Five
+@SERVER@/streams/ts-red.ts?10
+#EXTINF:-1 group-title="LATAM| Cinéma",LATAM: Pantalla Seis
+@SERVER@/streams/ts-red.ts?11
+#EXTINF:-1 group-title="Un groupe du fournisseur au nom très long, sans pays ni thème reconnus",Sept
+@SERVER@/streams/ts-red.ts?12
+#EXTINF:-1,Huit
+@SERVER@/streams/ts-red.ts?13
+#EXTINF:-1 group-title="",
+@SERVER@/streams/ts-red.ts?14
