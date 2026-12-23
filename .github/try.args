@@ -1,0 +1,8 @@
+:core:compileTestKotlinJvm
+:player:compileTestKotlinJvm
+:ui-app:compileTestKotlinJvm
+:desktop:classes
+:app-mobile:compileDebugUnitTestKotlin
+:app-tv:compileGithubDebugUnitTestKotlin
+:app-tv:compileGithubDebugAndroidTestKotlin
+--continue
