@@ -1,0 +1,15 @@
+:shared:jvmTest
+:core:jvmTest
+--tests
+*ListForReadersTest.theIndex*
+--tests
+*ListReading*
+--tests
+*EffectiveList*
+--tests
+*PlaylistsTest*
+--tests
+*ShownNamesTest*
+--tests
+*ListKeptInMemoryTest*
+-Pqorvel.recordLists
