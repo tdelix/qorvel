@@ -1,0 +1,6 @@
+:app-mobile:testDebugUnitTest
+--tests
+*EditsTogetherTest.a*
+--tests
+*ScreensTogetherTest.*a*
+--continue
