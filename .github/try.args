@@ -1,0 +1,9 @@
+:core:jvmTest
+--tests
+*core.vault*
+--tests
+*SnapshotsTest*
+--tests
+*JournalReceptionTest*
+--tests
+*DeviceKeysTest*
