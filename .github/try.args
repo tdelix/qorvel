@@ -1,0 +1,9 @@
+:core:jvmTest
+--tests
+*KeyringLimitsTest*
+--tests
+*JoinByPairingTest*
+--tests
+*SnapshotsTest*
+--tests
+*LaterKeysTest*
