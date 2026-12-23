@@ -1,0 +1,31 @@
+-- The attachments are kept in chunks of a mebibyte: a row of fifty would have to be held whole to be read, copied or written.
+ALTER TABLE attachment ADD COLUMN upload TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE attachment_chunk (
+    vault TEXT NOT NULL REFERENCES vaults (id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    upload TEXT NOT NULL,
+    part INTEGER NOT NULL,
+    bytes BLOB NOT NULL,
+    PRIMARY KEY (vault, id, upload, part)
+);
+
+CREATE TABLE upload (
+    vault TEXT NOT NULL REFERENCES vaults (id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    token TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    PRIMARY KEY (vault, id, token)
+);
+
+-- What is stored already is cut, one attachment at a time.
+INSERT INTO attachment_chunk (vault, id, upload, part, bytes)
+WITH RECURSIVE parts(part) AS (SELECT 0 UNION ALL SELECT part + 1 FROM parts WHERE part < 50)
+SELECT attachment.vault, attachment.id, '', parts.part, substr(attachment.bytes, parts.part * 1048576 + 1, 1048576)
+FROM attachment JOIN parts ON parts.part * 1048576 < attachment.size;
+
+ALTER TABLE attachment DROP COLUMN bytes;
+
+CREATE TRIGGER attachment_chunks_deleted AFTER DELETE ON attachment BEGIN
+    DELETE FROM attachment_chunk WHERE vault = old.vault AND id = old.id AND upload = old.upload;
+END;
