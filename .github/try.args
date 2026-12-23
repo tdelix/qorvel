@@ -1,0 +1,15 @@
+:ui-app:jvmTest
+--tests
+*GuideTimesTest
+--tests
+*ProgrammeActionsTest
+--tests
+*AppDataThreadTest
+--tests
+*AppDataRefreshDuringPlaybackTest
+:app-mobile:testDebugUnitTest
+--tests
+*ReplayTogetherTest
+--tests
+*AccessTogetherTest
+--continue
