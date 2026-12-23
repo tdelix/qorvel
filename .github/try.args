@@ -1,0 +1,13 @@
+:ui-app:jvmTest
+--tests
+*OpeningRefreshesTest
+--tests
+*AppData*
+--tests
+*HardcodedText*
+:app-mobile:testDebugUnitTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*SameDataAsAppDataTest
+:desktop:compileKotlin
+--continue
