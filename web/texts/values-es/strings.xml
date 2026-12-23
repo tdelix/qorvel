@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_label">Navegación</string>
+    <string name="nav_home">Inicio</string>
+    <string name="nav_list">Lista</string>
+    <string name="nav_search">Buscar</string>
+    <string name="nav_manage">Gestionar</string>
+    <string name="nav_back">Volver</string>
+    <string name="search_field">Buscar un canal, un ajuste…</string>
+    <string name="search_close">Cerrar la búsqueda</string>
+    <string name="site_not_paired">Este sitio aún no está vinculado a su televisor.</string>
+    <string name="site_theme">Tema del sitio</string>
+    <string name="site_theme_dark">Oscuro</string>
+    <string name="site_theme_light">Claro</string>
+    <string name="refused_insecure">QorveL solo se abre por HTTPS y esta dirección empieza por http://. Abra el sitio con su dirección https://.</string>
+    <string name="refused_browser">Este navegador es demasiado antiguo para QorveL. Actualícelo o use Chrome o Edge 137, Firefox 130, Safari 17 o una versión posterior.</string>
+    <string name="site_update">Actualizar</string>
+    <string name="site_pair_title">Vincular este sitio</string>
+    <string name="site_pair_aim">Apunte al código que muestra el televisor</string>
+    <string name="site_pair_private">La cámara se abre aquí mismo y su imagen nunca sale de este dispositivo.</string>
+    <string name="site_pair_other_code">Este código no es de QorveL. Apunte al que muestra el televisor.</string>
+    <string name="site_pair_no_camera">No se puede usar la cámara. Permítala en el navegador o escriba el código corto que muestra el televisor.</string>
+    <string name="site_pair_use_short">Escribir el código corto</string>
+    <string name="site_pair_use_camera">Usar la cámara</string>
+    <string name="site_pair_short">Código corto que muestra el televisor</string>
+    <string name="site_pair_short_wrong">El código tiene 10 letras y cifras, nunca I, O, 0 ni 1.</string>
+    <string name="site_pair_read">Se ha leído el código del televisor.</string>
+    <string name="site_pair_no_reader">No se pudo descargar el lector de códigos. Vuelva a probar la cámara con red o escriba el código corto.</string>
+    <string name="site_pair_trust">Quien administra el servidor de este sitio puede leer toda su caja fuerte una vez vinculado. Vincúlelo solo si el servidor es suyo o de alguien a quien confiaría esa caja fuerte.</string>
+</resources>

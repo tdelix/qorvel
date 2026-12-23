@@ -1,0 +1,94 @@
+import io.github.zimbrel.qorvel.core.refresh.RefreshFailure;
+
+-- A guide the user keeps. Its content (epg_channel, programme) is a cache; what the lists announce is in
+-- source_guide, which every import rewrites. The address is encrypted whole by the vault: it often carries
+-- the account (xmltv.php).
+--
+-- The last line is written as ALTER TABLE ADD COLUMN leaves it (migrations 6 and 9): the text of a
+-- migrated database must equal this one. A column added later continues it, after its own migration.
+-- - announced_by: the source whose announcement gave this guide, null for a guide the user added. It names a
+--   source that was deleted as long as the guide serves another one (selectAbandoned).
+-- - failures: the imports that gave nothing since the last good one; last_checked_at dates the last import, good or not.
+-- - failure: why the last of them gave nothing.
+CREATE TABLE epg_source (
+    id TEXT NOT NULL PRIMARY KEY,
+    -- Host of the address, in clear: what names the guide when the address no longer decrypts.
+    host TEXT,
+    url_cipher BLOB NOT NULL,
+    -- Added to the times at display only: programmes stay in UTC.
+    offset_minutes INTEGER NOT NULL DEFAULT 0,
+    refresh_interval_ms INTEGER NOT NULL,
+    -- Conditional request validators of the last download, as the server sent them.
+    etag TEXT,
+    last_modified TEXT,
+    last_checked_at INTEGER,
+    last_refreshed_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+, announced_by TEXT, failures INTEGER NOT NULL DEFAULT 0, failure TEXT AS RefreshFailure);
+
+insert:
+INSERT INTO epg_source (id, host, url_cipher, offset_minutes, refresh_interval_ms, created_at, updated_at, announced_by)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+selectById:
+SELECT * FROM epg_source WHERE id = ?;
+
+-- In the order they were added; the identifier parts those of the same millisecond, on every device alike.
+selectAll:
+SELECT * FROM epg_source ORDER BY created_at, id;
+
+-- The guides no source uses nor announces any more; never those the user added.
+selectAbandoned:
+SELECT epg_source.id FROM epg_source
+WHERE epg_source.announced_by IS NOT NULL
+AND NOT EXISTS (SELECT 1 FROM source WHERE source.id = epg_source.announced_by)
+AND NOT EXISTS (SELECT 1 FROM source_epg WHERE source_epg.epg_source_id = epg_source.id);
+
+updateSettings:
+UPDATE epg_source SET offset_minutes = ?, refresh_interval_ms = ?, updated_at = ? WHERE id = ?;
+
+-- What tells when each guide is due. A guide no source uses has nothing to keep: it is not downloaded.
+selectPlans:
+SELECT id, refresh_interval_ms, last_refreshed_at, last_checked_at, failures FROM epg_source
+WHERE EXISTS (SELECT 1 FROM source_epg WHERE source_epg.epg_source_id = epg_source.id)
+ORDER BY created_at, id;
+
+updateRefreshed:
+UPDATE epg_source SET last_refreshed_at = :at, last_checked_at = :at, failures = 0, failure = NULL WHERE id = :id;
+
+updateValidators:
+UPDATE epg_source SET etag = ?, last_modified = ? WHERE id = ?;
+
+-- The guides of a source, whose needs may have changed: each is to be downloaded whole at its next import.
+forgetValidatorsOf:
+UPDATE epg_source SET etag = NULL, last_modified = NULL WHERE id IN (SELECT epg_source_id FROM source_epg WHERE source_id = ?);
+
+forgetAllValidators:
+UPDATE epg_source SET etag = NULL, last_modified = NULL;
+
+updateFailed:
+UPDATE epg_source SET last_checked_at = ?, failures = ?, failure = ? WHERE id = ?;
+
+-- A channel needs programmes that were not kept: to be downloaded again, whole, the server seeing no change in it.
+expire:
+UPDATE epg_source SET etag = NULL, last_modified = NULL, last_refreshed_at = NULL WHERE id = ?;
+
+-- The same, without the wait after the last import; that of a guide that fails stays.
+expireNow:
+UPDATE epg_source
+SET etag = NULL, last_modified = NULL, last_refreshed_at = NULL, last_checked_at = CASE WHEN failures = 0 THEN NULL ELSE last_checked_at END
+WHERE id = ?;
+
+-- What the last fetch gave spoke of the previous address.
+replaceAddress:
+UPDATE epg_source
+SET host = ?, url_cipher = ?, announced_by = ?, etag = NULL, last_modified = NULL, last_checked_at = NULL, last_refreshed_at = NULL, failures = 0,
+    failure = NULL
+WHERE id = ?;
+
+updateAnnouncedBy:
+UPDATE epg_source SET announced_by = ? WHERE id = ?;
+
+deleteById:
+DELETE FROM epg_source WHERE id = ?;
