@@ -1,0 +1,48 @@
+-- qorvel:profile-scoped
+-- Where each profile stopped a movie, a row per movie. Of this device. Never an address nor an account identifier: a movie is
+-- known by its key. The duration is null while the player did not know it.
+CREATE TABLE movie_resume (
+    profile_id TEXT NOT NULL REFERENCES profile(id),
+    source_id TEXT NOT NULL REFERENCES source(id),
+    movie_key TEXT NOT NULL,
+    position_ms INTEGER NOT NULL,
+    duration_ms INTEGER,
+    -- In milliseconds UTC.
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (profile_id, source_id, movie_key)
+) WITHOUT ROWID;
+
+CREATE INDEX movie_resume_by_date ON movie_resume(profile_id, updated_at);
+
+-- INSERT OR REPLACE: no UPSERT on Android 7 (SQLite 3.9).
+write:
+INSERT OR REPLACE INTO movie_resume (profile_id, source_id, movie_key, position_ms, duration_ms, updated_at) VALUES (?, ?, ?, ?, ?, ?);
+
+selectOne:
+SELECT position_ms, duration_ms, updated_at FROM movie_resume WHERE profile_id = ? AND source_id = ? AND movie_key = ?;
+
+-- The latest first.
+selectLatest:
+SELECT * FROM movie_resume WHERE profile_id = ? ORDER BY updated_at DESC LIMIT ?;
+
+-- The movies of a source a profile stopped, the latest first, as the catalogue has them now: one it no longer has is left out.
+selectBegun:
+SELECT movie.key, movie.name, movie.category_key, movie.extension, movie_resume.position_ms, movie_resume.duration_ms, movie_resume.updated_at
+FROM movie_resume
+JOIN movie ON movie.source_id = movie_resume.source_id AND movie.key = movie_resume.movie_key
+WHERE movie_resume.profile_id = ? AND movie_resume.source_id = ?
+ORDER BY movie_resume.updated_at DESC, movie.key;
+
+deleteOne:
+DELETE FROM movie_resume WHERE profile_id = ? AND source_id = ? AND movie_key = ?;
+
+-- Of every profile.
+deleteBySource:
+DELETE FROM movie_resume WHERE source_id = ? AND profile_id IN (SELECT id FROM profile);
+
+deleteByProfile:
+DELETE FROM movie_resume WHERE profile_id = ?;
+
+-- With its date, under the name every table gives it.
+selectRow:
+SELECT * FROM movie_resume WHERE profile_id = ? AND source_id = ? AND movie_key = ?;
