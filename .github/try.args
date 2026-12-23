@@ -1,0 +1,13 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*GuideOrganizingTest
+--tests
+*GuidePlaylistsTest
+--tests
+*GuideScreenTest
+--tests
+*GuideJourneysTest
+--tests
+*GuideNumberTest
+--tests
+*GuideFluencyTest
