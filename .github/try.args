@@ -1,0 +1,17 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*PlaylistInTheWindowTest
+--tests
+*tv.guide*
+--tests
+*GuideFromLive*
+--tests
+*InsetStreams*
+--tests
+*WatchScreensTest
+--tests
+*tv.channels*
+--tests
+*ReplayFromList*
+--tests
+*RailJourneys*
