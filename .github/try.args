@@ -1,0 +1,16 @@
+:ui-app:jvmTest
+--tests
+*ProgrammesPlaceTest
+--tests
+*AppData*Test
+--tests
+*ui.live.LiveSessionTest
+--tests
+*FullscreenTest
+--tests
+*LiveSurfaceTest
+--tests
+*ChannelListReducerTest
+--tests
+*HardcodedTextTest
+:app-mobile:testDebugUnitTest
