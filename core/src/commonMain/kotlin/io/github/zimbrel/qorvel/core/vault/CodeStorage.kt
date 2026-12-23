@@ -1,0 +1,66 @@
+package io.github.zimbrel.qorvel.core.vault
+
+import io.github.zimbrel.qorvel.core.crypto.Identifier
+import io.github.zimbrel.qorvel.core.crypto.RecoveryKeys
+import io.github.zimbrel.qorvel.core.crypto.StorageOrigin
+import io.github.zimbrel.qorvel.core.crypto.sha256
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration.Companion.seconds
+
+/** What a storage said of a change of the words. */
+internal enum class CodeOnStorage {
+    /** The vault is found with the new words, and no longer with the former ones. */
+    TAKEN,
+
+    /** Nothing changed: another keyring came first, or the former words are not those that the storage knows. */
+    REFUSED,
+
+    /** It did not answer, and may have taken it or be about to. */
+    UNKNOWN,
+}
+
+/**
+ * The storage of the vault, at [origin] as `format-v1.md` § 2 writes it, that is to know the vault by its new words. [IllegalArgumentException] when that is
+ * no origin. The storage is shown the token of the former words and given the hash of the new one: no word, nor any key, leaves the device.
+ */
+class CodeStorage(private val storage: RecoveryStorage, origin: String) {
+    private val origin = StorageOrigin(origin)
+
+    /** Puts [next] in force after the version [expected], with the token of [new] in the place of that of [former]: both or neither. */
+    internal suspend fun change(vault: Identifier, expected: Long, next: ByteArray, former: RecoveryKeys, new: RecoveryKeys): CodeOnStorage {
+        val formerToken = tokenOf(former)
+        val newToken = tokenOf(new)
+        try {
+            val isTaken = answerOf { storage.changeCode("$vault", expected, next, formerToken, sha256(newToken)) }
+            if (isTaken == true) return CodeOnStorage.TAKEN
+            // An answer may have been lost, that of a former try too: the former token is unknown since.
+            val found = answerOf { Found(storage.findVault(newToken)) } ?: return CodeOnStorage.UNKNOWN
+            return when {
+                found.vault == "$vault" -> CodeOnStorage.TAKEN
+                isTaken == null -> CodeOnStorage.UNKNOWN
+                else -> CodeOnStorage.REFUSED
+            }
+        } finally {
+            formerToken.fill(0)
+            newToken.fill(0)
+        }
+    }
+
+    private class Found(val vault: String?)
+
+    private fun tokenOf(words: RecoveryKeys): ByteArray = words.storeToken(origin).use { secret -> secret.read { it.copyOf() } }
+
+    /** Null when the storage did not answer in time, or not as it should. */
+    private suspend fun <T : Any> answerOf(ask: suspend () -> T): T? = try {
+        withTimeout(ANSWER_TIMEOUT) { ask() }
+    } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
+        null
+    }
+
+    private companion object {
+        val ANSWER_TIMEOUT = 30.seconds
+    }
+}
