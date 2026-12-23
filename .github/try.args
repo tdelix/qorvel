@@ -1,0 +1,8 @@
+:core:allTests
+:shared:jvmTest
+:shared:jsTestClasses
+:server:test
+:spec-store:test
+:sync-client:test
+:player:allTests
+-Pqorvel.recordScreenshots

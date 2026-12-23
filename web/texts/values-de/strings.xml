@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_label">Navigation</string>
+    <string name="nav_home">Übersicht</string>
+    <string name="nav_list">Senderliste</string>
+    <string name="nav_search">Suche</string>
+    <string name="nav_manage">Verwalten</string>
+    <string name="nav_back">Zurück</string>
+    <string name="search_field">Sender oder Einstellung suchen…</string>
+    <string name="search_close">Suche schließen</string>
+    <string name="site_not_paired">Diese Seite ist noch nicht mit Ihrem Fernseher verbunden.</string>
+    <string name="site_theme">Design der Seite</string>
+    <string name="site_theme_dark">Dunkel</string>
+    <string name="site_theme_light">Hell</string>
+    <string name="refused_insecure">QorveL funktioniert nur über HTTPS, und diese Adresse beginnt mit http://. Öffnen Sie die Seite über ihre https://-Adresse.</string>
+    <string name="refused_browser">Dieser Browser ist zu alt für QorveL. Aktualisieren Sie ihn oder verwenden Sie Chrome oder Edge 137, Firefox 130, Safari 17 oder eine neuere Version.</string>
+    <string name="site_update">Aktualisieren</string>
+    <string name="site_pair_title">Diese Seite verbinden</string>
+    <string name="site_pair_aim">Richten Sie die Kamera auf den Code am Fernseher</string>
+    <string name="site_pair_private">Die Kamera öffnet sich direkt hier, und ihr Bild verlässt dieses Gerät nie.</string>
+    <string name="site_pair_other_code">Das ist kein Code von QorveL. Richten Sie die Kamera auf den Code am Fernseher.</string>
+    <string name="site_pair_no_camera">Die Kamera kann nicht verwendet werden. Erlauben Sie sie im Browser, oder geben Sie den kurzen Code vom Fernseher ein.</string>
+    <string name="site_pair_use_short">Kurzen Code eingeben</string>
+    <string name="site_pair_use_camera">Kamera verwenden</string>
+    <string name="site_pair_short">Kurzer Code am Fernseher</string>
+    <string name="site_pair_short_wrong">Der Code hat 10 Buchstaben und Ziffern, nie I, O, 0 oder 1.</string>
+    <string name="site_pair_read">Der Code des Fernsehers wurde gelesen.</string>
+    <string name="site_pair_no_reader">Der Codeleser konnte nicht heruntergeladen werden. Versuchen Sie die Kamera erneut mit Netzwerk, oder geben Sie den kurzen Code ein.</string>
+    <string name="site_pair_trust">Wer den Server dieser Seite betreibt, kann Ihren ganzen Tresor lesen, sobald sie verbunden ist. Verbinden Sie sie nur, wenn es Ihr eigener Server ist oder der einer Person, der Sie den Tresor anvertrauen würden.</string>
+</resources>
