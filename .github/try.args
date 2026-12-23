@@ -1,0 +1,6 @@
+:shared:jvmTest
+--tests
+*OverlayStateTest.theS*
+:core:jvmTest
+--tests
+*ListForReadersTest*
