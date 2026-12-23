@@ -1,0 +1,8 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*MeasureOnceTest
+--tests
+*PanelMeasureTest
+--tests
+*GuideOrganizingTest
+-Pqorvel.recordScreenshots
