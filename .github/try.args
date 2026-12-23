@@ -1,0 +1,13 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*PlaylistsInTheListTest
+--tests
+*PlaylistGroupsTest
+--tests
+*PlaylistWriterTest
+--tests
+*PlaylistMenuTest
+--tests
+*ResourcesParity*
+--tests
+*HardcodedText*
