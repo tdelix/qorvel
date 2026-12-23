@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_label">Navigatie</string>
+    <string name="nav_home">Start</string>
+    <string name="nav_list">Lijst</string>
+    <string name="nav_search">Zoeken</string>
+    <string name="nav_manage">Beheren</string>
+    <string name="nav_back">Terug</string>
+    <string name="search_field">Zoek een zender, een instelling…</string>
+    <string name="search_close">Zoeken sluiten</string>
+    <string name="site_not_paired">Deze site is nog niet aan uw tv gekoppeld.</string>
+    <string name="site_theme">Thema van de site</string>
+    <string name="site_theme_dark">Donker</string>
+    <string name="site_theme_light">Licht</string>
+    <string name="refused_insecure">QorveL werkt alleen via HTTPS en dit adres begint met http://. Open de site via het https://-adres.</string>
+    <string name="refused_browser">Deze browser is te oud voor QorveL. Werk hem bij of gebruik Chrome of Edge 137, Firefox 130, Safari 17 of een latere versie.</string>
+    <string name="site_update">Bijwerken</string>
+    <string name="site_pair_title">Deze site koppelen</string>
+    <string name="site_pair_aim">Richt op de code op de tv</string>
+    <string name="site_pair_private">De camera opent hier, en het beeld verlaat dit apparaat nooit.</string>
+    <string name="site_pair_other_code">Dit is geen code van QorveL. Richt op de code op de tv.</string>
+    <string name="site_pair_no_camera">De camera kan niet worden gebruikt. Sta ze toe in de browser, of typ de korte code op de tv.</string>
+    <string name="site_pair_use_short">De korte code typen</string>
+    <string name="site_pair_use_camera">De camera gebruiken</string>
+    <string name="site_pair_short">Korte code op de tv</string>
+    <string name="site_pair_short_wrong">De code telt 10 letters en cijfers, nooit I, O, 0 of 1.</string>
+    <string name="site_pair_read">De code van de tv is gelezen.</string>
+    <string name="site_pair_no_reader">De codelezer kon niet worden gedownload. Probeer de camera opnieuw met het netwerk, of typ de korte code.</string>
+    <string name="site_pair_trust">Wie de server van deze site beheert, kan uw hele kluis lezen zodra de site gekoppeld is. Koppel ze alleen als die server van u is, of van iemand aan wie u de kluis zou toevertrouwen.</string>
+    <string name="site_source_waiting">“%1$s” wacht op een tv</string>
+    <string name="site_source_waiting_how">Zet een tv aan om de zenders te publiceren.</string>
+    <string name="site_source_unreadable">De zenders van “%1$s” zijn onleesbaar</string>
+    <string name="site_source_unreadable_how">Wat gepubliceerd is, heeft de controles niet doorstaan. Er wordt niets van getoond.</string>
+    <string name="site_list_rank">Rangschikken op</string>
+    <string name="site_list_jump">Ga naar</string>
+    <string name="site_profile_ask">Welk profiel openen?</string>
+</resources>
