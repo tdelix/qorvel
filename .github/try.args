@@ -1,0 +1,6 @@
+:core:jvmTest
+:player:allTests
+:ui-app:jvmTest
+:app-tv:testGithubDebugUnitTest
+:app-mobile:testDebugUnitTest
+--continue
