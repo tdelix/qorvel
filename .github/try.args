@@ -1,0 +1,15 @@
+:ui-app:jvmTest
+--tests
+*TvPlaceTest
+--tests
+*ItemMenuTest
+--tests
+*HiddenItemsAppDataTest
+--tests
+*FullscreenTest
+--tests
+*ProgrammesPlaceTest
+:app-mobile:testDebugUnitTest
+--tests
+*MobileLiveTest
+--continue
