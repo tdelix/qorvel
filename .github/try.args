@@ -1,0 +1,4 @@
+:core:jvmTest
+--tests
+*VariantStoreTest.measured
+-i
