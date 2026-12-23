@@ -1,0 +1,9 @@
+:core:jvmTest
+--tests
+*VaultRestoreTest*
+--tests
+*OutboxTest*
+--tests
+*HouseholdVaultTest*
+--tests
+*ChangeJournalTest*
