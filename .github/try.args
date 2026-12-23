@@ -1,0 +1,6 @@
+:ui-app:jvmTest
+--tests
+*AppDataPlaybackTest
+:app-mobile:testDebugUnitTest
+--tests
+*MobileLiveTest
