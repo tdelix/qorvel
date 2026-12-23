@@ -1,0 +1,9 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*GuidePlaylistsTest
+--tests
+*PlaylistsInTheListTest
+--tests
+*LastPlaylist*
+--tests
+*ChannelListCursor*
