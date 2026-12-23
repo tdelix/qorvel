@@ -1,0 +1,1608 @@
+package io.github.zimbrel.qorvel.tv
+
+import android.content.Context
+import android.content.pm.PackageInfo
+import android.database.sqlite.SQLiteDatabaseCorruptException
+import android.database.sqlite.SQLiteException
+import android.database.sqlite.SQLiteFullException
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
+import android.view.Surface
+import app.cash.sqldelight.db.SqlDriver
+import io.github.zimbrel.qorvel.core.classify.RatedProgramme
+import io.github.zimbrel.qorvel.core.db.BegunMovie
+import io.github.zimbrel.qorvel.core.db.BegunSeries
+import io.github.zimbrel.qorvel.core.db.CategoryArrangementStore
+import io.github.zimbrel.qorvel.core.db.ChannelClassifier
+import io.github.zimbrel.qorvel.core.db.ChannelGuide
+import io.github.zimbrel.qorvel.core.db.ChannelStore
+import io.github.zimbrel.qorvel.core.db.EpisodeResumeStore
+import io.github.zimbrel.qorvel.core.db.MovieResume
+import io.github.zimbrel.qorvel.core.db.MovieResumeStore
+import io.github.zimbrel.qorvel.core.db.MovieStore
+import io.github.zimbrel.qorvel.core.db.SeriesStore
+import kotlinx.coroutines.flow.catch
+import io.github.zimbrel.qorvel.core.series.SeriesEpisodes
+import io.github.zimbrel.qorvel.core.db.DeviceSettingStore
+import io.github.zimbrel.qorvel.core.db.DriverFactory
+import io.github.zimbrel.qorvel.core.db.EffectiveListStore
+import io.github.zimbrel.qorvel.core.db.EffectiveListUpkeep
+import io.github.zimbrel.qorvel.core.db.EndingSubscription
+import io.github.zimbrel.qorvel.core.db.EpgMatchStore
+import io.github.zimbrel.qorvel.core.db.FoundProgrammes
+import io.github.zimbrel.qorvel.core.db.GuideContentStore
+import io.github.zimbrel.qorvel.core.db.GuideGaps
+import io.github.zimbrel.qorvel.core.db.GuideOffer
+import io.github.zimbrel.qorvel.core.db.GuideRows
+import io.github.zimbrel.qorvel.core.db.GuideSearch
+import io.github.zimbrel.qorvel.core.db.GuideStore
+import io.github.zimbrel.qorvel.core.db.GuideWindow
+import io.github.zimbrel.qorvel.core.db.GuideWindows
+import io.github.zimbrel.qorvel.core.db.ListedProgramme
+import io.github.zimbrel.qorvel.core.db.OnAir
+import io.github.zimbrel.qorvel.core.db.ReminderEnd
+import io.github.zimbrel.qorvel.core.db.ReminderStore
+import io.github.zimbrel.qorvel.core.db.RenameProposal
+import io.github.zimbrel.qorvel.core.db.RenameProposalStore
+import io.github.zimbrel.qorvel.core.db.SetAsideCopy
+import io.github.zimbrel.qorvel.core.db.SetAsideException
+import io.github.zimbrel.qorvel.core.db.ShownProgramme
+import io.github.zimbrel.qorvel.core.db.SourceRegistry
+import io.github.zimbrel.qorvel.core.db.SourceStore
+import io.github.zimbrel.qorvel.core.db.SubscriptionNotices
+import io.github.zimbrel.qorvel.core.db.QorvelDatabase
+import io.github.zimbrel.qorvel.core.db.WatchHistoryStore
+import io.github.zimbrel.qorvel.core.db.createDatabase
+import io.github.zimbrel.qorvel.core.device.EngineChoice
+import io.github.zimbrel.qorvel.core.device.EngineChoiceStore
+import io.github.zimbrel.qorvel.core.device.RenderLevel
+import io.github.zimbrel.qorvel.core.device.RenderLevelStore
+import io.github.zimbrel.qorvel.core.device.RenderSetting
+import io.github.zimbrel.qorvel.core.device.IdleStopStore
+import io.github.zimbrel.qorvel.core.device.LastPlaylistStore
+import io.github.zimbrel.qorvel.core.device.ResumePlace
+import io.github.zimbrel.qorvel.core.device.ResumeStore
+import io.github.zimbrel.qorvel.core.device.ScreenMarginStore
+import io.github.zimbrel.qorvel.core.device.StartScreen
+import io.github.zimbrel.qorvel.core.device.StartScreenStore
+import io.github.zimbrel.qorvel.core.epg.ShortGuides
+import io.github.zimbrel.qorvel.core.device.LevelProposals
+import io.github.zimbrel.qorvel.core.device.ofLine
+import io.github.zimbrel.qorvel.core.log.Journal
+import io.github.zimbrel.qorvel.core.model.ChannelRanking
+import io.github.zimbrel.qorvel.core.model.GroupMode
+import io.github.zimbrel.qorvel.core.net.HostPacer
+import io.github.zimbrel.qorvel.core.net.NetClient
+import io.github.zimbrel.qorvel.core.net.NetConfig
+import io.github.zimbrel.qorvel.core.net.NetException
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.core.overlay.DeviceIdStore
+import io.github.zimbrel.qorvel.core.overlay.DeviceSettingHlcStore
+import io.github.zimbrel.qorvel.core.overlay.HlcResult
+import io.github.zimbrel.qorvel.core.overlay.HybridLogicalClock
+import io.github.zimbrel.qorvel.core.overlay.ListLayout
+import io.github.zimbrel.qorvel.core.overlay.OverlayEditor
+import io.github.zimbrel.qorvel.core.overlay.OverlaySecrets
+import io.github.zimbrel.qorvel.core.overlay.OverlaySetStore
+import io.github.zimbrel.qorvel.core.overlay.OverlayStore
+import io.github.zimbrel.qorvel.core.profile.Pin
+import io.github.zimbrel.qorvel.core.profile.PinPass
+import io.github.zimbrel.qorvel.core.profile.ProfileChange
+import io.github.zimbrel.qorvel.core.profile.ProfilePins
+import io.github.zimbrel.qorvel.core.profile.ProfileStore
+import io.github.zimbrel.qorvel.core.profile.ViewerProfile
+import io.github.zimbrel.qorvel.core.refresh.AnnouncedGuides
+import io.github.zimbrel.qorvel.core.refresh.GuideImportResult
+import io.github.zimbrel.qorvel.core.refresh.GuideImporter
+import io.github.zimbrel.qorvel.core.refresh.RefreshPlan
+import io.github.zimbrel.qorvel.core.refresh.SourceImporter
+import io.github.zimbrel.qorvel.core.refresh.SourceSetup
+import io.github.zimbrel.qorvel.core.refresh.refreshPlan
+import io.github.zimbrel.qorvel.core.remote.MappingImport
+import io.github.zimbrel.qorvel.core.remote.RemoteStore
+import io.github.zimbrel.qorvel.core.search.SearchQuery
+import io.github.zimbrel.qorvel.core.secret.AesGcmCipher
+import io.github.zimbrel.qorvel.core.secret.CipherSecretVault
+import io.github.zimbrel.qorvel.core.secret.DeviceKey
+import io.github.zimbrel.qorvel.core.secret.KeystoreCipher
+import io.github.zimbrel.qorvel.core.secret.VaultStorage
+import io.github.zimbrel.qorvel.core.secret.openSecretVault
+import io.github.zimbrel.qorvel.core.sources.MovieDetails
+import io.github.zimbrel.qorvel.core.sources.ReadEpisode
+import io.github.zimbrel.qorvel.core.sources.SourceReaders
+import io.github.zimbrel.qorvel.core.sources.xmltv.XmltvException
+import io.github.zimbrel.qorvel.core.sources.xmltv.XmltvReader
+import io.github.zimbrel.qorvel.core.update.UpdateChannel
+import io.github.zimbrel.qorvel.core.update.UpdateChannelStore
+import io.github.zimbrel.qorvel.core.update.UpdateCheck
+import io.github.zimbrel.qorvel.core.update.UpdateChecker
+import io.github.zimbrel.qorvel.tv.channels.ChannelLists
+import io.github.zimbrel.qorvel.tv.channels.ListSections
+import io.github.zimbrel.qorvel.tv.device.AndroidHardwareSources
+import io.github.zimbrel.qorvel.tv.device.HardwareProbe
+import io.github.zimbrel.qorvel.tv.device.Preparation
+import io.github.zimbrel.qorvel.tv.device.RenderLevelSetup
+import io.github.zimbrel.qorvel.tv.groups.GroupsSource
+import io.github.zimbrel.qorvel.tv.logo.Logo
+import io.github.zimbrel.qorvel.tv.logo.LogoLoader
+import io.github.zimbrel.qorvel.tv.logo.Logos
+import io.github.zimbrel.qorvel.tv.movies.MovieCatalogues
+import io.github.zimbrel.qorvel.tv.movies.TakeBack
+import io.github.zimbrel.qorvel.tv.movies.posterBudget
+import io.github.zimbrel.qorvel.tv.movies.posterGate
+import io.github.zimbrel.qorvel.tv.organize.GestureEnd
+import io.github.zimbrel.qorvel.tv.organize.GestureWriter
+import io.github.zimbrel.qorvel.tv.organize.ListOrganizer
+import io.github.zimbrel.qorvel.tv.organize.MenuAction
+import io.github.zimbrel.qorvel.tv.organize.OrganizeGesture
+import io.github.zimbrel.qorvel.tv.organize.Unlocked
+import io.github.zimbrel.qorvel.tv.player.PlaybackEngine
+import io.github.zimbrel.qorvel.tv.player.StreamGate
+import io.github.zimbrel.qorvel.tv.player.timeshift.SegmentRing
+import io.github.zimbrel.qorvel.tv.profiles.ForgottenPin
+import io.github.zimbrel.qorvel.tv.profiles.PinSource
+import io.github.zimbrel.qorvel.tv.profiles.PinWay
+import io.github.zimbrel.qorvel.tv.profiles.wayPast
+import io.github.zimbrel.qorvel.tv.reminders.ReminderSource
+import io.github.zimbrel.qorvel.tv.remote.RemoteControls
+import io.github.zimbrel.qorvel.core.export.ChannelListExport
+import io.github.zimbrel.qorvel.core.overlay.CategoryArrangement
+import io.github.zimbrel.qorvel.core.overlay.ProfileOverlay
+import io.github.zimbrel.qorvel.core.overlay.TitleKind
+import io.github.zimbrel.qorvel.tv.remote.RemoteTouches
+import io.github.zimbrel.qorvel.tv.remote.controls
+import io.github.zimbrel.qorvel.tv.remote.save
+import io.github.zimbrel.qorvel.tv.settings.SettingEnd
+import io.github.zimbrel.qorvel.tv.sources.AccountParts
+import io.github.zimbrel.qorvel.tv.sources.DataFailure
+import io.github.zimbrel.qorvel.tv.sources.SourceAccounts
+import io.github.zimbrel.qorvel.tv.sources.SourceFlow
+import io.github.zimbrel.qorvel.tv.sources.SourceManager
+import io.github.zimbrel.qorvel.tv.sources.SourceParts
+import io.github.zimbrel.qorvel.tv.sources.SourcePlaybacks
+import io.github.zimbrel.qorvel.tv.sources.localDay
+import io.github.zimbrel.qorvel.tv.crash.CrashReports
+import io.github.zimbrel.qorvel.tv.tests.TestTools
+import io.github.zimbrel.qorvel.tv.ui.language.ProfileLanguage
+import io.github.zimbrel.qorvel.tv.ui.language.TrackLanguages
+import io.github.zimbrel.qorvel.tv.ui.theme.ChosenColors
+import io.github.zimbrel.qorvel.tv.update.SelfUpdate
+import io.github.zimbrel.qorvel.tv.update.UpdateFlow
+import io.github.zimbrel.qorvel.tv.update.versionCodeOf
+import io.github.zimbrel.qorvel.tv.work.BehindTheScreen
+import io.github.zimbrel.qorvel.tv.work.ForegroundRefreshTasks
+import io.github.zimbrel.qorvel.tv.work.PlaybackPriority
+import io.github.zimbrel.qorvel.tv.work.RefreshEnd
+import io.github.zimbrel.qorvel.tv.work.RefreshSchedule
+import io.github.zimbrel.qorvel.tv.work.RefreshTasks
+import io.github.zimbrel.qorvel.tv.work.Refreshed
+import io.github.zimbrel.qorvel.tv.work.endOf
+import java.io.File
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.io.files.Path
+import okhttp3.OkHttpClient
+
+/**
+ * The app's long-lived dependencies, built once by [QorvelApplication].
+ *
+ * @param ioDispatcher where the network and the database run; never the main thread.
+ * @param buildTime the build's fixed date ([BuildInfo]), floor of the clock guards.
+ * @param openDriver opens the file of the database; replaced in tests by one that fails.
+ * @param deviceKey the vault's device key; the Keystore one, replaced in tests by one that fails.
+ * @param updateApiUrl where releases are read, asked at each check; the GitHub API, a local server in tests, none in a build a store
+ *   updates.
+ * @param refreshTasks keeps the tasks that refresh the sources, and those of the guides; null for those of this process, which run
+ *   while the app is in front.
+ * @param startsInFront whether the app counts as in front before a screen says so; not in the app, whose process may start
+ *   without one.
+ * @param elapsed the time since the device started, sleep included; never its hour, which may be changed.
+ */
+class AppGraph(
+    context: Context,
+    internal val ioDispatcher: CoroutineDispatcher,
+    val clock: Clock,
+    val buildTime: Instant,
+    private val databaseName: String = DriverFactory.DATABASE_NAME,
+    private val openDriver: (DriverFactory) -> SqlDriver = DriverFactory::createDriver,
+    private val deviceKey: DeviceKey = KeystoreCipher(),
+    private val updateApiUrl: () -> String? = { UpdateChecker.GITHUB_API },
+    private val refreshTasks: (Context, Refreshed) -> RefreshTasks? = { _, _ -> null },
+    startsInFront: Boolean = true,
+    val elapsed: () -> Duration = { SystemClock.elapsedRealtime().milliseconds },
+) : AutoCloseable {
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
+
+    // The vault's values once it is open: until then the journal knows no secret, and is told no address either.
+    @Volatile
+    private var vaultValues: () -> Set<String> = { emptySet() }
+
+    /** What the app writes of itself, kept in memory for a crash report: hosts and ids of channels, never an address nor a credential. */
+    val journal = Journal({ vaultValues() }, clock)
+
+    private val front = MutableStateFlow(startsInFront)
+
+    /**
+     * Whether a screen of the app is in front. Behind another app, which may use the same accounts, nothing is asked of a provider:
+     * no request starts, those under way stop, and so do the refreshes.
+     */
+    val inFront: StateFlow<Boolean> = front
+
+    /** A screen of the app came in front, or went behind another app. */
+    fun setInFront(isInFront: Boolean) {
+        front.value = isInFront
+    }
+
+    /**
+     * Where the guides are read, stored and matched, and the channels classified: nobody waits for it, and it may run while something
+     * plays.
+     */
+    private val behind = BehindTheScreen(ioDispatcher)
+
+    /**
+     * The one OkHttp of the app, built after Conscrypt was installed. Ktor derives its engine's client
+     * from it (same pool and dispatcher), which the logos go through; the streams of Media3 too, with a pool of their own. Never
+     * shut down here.
+     */
+    val okHttp: OkHttpClient = OkHttpClient()
+
+    /** Spares each server a burst, of requests and streams together. */
+    private val pacer = HostPacer()
+
+    /** Shared by every engine: one stream at a time, app-wide, and none beside a connection that waits idle in the pool of [okHttp]. */
+    val streamGate = StreamGate(pacer, closeIdle = okHttp.connectionPool::evictAll)
+
+    /** The shared HTTP client; its [NetClient.close] releases Ktor only, never [okHttp]. */
+    val net: NetClient = NetClient(okHttp, NetConfig(appVersion = versionName()), ioDispatcher, inFront, pacer)
+
+    /** The languages of the profile in use, read each time the database opens: known before any screen that waits for it. */
+    val language: ProfileLanguage = ProfileLanguage()
+
+    private val inUse = MutableStateFlow<ViewerProfile?>(null)
+
+    /** The profile in use, null until the database is open. */
+    val profile: StateFlow<ViewerProfile?> = inUse.asStateFlow()
+
+    private val colorsInUse = MutableStateFlow(ChosenColors())
+
+    /** The colours of the profile in use; the original ones until the database is open. */
+    val colors: StateFlow<ChosenColors> = colorsInUse.asStateFlow()
+
+    private val adultsOpen = MutableStateFlow<PinPass?>(null)
+
+    /**
+     * What shows the adult channels of the profile in use, null as long as they are hidden: from each start, and again once the profile or
+     * the app is left. Kept nowhere. The screens that show channels are to be made again each time it changes.
+     */
+    val adults: StateFlow<PinPass?> = adultsOpen.asStateFlow()
+
+    fun showAdults(pass: PinPass) {
+        adultsOpen.value = pass
+    }
+
+    fun hideAdults() {
+        adultsOpen.value = null
+    }
+
+    private fun take(profiles: ProfileStore) {
+        language.read(profiles)
+        val current = profiles.current()
+        // Before the next one shows; nor are they to be found open when coming back to the one before.
+        if (inUse.value?.id != current.id) hideAdults()
+        inUse.value = current
+        colorsInUse.value = ChosenColors.of(current.accent, current.background)
+    }
+
+    /** The languages of the tracks that the profile in use wants to be played. */
+    fun trackLanguages(): TrackLanguages = language.tracks(deviceLanguages())
+
+    /** The same, now and each time they change, for what plays already. */
+    val trackLanguagesInUse: Flow<TrackLanguages> = language.followTracks(::deviceLanguages)
+
+    /**
+     * The local database, opened by [start] on [ioDispatcher] with the default profile in it. Whatever
+     * needs it is an [Opening] too: after a failure, the next to ask tries again, down to the database.
+     */
+    val database: Opening<QorvelDatabase> = Opening(scope) {
+        val driver = openDriver(DriverFactory(appContext, databaseName))
+        try {
+            createDatabase(driver).also {
+                val profiles = ProfileStore(it, clock)
+                profiles.ensureDefault()
+                take(profiles)
+                marginInUse.value = ScreenMarginStore(DeviceSettingStore(it, clock)).load()
+                idleStopInUse.value = IdleStopStore(DeviceSettingStore(it, clock)).load()
+                enginesInUse.value = EngineChoiceStore(DeviceSettingStore(it, clock)).all()
+                startInUse.value = StartScreenStore(DeviceSettingStore(it, clock)).load()
+                RemoteStore(DeviceSettingStore(it, clock)).let { store ->
+                    remoteInUse.value = store.controls()
+                    remoteTroubleToTell.value = store.trouble()
+                }
+            }
+        } catch (e: Exception) {
+            // The next try opens the file anew: this connection must not stay on it.
+            driver.close()
+            throw e
+        }
+    }
+
+    /**
+     * The secret vault, opened by [start] after the database. Its [CipherSecretVault.storage] says
+     * whether the Keystore opened the vault's data key: in MEMORY_ONLY, the app says so and asks secrets again.
+     */
+    val vault: Opening<CipherSecretVault> = Opening(scope) {
+        val database = database.await()
+        openSecretVault(deviceKey, AesGcmCipher, SourceStore(database, clock), DeviceSettingStore(database, clock), ioDispatcher).also { vault ->
+            vaultValues = vault::knownValues
+            // Left for another launch rather than lost with the key of this one; they read in clear as well.
+            if (vault.storage == VaultStorage.ENCRYPTED_ROWS) {
+                orElse("encryption of the logos", Unit) { OverlaySecrets(database, vault, ioDispatcher).sealStored() }
+            }
+        }
+    }
+
+    /** The one way to add, change and delete sources: imports rely on there being no other. */
+    val sources: Opening<SourceRegistry> = Opening(scope) {
+        SourceRegistry(SourceStore(database.await(), clock), vault.await(), ioDispatcher)
+    }
+
+    /** The cached groups and channels of the sources. */
+    val channels: Opening<ChannelStore> = Opening(scope) {
+        ChannelStore(database.await(), vault.await(), ioDispatcher)
+    }
+
+    /** The cached movie catalogues of the sources; nothing reads them from a provider before the movies are asked for. */
+    val movies: Opening<MovieStore> = Opening(scope) {
+        MovieStore(database.await(), vault.await(), clock, ioDispatcher)
+    }
+
+    /** The same of their series, with the episodes of those that were opened. */
+    val series: Opening<SeriesStore> = Opening(scope) {
+        SeriesStore(database.await(), vault.await(), clock, ioDispatcher)
+    }
+
+    /**
+     * The one factory of readers: its folder admits no other. Internal cache, never the external one: a list
+     * is written there with its credentials in clear.
+     */
+    private val readers = SourceReaders(net, Path(File(appContext.cacheDir, LIST_FOLDER).path), clock, ioDispatcher)
+
+    /**
+     * Imports the sources. Opening it deletes the lists a killed process left, then reads again those stored by older rules, without
+     * any request.
+     */
+    val importer: Opening<SourceImporter> = Opening(scope) {
+        SourceImporter(sources.await(), channels.await(), guideMatches.await(), announcedGuides.await(), readers, clock, ioDispatcher, versionName())
+            .also {
+                it.purgeOrphans()
+                it.replayStoredLists()
+            }
+    }
+
+    /**
+     * The folder of the pause buffer, emptied of what a killed process left: its segments would hold the storage until the next
+     * pause. A ring is built there only once it is open.
+     */
+    internal val timeshiftFolder: Opening<File> = Opening(scope) {
+        File(appContext.cacheDir, TIMESHIFT_FOLDER).also { SegmentRing.purge(it) }
+    }
+
+    /** Plans the refreshes of the sources. Opening it follows them from then on. */
+    private val refreshes: Opening<RefreshSchedule> = Opening(scope) {
+        schedule(Refreshed.SOURCE, sources.await().observe().map { sources -> sources.map { it.refreshPlan() } })
+    }
+
+    /** Plans those of the guides, in the same way. */
+    private val guideRefreshes: Opening<RefreshSchedule> = Opening(scope) {
+        schedule(Refreshed.GUIDE, guides.await().observePlans())
+    }
+
+    private fun schedule(kind: Refreshed, plans: Flow<List<RefreshPlan>>) =
+        RefreshSchedule(plans, refreshTasks(appContext, kind) ?: ForegroundRefreshTasks(scope, inFront, clock) { refresh(kind, it) }, clock)
+            .also { scope.launch { it.follow() } }
+
+    internal val priority = PlaybackPriority()
+
+    /**
+     * The scheduled refresh of [sourceId], through the one [importer]. It asks nothing of a source that is not late, and gives
+     * way to what plays: planned again, it is done, not failed, as its tries are counted.
+     */
+    suspend fun refreshSource(sourceId: String): RefreshEnd = endOf {
+        val ran = priority.unlessPlaying {
+            importer.await().importIfDue(sourceId)
+            classifyDue()
+        }
+        if (!ran) refreshes.await().postpone(sourceId)
+        findRenames()
+    }
+
+    /**
+     * The scheduled import of [guideId], through the one [guideImporter], in the same way; the screens ask for it too, when
+     * they show a source. A guide that holds no programme, a new one above all, is imported whatever plays, and no channel waits
+     * for it: it would never come to a viewer who always watches something. What the provider or the file made fail waits as its [RefreshPlan] tells, counted with the guide:
+     * the tries of its task would double that. One given another address meanwhile is late still, however the import of the
+     * previous one ended: it comes back as one that gave way.
+     */
+    suspend fun refreshGuide(guideId: String): RefreshEnd = endOf(waitsByItself = ::isCountedWithTheGuide) {
+        var isUnreadable = false
+        try {
+            val import = suspend {
+                isUnreadable = guideImporter.await().importIfDue(guideId, priority::isPlaying) == GuideImportResult.MissingAddress
+            }
+            val isEmpty = !guides.await().hasProgrammes(guideId)
+            if (isEmpty) import()
+            priority.unlessPlaying {
+                if (!isEmpty) import()
+                classifyDue()
+            }
+        } catch (e: Exception) {
+            if (isCountedWithTheGuide(e)) guideRefreshes.await().postpone(guideId)
+            throw e
+        }
+        // Late until the user gives its address again: nothing would come of another run.
+        if (!isUnreadable) guideRefreshes.await().postpone(guideId)
+    }
+
+    /** Not a stop behind another app: the task stays due for the return, as that of a source. */
+    private fun isCountedWithTheGuide(failure: Exception) = (failure is NetException && failure !is NetException.Behind) || failure is XmltvException
+
+    /** What a task of refresh runs. */
+    suspend fun refresh(kind: Refreshed, id: String): RefreshEnd = when (kind) {
+        Refreshed.SOURCE -> refreshSource(id)
+        Refreshed.GUIDE -> refreshGuide(id)
+    }
+
+    /**
+     * Keeps the scheduled refreshes from the providers until cancelled: held by each screen that plays, as long as it is in
+     * front, paused or not. What is late is then asked for.
+     */
+    suspend fun whilePlaying(): Nothing = try {
+        priority.playing()
+    } finally {
+        refreshLate()
+    }
+
+    /** Waits, briefly, for the refresh that gives way to let go of its connection: a provider that allows one would refuse the stream. */
+    suspend fun awaitYield() = priority.awaitYield()
+
+    /**
+     * What a stream is not to be asked for without: the connection of the refreshes given back, that of the stream before closed (the
+     * player stops it without waiting), and [lastRenderLevel] for its decoder.
+     */
+    suspend fun beforePlaying() {
+        choosingStart.first { !it }
+        awaitYield()
+        runInterruptible(ioDispatcher) { streamGate.awaitClosed() }
+        if (lastRenderLevel == null) renderLevel()
+    }
+
+    /** Refreshes in the background the sources and the guides that are late: the app came in front. Nothing is told of a failure, the tasks stay. */
+    fun refreshLate(): Job = scope.launch {
+        listOf(refreshes, guideRefreshes).forEach { endOf { it.await().catchUp() } }
+        classifyPaced()
+        findRenames()
+        // One that failed is tried again: nothing that changes may ask for it.
+        endOf { listUpkeep.await().computeDue() }
+    }
+
+    /**
+     * Keeps the country and the theme of the channels. Opening it classifies what is due, what a killed process left first, then
+     * each time an import or a guide that changes asks for it.
+     */
+    private val classifier: Opening<ChannelClassifier> = Opening(scope) {
+        // Behind the screen, as the guides: on a box of few cores, the picture goes first.
+        ChannelClassifier(database.await(), DeviceSettingStore(database.await(), clock), behind)
+            .also {
+                scope.launch {
+                    it.asked().collect {
+                        classifyPaced()
+                        // A list that changed asks for both, whoever asked for that list.
+                        findRenames()
+                    }
+                }
+            }
+    }
+
+    /** Waited for by the refreshes: once their task is over, the process may not last. */
+    private suspend fun classifyDue() = classifier.await().classifyDue()
+
+    /**
+     * It asks nothing of the providers: it goes on while something plays, which may last for hours, behind the screen and a page of
+     * channels at a time with a pause in between, so as to leave the processor to the stream. Stopped there, the names, countries and
+     * themes of a list stored by older rules would stay as they were for as long as something plays.
+     */
+    private suspend fun classifyPaced() {
+        endOf { classifier.await().classifyDue(betweenPages = { if (priority.isPlaying) delay(PAUSE_WHILE_PLAYING) }) }
+    }
+
+    /** What the sources may have renamed of what was organised. */
+    private val renameProposals: Opening<RenameProposalStore> = Opening(scope) { RenameProposalStore(database.await(), vault.await(), ioDispatcher) }
+
+    /** After a refresh; it gives way to what plays, and starts again at [refreshLate]. Not a failure of the refresh when it fails. */
+    private suspend fun findRenames() = orElse("renamed channels", Unit) { priority.unlessPlaying { renameProposals.await().computeDue() } }
+
+    /** What there is to propose to the profile in use, as it may see it, then each time it changes. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun renames(): Flow<List<RenameProposal>> = adults.flatMapLatest { pass ->
+        retried("renamed channels", emptyList()) { renameProposals.await().follow(profileId(), pass) }
+    }
+
+    /** The guide kept for each channel: the only one of the database, as it matches one list at a time. */
+    val guideMatches: Opening<EpgMatchStore> = Opening(scope) {
+        EpgMatchStore(database.await(), behind)
+    }
+
+    /** The channels without a guide and those the user gave one, whoever may see them, then each time they change. The names are those the profile in use may see. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun guideGaps(): Flow<GuideGaps> = adults.map { it != null }.distinctUntilChanged().flatMapLatest { showsAdults ->
+        retried("channels without a guide", GuideGaps(emptyList(), emptyMap())) { guideMatches.await().gaps(showsAdults) }
+    }
+
+    /** What a channel of the source [sourceId] can be given, as the profile in use may see it. */
+    suspend fun guideOffers(sourceId: String): List<GuideOffer> = orElse("channels of the guides", emptyList()) { guideMatches.await().offers(sourceId, showsAdults = adults.value != null) }
+
+    /** The guides of the user and their links to the sources. */
+    val guides: Opening<GuideStore> = Opening(scope) {
+        GuideStore(database.await(), vault.await(), guideMatches.await(), clock, ioDispatcher)
+    }
+
+    /** The id of the profile whose lists the screens show: [profile], not the stored choice, which a change that failed half way may be ahead of. */
+    private suspend fun profileId(): String {
+        database.await()
+        return checkNotNull(inUse.value).id
+    }
+
+    private suspend fun profileStore() = ProfileStore(database.await(), clock)
+
+    /** The channels as the profile in use organises them, null until they are for the first time, then each time they change. */
+    fun channelLists(): Flow<ChannelLists?> = retried("channel list", onFailure = null) {
+        effectiveLists.await().follow(profileId(), adults.value).map { read -> read?.let { ListSections.traced(ListSections.OF) { ChannelLists.of(it) } } }
+            .onEach { lists -> guideStandIns.value = lists?.channels?.mapNotNull { (channel, its) -> its.guideFrom?.let { channel to it } }?.toMap().orEmpty() }
+    }.flowOn(Dispatchers.Default)
+
+    /** The quality whose guide each line shows, its own having none, as the last list read tells. */
+    private val guideStandIns = MutableStateFlow<Map<Channel, Channel>>(emptyMap())
+
+    /** Where the programmes of [channel] are read. */
+    private fun guideOf(channel: Channel): Channel = guideStandIns.value[channel] ?: channel
+
+    /** What [read] gives there, from another quality as soon as the line takes its programmes from that one. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun <T> followingGuide(channel: Channel, read: (Channel) -> Flow<T>): Flow<T> =
+        guideStandIns.map { it[channel] ?: channel }.distinctUntilChanged().flatMapLatest { read(it) }
+
+    /** Whether the profile in use shows the qualities of a channel as one line; they are by default. */
+    suspend fun groupsVariants(): Boolean = orElse("qualities as one line", true) { overlayEditor.await().profile(profileId()).layout().groupsVariants }
+
+    /** Keeps whether the profile in use shows the qualities of a channel as one line, whatever becomes of the screen. */
+    fun groupVariants(isGrouped: Boolean): Deferred<SettingEnd> = scope.async(start = CoroutineStart.UNDISPATCHED) {
+        withContext(ioDispatcher) {
+            orElse("qualities as one line", SettingEnd.FAILED) {
+                if (overlayEditor.await().profile(profileId()).setVariantsGrouped(isGrouped) is HlcResult.Issued) SettingEnd.DONE else SettingEnd.FAILED
+            }
+        }
+    }
+
+    /** Whether the lists of the profile in use show the names without their country prefix nor their quality marks; they do by default. */
+    suspend fun simplifiesNames(): Boolean = orElse("simplified names", true) { overlayEditor.await().profile(profileId()).layout().simplifiesNames }
+
+    /** Keeps whether the lists of the profile in use show the names simplified, whatever becomes of the screen. */
+    fun simplifyNames(isSimplified: Boolean): Deferred<SettingEnd> = scope.async(start = CoroutineStart.UNDISPATCHED) {
+        withContext(ioDispatcher) {
+            orElse("simplified names", SettingEnd.FAILED) {
+                if (overlayEditor.await().profile(profileId()).setNamesSimplified(isSimplified) is HlcResult.Issued) SettingEnd.DONE else SettingEnd.FAILED
+            }
+        }
+    }
+
+    /** Whether the screens show the profile in use the numbers of the channels; the lists it follows tell it too. */
+    suspend fun showsNumbers(): Boolean = orElse("numbers of the channels", ListLayout(null, null).showsNumbers) { overlayEditor.await().profile(profileId()).layout().showsNumbers }
+
+    /** Keeps whether the profile in use is shown the numbers of the channels, whatever becomes of the screen. */
+    fun showNumbers(isShown: Boolean): Deferred<SettingEnd> = scope.async(start = CoroutineStart.UNDISPATCHED) {
+        withContext(ioDispatcher) {
+            orElse("numbers of the channels", SettingEnd.FAILED) {
+                if (overlayEditor.await().profile(profileId()).setNumbersShown(isShown) is HlcResult.Issued) SettingEnd.DONE else SettingEnd.FAILED
+            }
+        }
+    }
+
+    /** How the profile in use last ranked its channels. */
+    suspend fun ranking(): ChannelRanking = orElse("ranking", DEFAULT_RANKING) {
+        overlayEditor.await().profile(profileId()).layout().ranking ?: DEFAULT_RANKING
+    }
+
+    private val choosing = Mutex()
+
+    /** Keeps [ranking] for the profile in use, whatever becomes of the screen. The last one asked for wins: each waits for the one before. */
+    fun chooseRanking(ranking: ChannelRanking): Job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        choosing.withLock {
+            withContext(ioDispatcher) {
+                orElse("ranking", Unit) { overlayEditor.await().profile(profileId()).setRanking(ranking) }
+            }
+        }
+    }
+
+    /** The groups as the profile in use looks at them, and what tells the country and the theme of their channels. */
+    val groups: GroupsSource = GroupsSource(
+        mode = { orElse("mode of the groups", GroupMode.COUNTRY) { overlayEditor.await().profile(profileId()).layout().groupMode ?: GroupMode.COUNTRY } },
+        chooseMode = { mode ->
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                choosing.withLock { withContext(ioDispatcher) { orElse("mode of the groups", Unit) { overlayEditor.await().profile(profileId()).setGroupMode(mode) } } }
+            }
+        },
+        origins = { orElse("origins of the groups", emptyMap()) { effectiveLists.await().origins() } },
+        corrections = { group -> orElse("corrections of a group", null) { overlayEditor.await().household.group(group) } },
+    )
+
+    private val organizing = Mutex()
+
+    /** The last one: it can take back what it deleted. */
+    private var writer: GestureWriter? = null
+
+    /** Changes the list of the profile in use. */
+    val organizer: ListOrganizer = ListOrganizer(
+        GestureWriter.ACTIONS + MenuAction.CHOOSE_ENGINE,
+        hidden = retried("hidden items", onFailure = emptyList()) { effectiveLists.await().followHidden(profileId(), adults.value) },
+        corrections = { channel -> orElse("corrections of a channel", null) { overlayEditor.await().household.channel(channel) } },
+        pin = PinSource({ pin(profileId()).attempt(it) }, { pin(profileId()).waitLeft() }, ForgottenPin({ wayPast(profileId()) }, ::leave)),
+        engineOf = { line -> enginesInUse.value.ofLine(line) },
+    ) { gesture ->
+        val asked = (gesture as? Unlocked)?.gesture ?: gesture
+        if (asked is OrganizeGesture.ChooseEngine) chooseEngine(asked, (gesture as? Unlocked)?.pass) else scope.async(start = CoroutineStart.UNDISPATCHED) {
+            organizing.withLock {
+                withContext(ioDispatcher) {
+                    orElse("change of the list", GestureEnd.Failed) {
+                        val profile = profileId()
+                        val its = writer?.takeIf { it.profileId == profile } ?: overlayEditor.await().let { GestureWriter(it.profile(profile), effectiveLists.await()) }
+                        writer = its
+                        its.write(gesture)
+                    }
+                }
+            }
+        }
+    }
+
+    private val categoryArrangements: Opening<CategoryArrangementStore> = Opening(scope) { CategoryArrangementStore(database.await(), ioDispatcher) }
+
+    /** How [profileId] arranged the categories of [kind] of [sourceId]; as the provider has them when it cannot be read. */
+    suspend fun categoryArrangement(profileId: String, kind: TitleKind, sourceId: String): CategoryArrangement =
+        orElse("categories", CategoryArrangement()) { categoryArrangements.await().read(profileId, kind, sourceId) }
+
+    /** Runs [write] over how [profileId] organises what it is shown, after the gestures before it, and to its end though the screen that asked goes. */
+    internal suspend fun arrange(profileId: String, write: suspend ProfileOverlay.() -> GestureEnd): GestureEnd = scope.async(start = CoroutineStart.UNDISPATCHED) {
+        organizing.withLock { orElse("change of the categories", GestureEnd.Failed) { overlayEditor.await().profile(profileId).write() } }
+    }.await()
+
+    /** The PINs of the profiles, their waits counted in the time the device is on, its sleep included. */
+    private val pins: Opening<ProfilePins> = Opening(scope) {
+        ProfilePins(database.await(), clock, elapsed = { SystemClock.elapsedRealtime().milliseconds }, ioDispatcher)
+    }
+
+    /** How the PIN of profile [profileId] is asked for. */
+    fun pin(profileId: String) = PinSource(
+        attempt = { pin -> orElse("PIN", null) { pins.await().attempt(profileId, pin) } },
+        waitLeft = { orElse("PIN", Duration.ZERO) { pins.await().waitLeft(profileId) } },
+        ForgottenPin({ wayPast(profileId) }, ::leave),
+    )
+
+    private suspend fun wayPast(profileId: String): PinWay? = orElse("profiles", null) {
+        val all = withContext(ioDispatcher) { profileStore().all() }
+        wayPast(profileId, all.first { it.id == profileId() }, all, ::pin)
+    }
+
+    private val leaving = MutableSharedFlow<LeftProfile>(extraBufferCapacity = 1)
+
+    /** Asked for from the window of a forgotten PIN, wherever it is: the profile in use is to be left for another one, its screens first. */
+    internal val left: SharedFlow<LeftProfile> = leaving.asSharedFlow()
+
+    private fun leave(id: String, pass: PinPass) {
+        leaving.tryEmit(LeftProfile(id, pass))
+    }
+
+    /** Gives the profile [profileId] its first PIN, which then counts as given; null when it could not be, one that it has already among others. */
+    fun createPin(profileId: String, pin: Pin): Deferred<PinPass?> = scope.async { orElse("new PIN", null) { pins.await().create(profileId, pin) } }
+
+    /**
+     * Gives the profile [id] the PIN [pin], whatever it had; false when it could not be. [pass] is that of the profile in use when it has one, which
+     * is an adult's unless it changes its own.
+     */
+    fun setPin(id: String, pin: Pin, pass: PinPass? = null): Deferred<Boolean> = changingProfiles("PIN to change") { it.setPin(id, pins.await().secretOf(pin), pass) == ProfileChange.DONE }
+
+    /** Takes the PIN of the profile [id] away, with its [pass]; false when it could not be, for a child's and for one with a rating cap among others. */
+    fun clearPin(id: String, pass: PinPass? = null): Deferred<Boolean> = changingProfiles("PIN to remove") { it.clearPin(id, pass) == ProfileChange.DONE }
+
+    /** The profiles of the viewers, the oldest first. */
+    fun profiles(): Flow<List<ViewerProfile>> = retried("profiles", onFailure = emptyList()) { profileStore().follow() }.flowOn(ioDispatcher)
+
+    /**
+     * Profile [id] is the one in use from then on. What was asked for the one before is written first, for it. The screens
+     * of the list, which show the former one, are to be left before, and made again after. False when nothing changed: from a
+     * child's profile, each of these needs [pass], that of its PIN.
+     */
+    fun useProfile(id: String, pass: PinPass? = null): Deferred<Boolean> {
+        // Even when it fails: whoever asked for it was done with them.
+        hideAdults()
+        return changingProfiles("profile to use") { choosing.withLock { organizing.withLock { it.use(id, pass) == ProfileChange.DONE } } }
+    }
+
+    /** Adds a profile called [name], a child's when it is given a [childPin]; false when it could not be. */
+    fun createProfile(name: String, childPin: Pin? = null, pass: PinPass? = null): Deferred<Boolean> = changingProfiles("new profile") {
+        (if (childPin == null) it.create(name, pass) else it.createChild(name, pins.await().secretOf(childPin), pass)) != null
+    }
+
+    /**
+     * Deletes the profile [id] with all that is its own; false when it could not be, the last one of an adult among others. [passes] are
+     * that of the profile in use when it is a child's, and that of this one when it has a PIN. What was asked for it is written first, and
+     * nothing after: when it is the one in use, its screens are to be left before.
+     */
+    fun deleteProfile(id: String, passes: List<PinPass> = emptyList()): Deferred<Boolean> = changingProfiles("profile to delete") { profiles ->
+        choosing.withLock {
+            organizing.withLock {
+                // Before anything else is written for the one in use, whichever it is from then on.
+                (profiles.delete(id, *passes.toTypedArray()) == ProfileChange.DONE).also {
+                    if (it) {
+                        take(profiles)
+                        forgetPlace(profileId = id)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Calls the profile [id] [name]; false when it could not be. */
+    fun renameProfile(id: String, name: String, pass: PinPass? = null): Deferred<Boolean> = changingProfiles("name of a profile") { it.rename(id, name, pass) == ProfileChange.DONE }
+
+    /**
+     * Profile [id] watches nothing meant for more than [cap] years without its PIN from then on, everything when null; false when nothing changed.
+     * One without a PIN is to be given one first. [pass] is that of the profile in use, when it is a child's or has a cap itself. The screens that
+     * play are to be made again after.
+     */
+    fun capRating(id: String, cap: Int?, pass: PinPass? = null): Deferred<Boolean> = changingProfiles("rating cap") { it.setRatingCap(id, cap, pass) == ProfileChange.DONE }
+
+    /** The language of the interface for the profile in use, null for that of the device; the guides that lack it are taken again. */
+    fun chooseLanguage(tag: String?): Deferred<SettingEnd> = choosingLanguage { setUiLanguage(it.id, tag) }
+
+    /** The language of the audio for the profile in use, null for that of its interface, then of the device. */
+    fun chooseAudio(tag: String?): Deferred<SettingEnd> = choosingLanguage { setTrackLanguages(it.id, tag?.let(::listOf), it.subtitleLanguages) }
+
+    /** The language of the subtitles for the profile in use: none of them when empty, what the device says when null. */
+    fun chooseSubtitles(tags: List<String>?): Deferred<SettingEnd> = choosingLanguage { setTrackLanguages(it.id, it.audioLanguages, tags) }
+
+    private fun choosingLanguage(change: ProfileStore.(ViewerProfile) -> Unit): Deferred<SettingEnd> {
+        val changed = changingProfiles("language") { profiles ->
+            // As in [profileId], which is not always the stored choice.
+            val id = profileId()
+            profiles.all().firstOrNull { it.id == id }?.also { profiles.change(it) } != null
+        }
+        return scope.async {
+            if (!changed.await()) return@async SettingEnd.FAILED
+            // An import may run for long, and the language shows already.
+            scope.launch { orElse("guides in the language", Unit) { guideImporter.await().followLanguages() } }
+            SettingEnd.DONE
+        }
+    }
+
+    private val coloring = Mutex()
+
+    /** Draws the screens of the profile in use in [colors]. The last ones asked for win, however fast the remote went through the others. */
+    fun chooseColors(colors: ChosenColors): Deferred<SettingEnd> = scope.async(start = CoroutineStart.UNDISPATCHED) {
+        // Before any wait: another one may be in use by the time they are stored.
+        val profile = orElse("profile to colour", null) { profileId() } ?: return@async SettingEnd.FAILED
+        coloring.withLock {
+            val changed = changingProfiles("colours") {
+                it.setColors(profile, colors.accentCode, colors.backgroundCode)
+                true
+            }
+            if (changed.await()) SettingEnd.DONE else SettingEnd.FAILED
+        }
+    }
+
+    private val marginInUse = MutableStateFlow(0)
+
+    /** The margin of the screens of this device, in percent: read as the database opens, before any screen that waits for it; none until then. */
+    val screenMargin: StateFlow<Int> = marginInUse.asStateFlow()
+
+    fun chooseScreenMargin(percent: Int, pass: PinPass? = null): Deferred<SettingEnd> = settingTheDevice("screen margin", pass) {
+        val store = ScreenMarginStore(DeviceSettingStore(database.await(), clock))
+        marginInUse.value = withContext(ioDispatcher) {
+            store.save(percent)
+            store.load()
+        }
+        true
+    }
+
+    /** Each key of the remote that reaches the app. */
+    val touches = RemoteTouches(elapsed)
+
+    private val idleStopInUse = MutableStateFlow<Int?>(null)
+
+    /**
+     * After how many hours of play with nobody at the remote playback stops on this device, null for never: read as the database
+     * opens, never until then.
+     */
+    val idleStop: StateFlow<Int?> = idleStopInUse.asStateFlow()
+
+    fun chooseIdleStop(hours: Int?, pass: PinPass? = null): Deferred<SettingEnd> = settingTheDevice("idle stop", pass) {
+        val store = IdleStopStore(DeviceSettingStore(database.await(), clock))
+        idleStopInUse.value = withContext(ioDispatcher) {
+            store.save(hours)
+            store.load()
+        }
+        true
+    }
+
+    private val enginesInUse = MutableStateFlow<Map<Channel, EngineChoice>>(emptyMap())
+
+    /** What reads the channels on this device, where something was chosen: read as the database opens, before any channel plays. */
+    val engines: StateFlow<Map<Channel, EngineChoice>> = enginesInUse.asStateFlow()
+
+    private val choosingEngine = Mutex()
+
+    private suspend fun saveEngine(line: List<Channel>, engine: EngineChoice) = choosingEngine.withLock {
+        val store = EngineChoiceStore(DeviceSettingStore(database.await(), clock))
+        enginesInUse.value = withContext(ioDispatcher) {
+            store.save(line, engine)
+            store.all()
+        }
+    }
+
+    /** As any setting of the device, a child's profile asks for its PIN. */
+    private fun chooseEngine(gesture: OrganizeGesture.ChooseEngine<Channel>, pass: PinPass?): Deferred<GestureEnd> {
+        val saved = settingTheDevice("engine", pass) {
+            saveEngine(gesture.channels, gesture.engine)
+            true
+        }
+        return scope.async {
+            when (saved.await()) {
+                SettingEnd.DONE -> GestureEnd.Done
+                SettingEnd.LOCKED -> GestureEnd.Locked
+                SettingEnd.FAILED -> GestureEnd.Failed
+            }
+        }
+    }
+
+    /** Has libVLC read a [line] that Media3 could not, as proposed over it: without a PIN, for it changes nothing but that it plays. */
+    fun useLibVlc(line: List<Channel>): Job = scope.launch { orElse("engine", Unit) { saveEngine(line, EngineChoice.LIBVLC) } }
+
+    private val choosingStart = MutableStateFlow(false)
+
+    /**
+     * The app came back after a long absence and the screens that open are not known yet: no stream is asked for until [startChosen],
+     * so that the channel that played before is not asked for again.
+     */
+    fun holdForStart() {
+        choosingStart.value = true
+    }
+
+    fun startChosen() {
+        choosingStart.value = false
+    }
+
+    private val startInUse = MutableStateFlow(StartScreen.DEFAULT)
+
+    /** What the app opens on, now and each time it changes: read as the database opens, the default until then. */
+    val startScreen: StateFlow<StartScreen> = startInUse.asStateFlow()
+
+    fun chooseStartScreen(choice: StartScreen, pass: PinPass? = null): Deferred<SettingEnd> = settingTheDevice("start screen", pass) {
+        val settings = DeviceSettingStore(database.await(), clock)
+        startInUse.value = withContext(ioDispatcher) {
+            StartScreenStore(settings).save(choice)
+            // What was kept goes with the choice: nothing is written for another one, and it would be stale if this one came back.
+            if (choice != StartScreen.WHERE_I_WAS) resuming.withLock { ResumeStore(settings).clear() }
+            StartScreenStore(settings).load()
+        }
+        true
+    }
+
+    private val resuming = Mutex()
+
+    /** Where the profile [profileId] was when the app was left, null for nowhere. */
+    suspend fun resumePlace(profileId: String): ResumePlace? = orElse("place kept", null) {
+        withContext(ioDispatcher) { resuming.withLock { ResumeStore(DeviceSettingStore(database.await(), clock)).load(profileId) } }
+    }
+
+    /** Keeps where the viewer is, once "where I was" is what the app opens on and not before. */
+    fun keepPlace(place: ResumePlace): Job = scope.launch {
+        if (startInUse.value != StartScreen.WHERE_I_WAS) return@launch
+        orElse("place to keep", Unit) { withContext(ioDispatcher) { resuming.withLock { ResumeStore(DeviceSettingStore(database.await(), clock)).save(place) } } }
+    }
+
+    /** Keeps how far the replay of the place was seen. */
+    fun keepPosition(position: Duration): Job = scope.launch {
+        if (startInUse.value != StartScreen.WHERE_I_WAS) return@launch
+        orElse("position to keep", Unit) { withContext(ioDispatcher) { resuming.withLock { ResumeStore(DeviceSettingStore(database.await(), clock)).savePosition(position) } } }
+    }
+
+    /** The profile or the source is gone: what was kept of it goes with it. */
+    private fun forgetPlace(profileId: String? = null, sourceId: String? = null): Job = scope.launch {
+        orElse("place to forget", Unit) {
+            withContext(ioDispatcher) {
+                resuming.withLock {
+                    val settings = DeviceSettingStore(database.await(), clock)
+                    val store = ResumeStore(settings)
+                    profileId?.let(store::clearOfProfile)
+                    profileId?.let(LastPlaylistStore(settings)::clear)
+                    sourceId?.let(store::clearOfSource)
+                }
+            }
+        }
+    }
+
+    private val remoteInUse = MutableStateFlow(RemoteControls())
+
+    /** What the keys of the remote do on this device; the defaults until the database is open. */
+    val remote: StateFlow<RemoteControls> = remoteInUse.asStateFlow()
+
+    private val remoting = Mutex()
+
+    /** Makes of the remote in use what [change] makes of it, one change after the other. */
+    fun changeRemote(change: (RemoteControls) -> RemoteControls, pass: PinPass? = null): Deferred<SettingEnd> = settingTheDevice("remote", pass) {
+        withContext(ioDispatcher) {
+            remoting.withLock {
+                val changed = change(remoteInUse.value)
+                RemoteStore(DeviceSettingStore(database.await(), clock)).save(changed, former = remoteInUse.value)
+                remoteInUse.value = changed
+            }
+        }
+        true
+    }
+
+    private val remoteTroubleToTell = MutableStateFlow<MappingImport?>(null)
+
+    /** What could not be taken back of the buttons kept on this device, until the viewer knows; null for nothing. */
+    val remoteTrouble: StateFlow<MappingImport?> = remoteTroubleToTell.asStateFlow()
+
+    fun remoteTroubleTold() {
+        remoteTroubleToTell.value = null
+        scope.launch { orElse("remote", Unit) { withContext(ioDispatcher) { RemoteStore(DeviceSettingStore(database.await(), clock)).told() } } }
+    }
+
+    /** The tools of the trial period, which write and read files of the folder of the app. */
+    val testTools: TestTools = TestTools.inFolder(
+        appContext.packageName, { appContext.getExternalFilesDir(null) }, ioDispatcher, ::settingTheDevice,
+        buttons = { remoteInUse.value.mapping },
+        importRemote = { mapping, pass -> changeRemote({ it.copy(mapping = mapping) }, pass) },
+        // With what the profile in use hides of them.
+        channels = { out -> ChannelListExport(database.await(), ioDispatcher).write(checkNotNull(inUse.value).id, adults.value, out) },
+        crashReports = CrashReports.of(appContext),
+    )
+
+    private val changing = Mutex()
+
+    /** Changes the profiles, whatever becomes of the screen, then takes what that makes of the one in use; false when it failed. */
+    private fun changingProfiles(what: String, change: suspend (ProfileStore) -> Boolean): Deferred<Boolean> = scope.async {
+        withContext(ioDispatcher) {
+            orElse(what, false) {
+                val store = profileStore()
+                // One at a time: what the first reads is not to be shown after what the second does.
+                changing.withLock { change(store).also { if (it) take(store) } }
+            }
+        }
+    }
+
+    private val movieResumes: Opening<MovieResumeStore> = Opening(scope) { MovieResumeStore(database.await(), clock, ioDispatcher) }
+
+    /** Where [profileId] stopped the movie [key] of [sourceId]; null when it did not, or when that cannot be read. */
+    suspend fun movieResume(profileId: String, sourceId: String, key: String): MovieResume? = orElse("movie resume", null) { movieResumes.await().read(profileId, sourceId, key) }
+
+    /** Keeps where [profileId] stopped the movie [key]; nothing is told of a failure, the screen of the movie goes on. */
+    suspend fun keepMovieResume(profileId: String, sourceId: String, key: String, positionMs: Long, durationMs: Long?) =
+        orElse("movie resume", Unit) { movieResumes.await().write(profileId, sourceId, key, positionMs, durationMs) }
+
+    suspend fun forgetMovieResume(profileId: String, sourceId: String, key: String) = orElse("movie resume", Unit) { movieResumes.await().clear(profileId, sourceId, key) }
+
+    /** Takes the movie out of those [profileId] began, which forgets where it stopped; returns what puts it back, null when nothing could be written. */
+    suspend fun leaveBegunMovie(profileId: String, sourceId: String, key: String): TakeBack? = orElse("movie resume", null) {
+        val store = movieResumes.await()
+        val taken = store.take(profileId, sourceId, key)
+        takeBack("movie resume") { taken?.let { store.putBack(profileId, sourceId, key, it) } }
+    }
+
+    private fun takeBack(what: String, putBack: suspend () -> Unit): TakeBack = { orElse(what, false) { putBack().let { true } } }
+
+    /** The movies of [sourceId] that [profileId] began, the last one first, then each time that changes. */
+    fun begunMovies(profileId: String, sourceId: String): Flow<List<BegunMovie>> = retried("movie resume", emptyList()) { movieResumes.await().begun(profileId, sourceId) }
+
+    /** The poster of the movie [key] of [sourceId], its address decrypted now: to be asked for a movie that shows. */
+    suspend fun poster(sourceId: String, key: String): Logo? = orElse("poster", null) { Logo.of(movies.await().poster(sourceId, key)) }
+
+    private val episodeResumes: Opening<EpisodeResumeStore> = Opening(scope) { EpisodeResumeStore(database.await(), clock, ioDispatcher) }
+
+    /** As [movieResume], for an episode of [seriesKey]. */
+    suspend fun episodeResume(profileId: String, sourceId: String, seriesKey: String, key: String): MovieResume? =
+        orElse("episode resume", null) { episodeResumes.await().read(profileId, sourceId, seriesKey, key) }
+
+    /** Where [profileId] stopped the episodes of [seriesKey], by their keys, then each time that changes. */
+    fun episodeResumes(profileId: String, sourceId: String, seriesKey: String): Flow<Map<String, MovieResume>> =
+        retried("episode resume", emptyMap()) { episodeResumes.await().ofSeries(profileId, sourceId, seriesKey) }
+
+    /** The key of the episode of [seriesKey] that [profileId] watched last, null when it watched none. */
+    suspend fun lastEpisode(profileId: String, sourceId: String, seriesKey: String): String? =
+        orElse("episode resume", null) { episodeResumes.await().last(profileId, sourceId, seriesKey) }
+
+    /** As [keepMovieResume], for an episode. */
+    suspend fun keepEpisodeResume(profileId: String, sourceId: String, seriesKey: String, key: String, positionMs: Long, durationMs: Long?) =
+        orElse("episode resume", Unit) { episodeResumes.await().write(profileId, sourceId, seriesKey, key, positionMs, durationMs) }
+
+    suspend fun forgetEpisodeResume(profileId: String, sourceId: String, seriesKey: String, key: String) =
+        orElse("episode resume", Unit) { episodeResumes.await().clear(profileId, sourceId, seriesKey, key) }
+
+    /** The episode was seen to its end. */
+    suspend fun keepEpisodeSeen(profileId: String, sourceId: String, seriesKey: String, key: String) =
+        orElse("episode resume", Unit) { episodeResumes.await().writeSeen(profileId, sourceId, seriesKey, key) }
+
+    /** The keys of the episodes of [seriesKey] that [profileId] saw to their end, then each time that changes. */
+    fun episodesSeen(profileId: String, sourceId: String, seriesKey: String): Flow<Set<String>> =
+        retried("episode resume", emptySet()) { episodeResumes.await().seenOf(profileId, sourceId, seriesKey) }
+
+    /** The series of [sourceId] that [profileId] began, as [begunMovies]. */
+    fun begunSeries(profileId: String, sourceId: String): Flow<List<BegunSeries>> = retried("episode resume", emptyList()) { episodeResumes.await().begun(profileId, sourceId) }
+
+    /** As [leaveBegunMovie], for a series: what was seen of its episodes stays, and where they stopped. */
+    suspend fun leaveBegunSeries(profileId: String, sourceId: String, key: String): TakeBack? = orElse("episode resume", null) {
+        val store = episodeResumes.await()
+        val taken = store.take(profileId, sourceId, key)
+        takeBack("episode resume") { taken?.let { store.putBack(profileId, sourceId, key, it) } }
+    }
+
+    /** The poster of the series [key], as [poster]. */
+    suspend fun seriesPoster(sourceId: String, key: String): Logo? = orElse("poster", null) { Logo.of(series.await().poster(sourceId, key)) }
+
+    /** The image of the episode [key] of [seriesKey], as [poster]. */
+    suspend fun episodeImage(sourceId: String, seriesKey: String, key: String): Logo? = orElse("poster", null) { Logo.of(series.await().episodeImage(sourceId, seriesKey, key)) }
+
+    private val seriesEpisodes: Opening<SeriesEpisodes> = Opening(scope) { SeriesEpisodes(series.await(), clock) { logFailure("episodes", it) } }
+
+    /**
+     * The episodes of [seriesKey] as they are kept, then as [ask] reads them from the provider if they are due: beside neither what plays nor
+     * the catalogue being read, as [MovieCatalogues.aside] does. [isAskedAgain] as in [SeriesEpisodes.of].
+     */
+    internal fun episodes(sourceId: String, seriesKey: String, isAskedAgain: Boolean, ask: suspend (isInsisted: Boolean) -> List<ReadEpisode>): Flow<SeriesEpisodes.Known> =
+        flow { emitAll(seriesEpisodes.await().of(sourceId, seriesKey, isAskedAgain) { isInsisted -> seriesCatalogues.aside { ask(isInsisted) } }) }
+            .catch { logFailure("episodes", it); emit(SeriesEpisodes.Known(null, isReading = false, hasFailed = true)) }
+
+    private val posterLoaders = Logos(appContext, net, ioDispatcher, File(appContext.cacheDir, POSTER_FOLDER), ::posterBudget, posterGate(priority))
+
+    /** The posters of the movies, as [logos]. */
+    suspend fun posters(): LogoLoader = posterLoaders.at(renderLevel())
+
+    /** The memory of the posters goes to the movie that is to play. */
+    fun clearPosters() = posterLoaders.clearMemory()
+
+    /** Reads the catalogues of [movies] from their providers. */
+    internal val movieCatalogues: MovieCatalogues by lazy { MovieCatalogues(scope, { movies.await().held(it) }, priority, inFront, clock, { logFailure("movies", it) }, readingCatalogue) }
+
+    /** The same for [series]. */
+    internal val seriesCatalogues: MovieCatalogues by lazy { MovieCatalogues(scope, { series.await().held(it) }, priority, inFront, clock, { logFailure("series", it) }, readingCatalogue) }
+
+    /** Held while a catalogue is read, of the movies or of the series: a provider sends one at a time. */
+    private val readingCatalogue = Mutex()
+
+    /** What the provider of [sourceId] tells of its movie [key], through [playbacks], for the page of it that is open: null when it tells nothing. */
+    internal suspend fun movieDetails(playbacks: SourcePlaybacks, sourceId: String, key: String): MovieDetails? = playbacks.movieDetails(sourceId, key) { ask ->
+        try {
+            movieCatalogues.aside(ask)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logFailure("movie details", e)
+            throw e
+        }
+    }
+
+    /** What [read] finds in the movies or the series that are there, as [what] names them, off the main thread, [onFailure] standing for what cannot be read. */
+    internal suspend fun <T> readingTitles(what: String, onFailure: T, read: suspend () -> T): T = orElse(what, onFailure) { withContext(ioDispatcher) { read() } }
+
+    private val history: Opening<WatchHistoryStore> = Opening(scope) { WatchHistoryStore(database.await(), clock, ioDispatcher) }
+
+    private val remembering = Mutex()
+
+    /**
+     * Adds [time] to what the profile [profileId] watched of [channel], whatever becomes of the screen: one after the other, the
+     * last one stays so. A screen that is left tells its last time late: another profile may be in use by then.
+     */
+    fun watched(profileId: String, channel: Channel, time: Duration): Job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        remembering.withLock { orElse("history", Unit) { history.await().add(profileId, channel, time) } }
+    }
+
+    /** Forgets the channels the profile [profileId] watched, whatever becomes of the screen. They are the profile's own: no PIN is asked. */
+    fun clearWatched(profileId: String): Deferred<SettingEnd> = scope.async(start = CoroutineStart.UNDISPATCHED) {
+        remembering.withLock { orElse("history", SettingEnd.FAILED) { history.await().clear(profileId); lastPlaylists { it.clear(profileId) }; SettingEnd.DONE } }
+    }
+
+    private suspend fun <T> lastPlaylists(step: (LastPlaylistStore) -> T): T =
+        withContext(ioDispatcher) { step(LastPlaylistStore(DeviceSettingStore(database.await(), clock))) }
+
+    /** The playlist the profile [profileId] watched last, null for none. */
+    fun lastPlaylist(profileId: String): Flow<String?> = retried("last playlist", onFailure = null) { lastPlaylists { it.follow(profileId) } }.flowOn(ioDispatcher)
+
+    /** The profile [profileId] watches [playlist]. */
+    fun playlistWatched(profileId: String, playlist: String): Job = scope.launch {
+        remembering.withLock { orElse("last playlist", Unit) { lastPlaylists { it.save(profileId, playlist) } } }
+    }
+
+    /** The channels the profile [profileId] watched, the last one first. */
+    fun latestWatched(profileId: String): Flow<List<Channel>> = retried("history", onFailure = emptyList()) { history.await().latest(profileId) }
+
+    private val reminderStore: Opening<ReminderStore> = Opening(scope) { ReminderStore(database.await(), clock, buildTime, ioDispatcher) }
+
+    /** The reminders of the profile [profileId], whichever is in use by the time one is written. */
+    fun reminders(profileId: String) = ReminderSource(
+        all = { language -> retried("reminders", emptyList()) { reminderStore.await().follow(profileId, language) } },
+        set = { channel, programme -> changingReminders { it.add(profileId, channel, programme) } },
+        remove = { gone ->
+            changingReminders { store ->
+                gone.forEach { store.remove(profileId, it.id) }
+                ReminderEnd.DONE
+            }
+        },
+        due = { language -> retried("reminders", emptyList()) { reminderStore.await().due(profileId, language) } },
+    )
+
+    private val remindersLock = Mutex()
+
+    /** Started at once, in the order asked for, whatever becomes of the screen. */
+    private fun changingReminders(change: suspend (ReminderStore) -> ReminderEnd): Deferred<ReminderEnd> =
+        scope.async(start = CoroutineStart.UNDISPATCHED) { remindersLock.withLock { orElse("change of a reminder", ReminderEnd.FAILED) { change(reminderStore.await()) } } }
+
+    /** The address of the logo of [channel], which may hold credentials; null when it cannot be read. */
+    suspend fun logoUrl(channel: Channel): String? = orElse("logo", null) { effectiveLists.await().logoUrl(channel) }
+
+    private val channelGuide: Opening<ChannelGuide> = Opening(scope) {
+        ChannelGuide(database.await(), clock, ioDispatcher)
+    }
+
+    /** What the providers say is on, asked through [playbacks], for the channels no guide covers. To be kept as long as they are. */
+    fun shortGuides(playbacks: SourcePlaybacks) = ShortGuides(scope, clock) { channel ->
+        // Logged, and thrown on: a provider that fails is left alone for a while.
+        try {
+            playbacks.shortGuide(channel)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logFailure("short guide", e)
+            throw e
+        }
+    }
+
+    /** What [channel] shows, completed by [short]. A guide that cannot be read shows nothing, until it is tried again. */
+    fun onAir(short: ShortGuides, channel: Channel, language: String): Flow<OnAir> =
+        retried("guide", OnAir.NOTHING) { channelGuide.await().let { guide -> short.onAir(channel, followingGuide(channel) { guide.onAir(it.sourceId, it.key, language) }) } }
+
+    /** The programmes of [channel] over the last hours and the next ones, in the same way. */
+    fun programmes(short: ShortGuides, channel: Channel, language: String): Flow<List<ListedProgramme>> = retried("programmes", emptyList()) {
+        val guide = channelGuide.await()
+        short.around(channel, followingGuide(channel) { guide.onAir(it.sourceId, it.key, language) }, followingGuide(channel) { guide.around(it.sourceId, it.key, language) })
+    }
+
+    /** What [channel] shows, or showed from [start] on, for a rating cap. One that cannot be read is above any, until it is tried again. */
+    fun rated(channel: Channel, start: Instant?): Flow<RatedProgramme> = retried("rating", RatedProgramme(start = null, age = null, isOnAdultChannel = true)) {
+        channelGuide.await().let { guide -> followingGuide(channel) { guide.rated(it.sourceId, it.key, start) } }
+    }
+
+    private val windows: Opening<GuideWindows> = Opening(scope) { GuideWindows(database.await(), clock, ioDispatcher) }
+
+    /** What each of [shown] holds of the guide. One that cannot be read is tried again. */
+    fun guideWindows(shown: Flow<GuideWindow>, language: String): Flow<GuideRows> =
+        retried<GuideRows?>("guide window", onFailure = null) { windows.await().follow(shown, language, guideStandIns) }.filterNotNull()
+
+    /** All that its guide says of the programme [channel] shows from [start] on. */
+    suspend fun programme(channel: Channel, start: Instant, language: String): ShownProgramme? =
+        orElse("programme", null) { guideOf(channel).let { channelGuide.await().programme(it.sourceId, it.key, start, language) } }
+
+    private val guideSearch: Opening<GuideSearch> = Opening(scope) { GuideSearch(database.await(), clock, ioDispatcher) }
+
+    /** What [query] finds in the guide for the profile in use, at most [count] programmes to come and [count] to see again. */
+    suspend fun foundProgrammes(query: SearchQuery, language: String, count: Int): FoundProgrammes =
+        orElse("search", FoundProgrammes.NONE) { guideSearch.await().programmes(profileId(), query, language, count, adults.value) }
+
+    /** The names of the sources, by their identifiers. */
+    val sourceNames: Flow<Map<String, String>> =
+        retried("names of the sources", onFailure = emptyMap()) { sources.await().observe().map { all -> all.associate { it.id to it.name } }.distinctUntilChanged() }
+
+    /** Follows [read], [onFailure] standing for what it cannot give, until it is tried again. */
+    private fun <T> retried(what: String, onFailure: T, read: suspend () -> Flow<T>): Flow<T> = flow { emitAll(read()) }.retryWhen { e, _ ->
+        logFailure(what, e)
+        emit(onFailure)
+        delay(READ_RETRY)
+        true
+    }
+
+    private suspend fun <T> orElse(what: String, onFailure: T, step: suspend () -> T): T = try {
+        step()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        logFailure(what, e)
+        onFailure
+    }
+
+    private fun logFailure(what: String, e: Throwable) {
+        Log.w(LOG_TAG, "$what not available: ${e.logged()}")
+        journal.add("graph", "$what not available: ${e.logged()}")
+    }
+
+    /** The guides the sources announce, added by [sourceFlow] for a new source. It does not wait for [guideImporter], slow to purge. */
+    val announcedGuides: Opening<AnnouncedGuides> = Opening(scope) {
+        AnnouncedGuides(
+            sources.await(), channels.await(), guides.await(),
+            importGuide = { guideImporter.await().import(it) },
+            importDue = { refreshGuide(it) },
+        )
+    }
+
+    /** Imports the guides. Opening it deletes what a killed process left of one. */
+    val guideImporter: Opening<GuideImporter> = Opening(scope) {
+        GuideImporter(
+            guides.await(),
+            GuideContentStore(database.await(), behind),
+            guideMatches.await(),
+            ProfileStore(database.await(), clock),
+            XmltvReader(net, behind),
+            clock,
+            behind,
+            deviceLanguages = ::deviceLanguages,
+            // The folder: the file itself is not always there to be measured.
+            freeSpace = { appContext.getDatabasePath(databaseName).parentFile?.usableSpace ?: 0L },
+            appVersion = versionName(),
+        ).also { it.purgeOrphans() }
+    }
+
+    /**
+     * The clock of the records of this device: the only one of the database, as it alone knows the last value issued.
+     * It refuses to issue any while the device reads a time before [buildTime].
+     */
+    private val overlayClock: Opening<HybridLogicalClock> = Opening(scope) {
+        val settings = DeviceSettingStore(database.await(), clock)
+        val deviceId = DeviceIdStore(settings, ioDispatcher).loadOrCreate()
+        HybridLogicalClock(deviceId, clock, buildTime, DeviceSettingHlcStore(settings, ioDispatcher))
+    }
+
+    /** The user's changes over the lists of the sources. No screen writes there yet. */
+    val overlay: Opening<OverlayStore> = Opening(scope) {
+        OverlayStore(database.await(), vault.await(), overlayClock.await(), ioDispatcher)
+    }
+
+    /** The sets of the overlay, favourites and hidden elements, on the same clock. No screen writes there yet. */
+    val overlaySets: Opening<OverlaySetStore> = Opening(scope) {
+        OverlaySetStore(database.await(), overlayClock.await(), ioDispatcher)
+    }
+
+    /** The user's gestures over the lists: what the screens call, on the same clock. */
+    val overlayEditor: Opening<OverlayEditor> = Opening(scope) {
+        OverlayEditor(database.await(), vault.await(), overlayClock.await(), ioDispatcher)
+    }
+
+    /** The channels as each profile organises them: the only one of the database, as it makes one list at a time. */
+    val effectiveLists: Opening<EffectiveListStore> = Opening(scope) {
+        EffectiveListStore(database.await(), vault.await(), ioDispatcher)
+    }
+
+    /**
+     * Keeps [effectiveLists] as what they are made from. Opening it makes those that are due, then each as soon as it no longer
+     * holds. It does not give way to what plays: it asks nothing of the providers, and the viewer waits for what it makes.
+     */
+    private val listUpkeep: Opening<EffectiveListUpkeep> = Opening(scope) {
+        EffectiveListUpkeep(database.await(), effectiveLists.await(), ioDispatcher)
+            .also { scope.launch { it.asked().collect { _ -> endOf { it.computeDue() } } } }
+            // The light level plays other qualities of a channel first: its lines may stand for another one.
+            .also { scope.launch { renderLevelInUse.collect { level -> orElse("order of the qualities", Unit) { effectiveLists.await().usePlayOrder(level) } } } }
+    }
+
+    /** The sources as the screens add and open them; its imports outlive the activity. */
+    val sourceFlow: SourceFlow = SourceFlow(
+        scope,
+        failureOf = { dataFailure(it, database.isOpen) { appContext.dataDir.usableSpace } },
+        setAside = { database.reopen { DriverFactory(appContext, databaseName).setAside() } },
+        addGuides = { announcedGuides.await().addDue(it) },
+        journal = journal,
+        onChanged = { seriesEpisodes.await().forget(it) },
+    ) {
+        SourceParts(
+            registry = sources.await(),
+            setup = SourceSetup(sources.await(), readers),
+            importer = importer.await(),
+            channels = channels.await(),
+            movies = movies.await(),
+            series = series.await(),
+            readers = readers,
+            memoryOnly = vault.await().storage == VaultStorage.MEMORY_ONLY,
+        ).also {
+            // Not opened by [start] when the data was not: it is by now.
+            refreshes.start()
+            guideRefreshes.start()
+            classifier.start()
+            listUpkeep.start()
+        }
+    }
+
+    /** The sources and the guides, for the screen that manages them. */
+    val sourceManager: SourceManager = SourceAccounts(
+        scope, sourceFlow,
+        retried = { read -> retried("sources", onFailure = null, read) },
+        write = { pass, change -> settingTheDevice("sources", pass, change) },
+        onDeleted = { id -> forgetPlace(sourceId = id) },
+        onRefresh = { id ->
+            sourceFlow.forgetMovieDetails(id)
+            movies.await().expire(id)
+            series.await().expire(id)
+            seriesEpisodes.await().forget(id)
+        },
+    ) {
+        AccountParts(
+            sources.await(), channels.await(), importer.await(), guides.await(), guideImporter.await(), announcedGuides.await(),
+            memoryOnly = vault.await().storage == VaultStorage.MEMORY_ONLY, clock = clock,
+        )
+    }
+
+    /** Reads the device hardware on [ioDispatcher]. */
+    val hardwareProbe: HardwareProbe = HardwareProbe(AndroidHardwareSources(appContext), ioDispatcher)
+
+    /** The render level and its first-launch bench, opened by [start] after the database. */
+    val renderLevels: Opening<RenderLevelSetup> = Opening(scope) {
+        val store = RenderLevelStore(DeviceSettingStore(database.await(), clock), ioDispatcher)
+        RenderLevelSetup(hardwareProbe, store, versionCodeOf(packageInfo(), Build.VERSION.SDK_INT))
+    }
+
+    private suspend fun subscriptionNotices() = SubscriptionNotices(DeviceSettingStore(database.await(), clock), ::localDay)
+
+    /**
+     * The subscriptions that end soon, to tell of as the app opens: none when told already today on this device, or on a failure. Read from what
+     * the accounts said when last read, nothing being asked of a provider for it.
+     */
+    suspend fun subscriptionsToTell(): List<EndingSubscription> = orElse("end of the subscriptions", emptyList()) {
+        val all = sources.await().all()
+        withContext(ioDispatcher) { subscriptionNotices().take(all, clock.now()) }
+    }
+
+    /** They were shown: not again today on this device. */
+    fun subscriptionsTold(): Job = scope.launch { orElse("end of the subscriptions told", Unit) { subscriptionNotices().told(clock.now()) } }
+
+    /** The in-app update: none in a build its store updates ([Distribution]). */
+    val selfUpdate: SelfUpdate? = Distribution.selfUpdate(appContext, scope, net, ioDispatcher, ::checkForUpdate)
+
+    /** What the screens start once shown and follow, without [selfUpdate] nothing. */
+    internal var updatesIn: UpdateFlow? = null
+    val updates: UpdateFlow? get() = updatesIn ?: selfUpdate?.flow
+
+    /** What plays in place of the engine of the app: a test has no decoder for a stream to go by. */
+    internal var engineIn: ((Context) -> PlaybackEngine<Surface>)? = null
+
+    private suspend fun updateChannels() = UpdateChannelStore(DeviceSettingStore(database.await(), clock), ioDispatcher, versionName())
+
+    /** Whether this device is offered the test versions too. */
+    suspend fun takesTestVersions(): Boolean = orElse("update channel", false) { updateChannels().load() == UpdateChannel.TEST }
+
+    /** Offers them to this device, or the stable ones alone, from the next check on. */
+    fun takeTestVersions(takes: Boolean, pass: PinPass? = null): Deferred<SettingEnd> = settingTheDevice("update channel", pass) {
+        updateChannels().save(if (takes) UpdateChannel.TEST else UpdateChannel.STABLE)
+        true
+    }
+
+    /** The copy kept of a database that was damaged, null without one. */
+    suspend fun damagedCopy(): SetAsideCopy? = withContext(ioDispatcher) { orElse("copy of the database", null) { DriverFactory(appContext, databaseName).copy() } }
+
+    fun deleteDamagedCopy(pass: PinPass? = null): Deferred<SettingEnd> =
+        settingTheDevice("copy of the database", pass) { DriverFactory(appContext, databaseName).deleteCopy() }
+
+    /** Changes what holds for every profile, whatever becomes of the screen: from a child's, not without its [pass]. [change] says whether it was made. */
+    private fun settingTheDevice(what: String, pass: PinPass?, change: suspend () -> Boolean): Deferred<SettingEnd> = scope.async {
+        orElse(what, SettingEnd.FAILED) {
+            database.await()
+            val viewer = checkNotNull(inUse.value)
+            when {
+                viewer.isChild && viewer.id != pass?.profileId -> SettingEnd.LOCKED
+                change() -> SettingEnd.DONE
+                else -> SettingEnd.FAILED
+            }
+        }
+    }
+
+    private suspend fun checkForUpdate(): UpdateCheck {
+        val channels = updateChannels()
+        val installed = versionCodeOf(packageInfo(), Build.VERSION.SDK_INT).toInt()
+        val api = checkNotNull(updateApiUrl()) { "no update API: this build does not update itself" }
+        return UpdateChecker(net, api).check(channels.load(), installed, Build.SUPPORTED_ABIS.toList())
+    }
+
+    /** Opens the database, then the vault, the importers and the render level, and empties the folder of the pause buffer, in the background; returns at once. */
+    fun start() {
+        database.start()
+        vault.start()
+        importer.start()
+        guideImporter.start()
+        refreshes.start()
+        guideRefreshes.start()
+        classifier.start()
+        listUpkeep.start()
+        renderLevels.start()
+        timeshiftFolder.start()
+    }
+
+    /**
+     * Whether the first-launch bench is to run; not when the database cannot be read, its result
+     * having nowhere to go. The bench is an extra: its failures are logged, never thrown at the screens.
+     */
+    suspend fun benchDue(): Boolean = benchStep(false) { it.benchDue() }
+
+    /**
+     * Stores the bench result in the graph's scope: it outlives the activity that ran the bench. After a
+     * failure (a hardware source, the database) nothing is stored and the bench runs again at the next launch.
+     */
+    fun recordBench(slowFrameShare: Double?): Job = scope.launch {
+        benchStep(Unit) { it.record(slowFrameShare) }
+    }
+
+    /** The preparation of the first launch, over the screens until its `step` is `DONE` ([QorvelApplication] may skip it). */
+    val preparation: Preparation = Preparation(::benchDue) { recordBench(it) }
+
+    /** The level the screens draw at; the middle one when it cannot be read. */
+    suspend fun renderLevel(): RenderLevel = benchStep(RenderLevel.STANDARD) { setup ->
+        setup.level().also { lastRenderLevel = it }
+    }
+
+    /** [renderLevel] now, then each time it changes: what the screens follow. */
+    val renderLevelInUse: Flow<RenderLevel> =
+        retried("render level", RenderLevel.STANDARD) { renderLevels.await().levels().onEach { lastRenderLevel = it } }
+
+    /** How the level is chosen, null while it cannot be read. */
+    val renderSetting: Flow<RenderSetting?> = retried("render setting", null) { renderLevels.await().settings() }
+
+    /** Draws at the level of [setting] from now on, on this device alone. */
+    fun chooseRendering(setting: RenderSetting, pass: PinPass? = null): Deferred<SettingEnd> = settingTheDevice("render setting", pass) {
+        renderLevels.await().choose(setting)
+        // For the next stream, whatever screen is open.
+        renderLevel()
+        true
+    }
+
+    /**
+     * Proposes a lighter level when the interface keeps stuttering; the screens show the proposal over what is not playing, and
+     * answer by [acceptLevelProposal] or [refuseLevelProposal].
+     */
+    val levelProposals = LevelProposals(clock)
+
+    /**
+     * Tells [levelProposals] the level in use and the refusal kept for a later launch, for as long as the caller (the screen) runs:
+     * nothing follows the level, nor reads the database again and again, while no screen is there.
+     */
+    suspend fun followLevelProposals() {
+        orElse("level proposals", Unit) { levelProposals.sleepUntil(renderLevels.await().proposalSleep()) }
+        renderLevelInUse.collect { levelProposals.setLevel(it) }
+    }
+
+    /** The viewer agreed to the proposal: the level in use goes down, and every screen follows it as it follows the setting. */
+    fun acceptLevelProposal() {
+        val proposal = levelProposals.accept() ?: return
+        scope.launch { orElse("render level", Unit) { renderLevels.await().lowerTo(proposal.to) } }
+    }
+
+    /** The viewer refused: nothing is proposed again for a week, a restart included. */
+    fun refuseLevelProposal() {
+        val until = levelProposals.refuse()
+        scope.launch { orElse("render level", Unit) { renderLevels.await().sleepProposals(until) } }
+    }
+
+    /** What [renderLevel] last read, for the threads that cannot wait for it; null until it could. */
+    @Volatile
+    var lastRenderLevel: RenderLevel? = null
+        private set
+
+    private val logoLoaders = Logos(appContext, net, ioDispatcher, File(appContext.cacheDir, LOGO_FOLDER))
+
+    /** The logos of the channels, within the bounds of [renderLevel]: to be asked for again when it changes, as the former ones are then closed. */
+    suspend fun logos(): LogoLoader = logoLoaders.at(renderLevel())
+
+    private suspend fun <T> benchStep(onFailure: T, step: suspend (RenderLevelSetup) -> T): T =
+        orElse("render level or bench", onFailure) { step(renderLevels.await()) }
+
+    override fun close() {
+        logoLoaders.close()
+        posterLoaders.close()
+        net.close()
+        scope.cancel()
+    }
+
+    /** The languages set on the device, the preferred one first. */
+    private fun deviceLanguages(): List<String> {
+        val locales = appContext.resources.configuration.locales
+        return List(locales.size()) { locales[it].toLanguageTag() }
+    }
+
+    private fun versionName(): String = packageInfo().versionName.orEmpty()
+
+    /** The version installed as the settings show it: its name, then its code. */
+    fun versionShown(): String = "${versionName()} (${versionCodeOf(packageInfo(), Build.VERSION.SDK_INT)})"
+
+    private fun packageInfo(): PackageInfo = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
+
+    private companion object {
+        const val LOG_TAG = "QorvelGraph"
+
+        /** Until the user chooses another one. */
+        val DEFAULT_RANKING = ChannelRanking.COUNTRY
+
+        /** Between two pages of the classification while something plays: shorter than the wait of [EffectiveListUpkeep.QUIET]. */
+        val PAUSE_WHILE_PLAYING = 1.seconds
+
+        /** Between two tries of what a screen follows and could not be read. */
+        val READ_RETRY = 1.minutes
+
+        /** In the cache folder, holds an M3U list while it is imported; emptied of its orphans at startup. */
+        const val LIST_FOLDER = "lists"
+
+        /** In the cache folder, the logos as received; Coil alone writes there. */
+        const val LOGO_FOLDER = "logos"
+
+        /** As [LOGO_FOLDER], the posters of the movies. */
+        const val POSTER_FOLDER = "posters"
+
+        /** In the cache folder, the segments of the pause buffer; emptied at startup. */
+        const val TIMESHIFT_FOLDER = "timeshift"
+    }
+}
+
+/** The profile to use in place of a child's, and the [pass] that allows it. */
+internal class LeftProfile(val id: String, val pass: PinPass)
+
+/** Why the data did not open; [databaseOpen]: the file did, what is on it failed. */
+internal fun dataFailure(failure: Throwable, databaseOpen: Boolean, freeSpace: () -> Long): DataFailure {
+    val causes = generateSequence(failure) { it.cause }
+    return when {
+        causes.any { it is SetAsideException } -> DataFailure.NOT_SET_ASIDE
+        causes.any { it is SQLiteDatabaseCorruptException } -> if (databaseOpen) DataFailure.DAMAGED_IN_USE else DataFailure.DAMAGED
+        isStorageFull(failure, freeSpace) -> DataFailure.STORAGE_FULL
+        else -> DataFailure.OTHER
+    }
+}
+
+/** Whether [failure] of the database comes from a full storage, [freeSpace] being what is left of it in bytes. */
+internal fun isStorageFull(failure: Throwable, freeSpace: () -> Long): Boolean {
+    val causes = generateSequence(failure) { it.cause }
+    // A journal that finds no room is an input or output error, or a file that does not open.
+    return causes.any { it is SQLiteFullException } || (causes.any { it is SQLiteException } && freeSpace() < OPENING_SPACE)
+}
+
+/** What an empty database, its journal and the first writes take, with a margin. */
+private const val OPENING_SPACE = 1L shl 20
