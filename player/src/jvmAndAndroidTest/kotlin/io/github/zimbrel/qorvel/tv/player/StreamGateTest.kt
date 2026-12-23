@@ -1,0 +1,169 @@
+package io.github.zimbrel.qorvel.tv.player
+
+import kotlinx.coroutines.CancellationException
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlin.time.Duration.Companion.milliseconds
+
+/** Never two streams at once: a panel may bar the account for it. Real threads. */
+class StreamGateTest {
+    private val gate = StreamGate()
+
+    @Test
+    fun aConnectionOfANewPlayWaitsUntilThoseBeforeAreClosed() {
+        val first = gate.ticket()
+        gate.enter(first)
+        val next = gate.ticket()
+        val opened = CountDownLatch(1)
+        thread {
+            gate.enter(next)
+            opened.countDown()
+        }
+        assertFalse("opened beside the one before", opened.await(300, TimeUnit.MILLISECONDS))
+
+        gate.leave(first)
+        assertTrue(opened.await(2, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun aConnectionOfAReplacedPlayNeverOpens() {
+        val first = gate.ticket()
+        gate.ticket()
+        assertThrows(IOException::class.java) { gate.enter(first) }
+    }
+
+    @Test
+    fun theConnectionsOfOnePlayGoTogether() {
+        val play = gate.ticket()
+        gate.enter(play)
+        gate.enter(play)
+        gate.leave(play)
+        gate.leave(play)
+        gate.enter(gate.ticket())
+    }
+
+    @Test
+    fun aConnectionFailsRatherThanOpenBesideOneThatStaysOpen() {
+        val gate = StreamGate(longestWait = 300.milliseconds)
+        gate.enter(gate.ticket())
+        val next = gate.ticket()
+        assertThrows(StreamGate.StillOpenException::class.java) { gate.enter(next) }
+    }
+
+    /** Not at each segment of a list: the requests made meanwhile would each open a connection again. */
+    @Test
+    fun theIdleConnectionsAreClosedOnceForEachPlayAfterTheStreamBeforeClosed() {
+        val told = mutableListOf<String>()
+        val gate = StreamGate(closeIdle = { told += "idle closed" })
+        val first = gate.ticket()
+        assertTrue("nothing opens yet", told.isEmpty())
+        gate.enter(first)
+        gate.enter(first)
+        gate.leave(first)
+        gate.leave(first)
+        gate.enter(first)
+        assertEquals(listOf("idle closed"), told)
+
+        val next = gate.ticket()
+        val entered = thread { gate.enter(next) }
+        entered.join(300)
+        assertEquals("while it waits", listOf("idle closed"), told)
+        gate.leave(first)
+        entered.join(2_000)
+        assertEquals(listOf("idle closed", "idle closed"), told)
+        assertThrows(StreamGate.ReplacedException::class.java) { gate.enter(first) }
+        assertEquals("a play that does not open closes nothing", 2, told.size)
+    }
+
+    /** The streams before are closed all the same: the play goes on, and its turn is given back as any other. */
+    @Test
+    fun idleConnectionsThatCannotBeClosedStopNoPlay() {
+        val gate = StreamGate(longestWait = 100.milliseconds, closeIdle = { throw IllegalStateException("not closed") })
+        val first = gate.ticket()
+        gate.enter(first)
+        val next = gate.ticket()
+        assertThrows("the first has its turn", StreamGate.StillOpenException::class.java) { gate.enter(next) }
+        gate.leave(first)
+        gate.enter(next)
+        gate.leave(next)
+        gate.awaitClosed()
+    }
+
+    @Test
+    fun aPlayStoppedWhileTheIdleConnectionsAreClosedKeepsNoTurn() {
+        listOf(CancellationException("left"), InterruptedIOException("left"), InterruptedException("left"), StackOverflowError()).forEach { stop ->
+            var stops: Throwable? = stop
+            val gate = StreamGate(longestWait = 100.milliseconds, closeIdle = { stops?.let { throw it } })
+            assertSame("told to who asked", stop, assertThrows(Throwable::class.java) { gate.enter(gate.ticket()) })
+            gate.awaitClosed()
+            stops = null
+            val next = gate.ticket()
+            gate.enter(next)
+            gate.leave(next)
+        }
+    }
+
+    /** As an import that runs is: what it reads goes on, on its own connection, and what comes after is asked anew. */
+    @Test
+    fun aRequestUnderWayGoesOnWhileTheIdleConnectionsAreClosed() {
+        val okHttp = OkHttpClient()
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse(body = "short"))
+            server.enqueue(MockResponse.Builder().body(LONG).throttleBody(LONG.length / 4L, 100, TimeUnit.MILLISECONDS).build())
+            server.enqueue(MockResponse(body = "after"))
+            server.start()
+            fun ask() = okHttp.newCall(Request.Builder().url(server.url("/")).build()).execute()
+            val short = ask()
+            ask().use { long ->
+                assertEquals("short", short.use { it.body.string() })
+                assertEquals("one idle, one under way", 1 to 2, okHttp.connectionPool.idleConnectionCount() to okHttp.connectionPool.connectionCount())
+                val gate = StreamGate(closeIdle = okHttp.connectionPool::evictAll)
+                gate.enter(gate.ticket())
+                assertEquals("the one under way alone", 0 to 1, okHttp.connectionPool.idleConnectionCount() to okHttp.connectionPool.connectionCount())
+                assertEquals(LONG, long.body.string())
+            }
+            assertEquals("after", ask().use { it.body.string() })
+        }
+        okHttp.dispatcher.executorService.shutdown()
+        okHttp.connectionPool.evictAll()
+    }
+
+    @Test
+    fun theEndOfEveryConnectionCanBeAwaited() {
+        val play = gate.ticket()
+        gate.enter(play)
+        val closed = CountDownLatch(1)
+        thread {
+            gate.awaitClosed()
+            closed.countDown()
+        }
+        assertFalse("none open any more", closed.await(300, TimeUnit.MILLISECONDS))
+
+        gate.leave(play)
+        assertTrue(closed.await(2, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun awaitingAConnectionThatStaysOpenFails() {
+        val gate = StreamGate(longestWait = 300.milliseconds)
+        gate.enter(gate.ticket())
+        assertThrows(StreamGate.StillOpenException::class.java) { gate.awaitClosed() }
+    }
+
+    private companion object {
+        val LONG = "0123456789".repeat(40_000)
+    }
+}
