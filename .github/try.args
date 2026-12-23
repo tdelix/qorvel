@@ -1,0 +1,6 @@
+:ui-app:jvmTest
+--tests
+*ListsTriedAgainTest
+--tests
+*AppDataTest
+--continue

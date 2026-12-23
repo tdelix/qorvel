@@ -1,0 +1,147 @@
+package io.github.zimbrel.qorvel.ui
+
+import io.github.zimbrel.qorvel.core.db.QorvelDatabase
+import io.github.zimbrel.qorvel.core.profile.Pin
+import io.github.zimbrel.qorvel.core.profile.PinPass
+import io.github.zimbrel.qorvel.core.profile.ProfileChange
+import io.github.zimbrel.qorvel.core.profile.ProfilePins
+import io.github.zimbrel.qorvel.core.profile.ProfileStore
+import io.github.zimbrel.qorvel.core.profile.ViewerProfile
+import io.github.zimbrel.qorvel.tv.Opening
+import io.github.zimbrel.qorvel.tv.profiles.ForgottenPin
+import io.github.zimbrel.qorvel.tv.profiles.PinSource
+import io.github.zimbrel.qorvel.tv.profiles.PinWay
+import io.github.zimbrel.qorvel.tv.profiles.ProfilesSource
+import io.github.zimbrel.qorvel.tv.profiles.wayPast
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** Who watches: the [profile] in use, and what shows its adult channels, null as long as they are hidden. */
+data class Viewer(val profile: ViewerProfile, val adults: PinPass? = null)
+
+/**
+ * The profiles, the one in use and their PINs, by the rules of the TV. The adult channels are hidden from each start, and again once the
+ * profile or the app is left: what shows them is kept nowhere.
+ *
+ * @param elapsed the time since the device started, its sleep included: a wait after wrong PINs is counted in it.
+ * @param writing held by whatever is written for the profile in use: it is never another one's by the time it is.
+ */
+class Viewers internal constructor(
+    private val scope: CoroutineScope,
+    private val ioDispatcher: CoroutineDispatcher,
+    private val clock: Clock,
+    elapsed: () -> Duration,
+    private val writing: Mutex,
+    private val warn: (String) -> Unit,
+    private val database: suspend () -> QorvelDatabase,
+) {
+    private val mutableCurrent = MutableStateFlow<Viewer?>(null)
+
+    /** Null until the database is open. The screens that show channels are to be made again each time it changes. */
+    val current: StateFlow<Viewer?> = mutableCurrent.asStateFlow()
+
+    /** The id of the profile whose lists the screens show. */
+    internal suspend fun id(): String {
+        database()
+        return checkNotNull(mutableCurrent.value).profile.id
+    }
+
+    /** Shows its adult channels to the profile in use, [pass] being that of its PIN; never to a child. */
+    fun showAdults(pass: PinPass) = mutableCurrent.update { if (it == null || it.profile.isChild || it.profile.id != pass.profileId) it else it.copy(adults = pass) }
+
+    /** Hides them again: asked for, or as the app is left. */
+    fun hideAdults() = mutableCurrent.update { it?.copy(adults = null) }
+
+    /** Nor are they to be found open when coming back to the profile before. */
+    internal fun take(store: ProfileStore) {
+        val profile = store.current()
+        mutableCurrent.update { Viewer(profile, it?.adults?.takeIf { pass -> pass.profileId == profile.id }) }
+    }
+
+    private val pins: Opening<ProfilePins> = Opening(scope) { ProfilePins(database(), clock, elapsed, ioDispatcher) }
+
+    private suspend fun store() = ProfileStore(database(), clock)
+
+    /** The profiles, the oldest first, then each time one of them changes. */
+    val all: Flow<List<ViewerProfile>> = flow { emitAll(store().follow()) }.flowOn(ioDispatcher)
+
+    /** How the PIN of the profile [id] is asked for. */
+    fun pin(id: String): PinSource = PinSource(
+        attempt = { pin -> orElse(warn, "PIN", null) { pins.await().attempt(id, pin) } },
+        waitLeft = { orElse(warn, "PIN", Duration.ZERO) { pins.await().waitLeft(id) } },
+        ForgottenPin({ wayPast(id) }) { to, pass -> use(to, pass) },
+    )
+
+    private suspend fun wayPast(id: String): PinWay? = orElse(warn, "profiles", null) {
+        val all = withContext(ioDispatcher) { store().all() }
+        val using = id()
+        wayPast(id, all.first { it.id == using }, all, ::pin)
+    }
+
+    /**
+     * Has the profile [id] be the one in use, with the [pass] a child's profile is left with; false when nothing changed. The adult channels are
+     * hidden even then: whoever asked for it was done with them. What was asked for the one before is written first, for it.
+     */
+    fun use(id: String, pass: PinPass? = null): Deferred<Boolean> {
+        hideAdults()
+        return changing("profile to use") { writing.withLock { it.use(id, pass) == ProfileChange.DONE } }
+    }
+
+    /** Deletes the profile [id] with all that is its own, the one in use too, by [passes]; false when it could not be. */
+    fun delete(id: String, passes: List<PinPass> = emptyList()): Deferred<Boolean> = changing("profile to delete") {
+        // Taken before anything else is written for the one in use, whichever it is from then on.
+        writing.withLock { (it.delete(id, *passes.toTypedArray()) == ProfileChange.DONE).also { isDone -> if (isDone) take(it) } }
+    }
+
+    /** Gives the profile in use its first PIN, which then counts as given; null when it could not be, as when it has one. */
+    fun createPin(pin: Pin): Deferred<PinPass?> = scope.async {
+        orElse(warn, "new PIN", null) {
+            pins.await().create(id(), pin).also { withContext(ioDispatcher) { take(store()) } }
+        }
+    }
+
+    /** What the screen of the profiles takes; [use] and [delete] are for the profile in use. */
+    val source: ProfilesSource = ProfilesSource(
+        all,
+        create = { name, childPin, pass -> changing("new profile") { (if (childPin == null) it.create(name, pass) else it.createChild(name, pins.await().secretOf(childPin), pass)) != null } },
+        rename = { id, name, pass -> changing("name of a profile") { it.rename(id, name, pass) == ProfileChange.DONE } },
+        delete = ::delete,
+        pin = ::pin,
+        createPin = ::createPin,
+        setPin = { id, pin, pass -> changing("PIN to change") { it.setPin(id, pins.await().secretOf(pin), pass) == ProfileChange.DONE } },
+        clearPin = { id, pass -> changing("PIN to remove") { it.clearPin(id, pass) == ProfileChange.DONE } },
+        cap = { id, years, pass -> changing("rating cap") { it.setRatingCap(id, years, pass) == ProfileChange.DONE } },
+    )
+
+    private val changes = Mutex()
+
+    /** One at a time: what the first reads is not to be shown after what the second does. */
+    private fun changing(what: String, change: suspend (ProfileStore) -> Boolean): Deferred<Boolean> = scope.async {
+        withContext(ioDispatcher) { orElse(warn, what, false) { store().let { store -> changes.withLock { change(store).also { if (it) take(store) } } } } }
+    }
+}
+
+/** What [read] gives, or [onFailure], the failure being told by its class alone. */
+internal suspend fun <T> orElse(warn: (String) -> Unit, what: String, onFailure: T, read: suspend () -> T): T = try {
+    read()
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (e: Exception) {
+    warn("$what failed: ${e::class.simpleName}")
+    onFailure
+}
