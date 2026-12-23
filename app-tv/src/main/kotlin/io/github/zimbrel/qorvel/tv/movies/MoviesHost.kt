@@ -1,0 +1,38 @@
+package io.github.zimbrel.qorvel.tv.movies
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import io.github.zimbrel.qorvel.core.device.RenderLevel
+import io.github.zimbrel.qorvel.core.sources.MovieEntry
+
+/**
+ * The movies of the source on the whole screen, and the movie that plays over them. Nothing of the live is here: whoever opens it closes the
+ * live first, and opens it again once this is gone.
+ *
+ * @param onTop Back, or the arrow to the start, on the categories: only the rail is above, and no movie plays.
+ * @param onPlaying a movie plays, or does not any more: told once, then told again at once if it leaves with this.
+ * @param place where the remote is in them, kept by whoever leaves them for the search.
+ * @param onSearch as that of [MoviesScreen].
+ * @param hasRemote false while the rail over it has the keys.
+ */
+@Composable
+internal fun MoviesHost(source: MoviesSource, level: RenderLevel, place: MoviesPlace, onTop: () -> Unit, onSearch: () -> Unit, onPlaying: (Boolean) -> Unit, modifier: Modifier = Modifier, hasRemote: Boolean = true) {
+    var playing by remember { mutableStateOf<Pair<MovieEntry, Long>?>(null) }
+    val current = playing
+    val told by rememberUpdatedState(onPlaying)
+    if (current == null) {
+        MoviesScreen(source, level, place, onTop, onSearch, modifier, hasRemote) { movie, from -> playing = movie to from }
+    } else {
+        DisposableEffect(Unit) {
+            told(true)
+            onDispose { told(false) }
+        }
+        MoviePlayerScreen(source.player, current.first, current.second, level) { playing = null }
+    }
+}
