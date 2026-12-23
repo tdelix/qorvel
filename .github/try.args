@@ -1,0 +1,16 @@
+:ui-app:jvmTest
+--tests
+*GuideTimesTest
+--tests
+*GuideDataTest
+--tests
+*GuideScreenTest
+--tests
+*SearchFindsTest
+--tests
+*SearchScreenTest
+--tests
+*UiAppHardcodedTextTest
+--tests
+*AppDataTest
+:app-mobile:testDebugUnitTest
