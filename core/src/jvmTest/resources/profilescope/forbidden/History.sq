@@ -1,0 +1,30 @@
+-- Fictional per-profile table for the guard tests.
+-- qorvel:profile-scoped
+CREATE TABLE history (
+    profile_id TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    channel_key TEXT NOT NULL,
+    watched_at INTEGER NOT NULL
+);
+
+selectBySource:
+SELECT * FROM history WHERE source_id = ?;
+
+updateWatched:
+UPDATE history SET watched_at = ? WHERE source_id = ? AND channel_key = ?;
+
+deleteBySource:
+DELETE FROM history WHERE source_id = ?;
+
+insertWithoutProfile:
+INSERT INTO history (source_id, channel_key, watched_at) VALUES (?, ?, ?);
+
+selectProfileIdOnlyRead:
+SELECT profile_id FROM history WHERE source_id = ? ORDER BY profile_id;
+
+replaceWithoutProfile:
+INSERT OR REPLACE INTO history (source_id, channel_key, watched_at) VALUES (?, ?, ?);
+
+copyWithoutProfile:
+INSERT INTO history (source_id, channel_key, watched_at)
+SELECT source_id, channel_key, watched_at FROM history WHERE profile_id = ?;

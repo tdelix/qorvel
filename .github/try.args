@@ -1,0 +1,8 @@
+:core:jvmTest
+--tests
+*LastPlaylistStoreTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*LastPlaylistAppTest
+--tests
+*PlaylistsInTheListTest
