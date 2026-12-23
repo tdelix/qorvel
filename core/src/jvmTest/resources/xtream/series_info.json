@@ -1,0 +1,18 @@
+{"seasons":[{"air_date":"2020-01-01","episode_count":3,"id":1,"name":"Fictive Season","season_number":1,"cover":"http://posters.fictive.example/season1.jpg"}],
+"info":{"name":"Fictive Series One","cover":"http://posters.fictive.example/s1.jpg","plot":"Fictive plot.","episode_run_time":"42"},
+"episodes":{
+"2":[
+{"id":"4020","episode_num":1,"title":"Fictive Series One - S02E01 - Return","container_extension":"mp4","info":{"duration_secs":2520,"duration":"00:42:00"},"season":2,"direct_source":""}],
+"1":[
+{"id":"4012","episode_num":"2","title":"Second","container_extension":"MKV","info":{"duration_secs":"2400","cover_big":"https://posters.fictive.example/e2.jpg"},"season":1,"direct_source":"http://fictive-user:p@ss&x#1@direct.fictive.example/series/fictive-user/p@ss&x#1/4012.mkv"},
+{"id":4011,"episode_num":1,"title":"First","container_extension":"mkv","info":{"duration":"00:41:30","movie_image":"http://posters.fictive.example/e1.jpg","cover_big":"http://posters.fictive.example/other.jpg"},"season":1},
+{"id":4013,"episode_num":3,"title":null,"container_extension":"mkv","info":[],"season":"1"},
+{"id":4014,"episode_num":4,"title":"No Extension","season":1},
+{"id":4015,"episode_num":5,"title":"Bad Extension","container_extension":"m/p4","season":1},
+{"episode_num":6,"title":"No Id","container_extension":"mkv","season":1},
+{"id":"a/b:c","episode_num":7,"title":"Address Id","container_extension":"mkv","season":1},
+{"id":4011,"episode_num":1,"title":"First again","container_extension":"mkv","season":1},
+{"id":4016,"title":"Numberless","container_extension":"mkv","info":{"duration_secs":-1,"movie_image":"/e/none.jpg"},"season":1}],
+"0":[
+{"id":4001,"episode_num":1,"title":"Special","container_extension":"mkv","season":0}]
+}}
