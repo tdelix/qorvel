@@ -1,0 +1,5 @@
+:core:allTests
+:player:allTests
+:ui-app:jvmTest
+:app-mobile:testDebugUnitTest
+--no-build-cache
