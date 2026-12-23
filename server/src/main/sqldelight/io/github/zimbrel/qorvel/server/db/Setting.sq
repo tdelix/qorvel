@@ -1,0 +1,11 @@
+-- What the storage itself keeps: the hash of the creation code it drew. Never a token or a code in the clear.
+CREATE TABLE setting (
+    name TEXT NOT NULL PRIMARY KEY,
+    value BLOB NOT NULL
+);
+
+settingValue:
+SELECT value FROM setting WHERE name = ?;
+
+putSetting:
+INSERT OR REPLACE INTO setting (name, value) VALUES (?, ?);
