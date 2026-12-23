@@ -1,0 +1,7 @@
+:app-tv:testFdroidDebugUnitTest
+--tests
+*StartScreenAppTest.anOffer*
+--tests
+*StartScreenAppTest.laterIsAnAnswerToo
+--tests
+*StartScreenAppTest.acceptingKeeps*
