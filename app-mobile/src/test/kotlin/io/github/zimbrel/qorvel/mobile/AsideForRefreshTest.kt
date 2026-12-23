@@ -1,0 +1,166 @@
+package io.github.zimbrel.qorvel.mobile
+
+import android.view.Surface
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.tv.player.FakePlaybackEngine
+import io.github.zimbrel.qorvel.tv.player.PlaybackItem
+import io.github.zimbrel.qorvel.tv.player.PlaybackState
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** A refresh the viewer asks for while a channel plays, over a simulated engine. Fictive values only. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AsideForRefreshTest {
+    private val one = Channel("s", "1")
+    private val two = Channel("s", "2")
+    private val other = Channel("t", "9")
+    private val engine = FakePlaybackEngine<Surface>()
+    private val asked = mutableListOf<Channel>()
+
+    /** What the engine did as the download began, and its end. */
+    private val duringDownload = mutableListOf<PlaybackState>()
+    private var ended = 0
+    private var waitedClosed = 0
+
+    private lateinit var live: MobileLive
+    private lateinit var aside: AsideForRefresh
+
+    private fun TestScope.play(channel: Channel) {
+        aside = AsideForRefresh(backgroundScope, { live.session }, { waitedClosed++ })
+        live = MobileLive(
+            backgroundScope,
+            engineFactory = { engine },
+            itemOf = { aside.before(it); asked += it; PlaybackItem("http://stream.invalid/${it.key}") },
+            whilePlaying = { awaitCancellation() },
+        )
+        live.open(channel, listOf(one, two, other))
+        runCurrent()
+        assertEquals(PlaybackState.Playing, engine.state.value)
+    }
+
+    private fun TestScope.refresh(vararg sources: String, fails: Boolean = false) = backgroundScope.launch {
+        runCatching {
+            aside.during(sources.toSet()) {
+                duringDownload += engine.state.value
+                delay(5.seconds)
+                ended++
+                if (fails) error("fictive")
+            }
+        }
+    }.also { runCurrent() }
+
+    @Test
+    fun theChannelStopsForTheRefreshOfItsSourceThenPlaysAgain() = runTest {
+        play(one)
+
+        refresh("s")
+        assertEquals("closed before the download", listOf<PlaybackState>(PlaybackState.Idle), duringDownload)
+        assertEquals(1, waitedClosed)
+        advanceTimeBy(4.seconds)
+        assertEquals("nothing is asked for meanwhile", listOf(one), asked)
+
+        advanceTimeBy(1.seconds)
+        runCurrent()
+        assertEquals(1, ended)
+        assertEquals(listOf(one, one), asked)
+        assertEquals(PlaybackState.Playing, engine.state.value)
+        assertEquals("opened once more, not twice", 2, engine.preparations)
+    }
+
+    @Test
+    fun theChannelPlaysAgainWhenTheRefreshFails() = runTest {
+        play(one)
+
+        refresh("s", fails = true)
+        advanceTimeBy(5.seconds)
+        runCurrent()
+
+        assertEquals(PlaybackState.Playing, engine.state.value)
+    }
+
+    @Test
+    fun aChannelOfAnotherSourcePlaysOn() = runTest {
+        play(other)
+
+        refresh("s")
+        advanceTimeBy(6.seconds)
+        runCurrent()
+
+        assertEquals(1, ended)
+        assertEquals(listOf<PlaybackState>(PlaybackState.Playing), duringDownload)
+        assertEquals("never opened again", 1, engine.preparations)
+    }
+
+    @Test
+    fun aChannelAskedForMeanwhileWaitsOnlyForItsOwnSource() = runTest {
+        play(one)
+        refresh("s")
+
+        live.session!!.tune(two)
+        advanceTimeBy(1.seconds)
+        assertEquals("of the source being refreshed", listOf(one), asked)
+
+        live.session!!.tune(other)
+        runCurrent()
+        assertEquals(listOf(one, other), asked)
+        assertEquals(PlaybackState.Playing, engine.state.value)
+        advanceTimeBy(10.seconds)
+        runCurrent()
+        assertEquals("it plays on once the refresh is over", listOf(one, other), asked)
+    }
+
+    @Test
+    fun aPausedChannelStaysPaused() = runTest {
+        play(one)
+        live.session!!.togglePause()
+        runCurrent()
+
+        refresh("s")
+        advanceTimeBy(6.seconds)
+        runCurrent()
+        assertEquals("nothing is opened for a paused channel", listOf(one), asked)
+
+        live.session!!.togglePause()
+        runCurrent()
+        assertEquals(PlaybackState.Playing, engine.state.value)
+    }
+
+    /** Its list, then its guide: the channel waits for both. */
+    @Test
+    fun twoRefreshesOfTheSameSource() = runTest {
+        play(one)
+        refresh("s")
+        advanceTimeBy(3.seconds)
+        refresh("s", "guide")
+        advanceTimeBy(3.seconds)
+        assertEquals(1, ended)
+        assertEquals(listOf(one), asked)
+
+        advanceTimeBy(3.seconds)
+        runCurrent()
+        assertEquals(listOf(one, one), asked)
+    }
+
+    @Test
+    fun theAppGoesBehindMeanwhile() = runTest {
+        play(one)
+        refresh("s")
+
+        live.release()
+        advanceTimeBy(10.seconds)
+        runCurrent()
+
+        assertEquals("nothing plays behind", listOf(one), asked)
+        assertTrue(live.session == null)
+    }
+}

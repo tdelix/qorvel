@@ -1,0 +1,9 @@
+:ui-app:jvmTest
+--tests
+*ui.live.*
+--tests
+*ChannelLogosTest
+:app-mobile:testDebugUnitTest
+--tests
+*TogetherTest
+--continue
