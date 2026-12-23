@@ -1,0 +1,67 @@
+package io.github.zimbrel.qorvel.ui
+
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlCursor
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.db.SqlPreparedStatement
+import io.github.zimbrel.qorvel.core.db.DriverFactory
+import io.github.zimbrel.qorvel.core.db.desktopStorageMayPass
+import io.github.zimbrel.qorvel.core.secret.AesGcmCipher
+import io.github.zimbrel.qorvel.core.secret.DeviceKey
+import io.github.zimbrel.qorvel.core.secret.VaultCipher
+import java.io.File
+import java.nio.file.Files
+import java.sql.SQLException
+import kotlin.time.Clock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.io.files.Path
+import okhttp3.OkHttpClient
+
+/** The data of the desktop apps on a database in a new folder, for the tests of the screens that stand on it. */
+internal class TestAppData(val clock: Clock = Clock.System, inFront: MutableStateFlow<Boolean> = MutableStateFlow(true), mayUpdate: MutableStateFlow<Boolean> = MutableStateFlow(true)) : AutoCloseable {
+    /** The statements the database refuses, as a locked one does. */
+    @Volatile
+    var refuses: (sql: String) -> Boolean = { false }
+
+    val folder: File = Files.createTempDirectory("app-data-support").toFile()
+    private val key = object : DeviceKey {
+        private var stored: VaultCipher? = null
+        override fun existing(): VaultCipher? = stored
+        override fun create(): VaultCipher = AesGcmCipher.sessionKey().also { stored = it }
+    }
+    val okHttp = OkHttpClient()
+    val warnings = mutableListOf<String>()
+
+    /** The sources of each download the viewer asked for. */
+    val refreshed = java.util.concurrent.CopyOnWriteArrayList<Set<String>>()
+    val data = AppData(
+        openDriver = { RefusingDriver(DriverFactory(File(folder, "qorvel.db").path).createDriver()) { refuses(it) } },
+        deviceKey = key,
+        okHttp = okHttp,
+        cacheFolder = Path(File(folder, "lists").also { it.mkdirs() }.path),
+        ioDispatcher = Dispatchers.IO.limitedParallelism(1),
+        clock = clock,
+        appVersion = "1.0",
+        storageMayPass = ::desktopStorageMayPass,
+        inFront = inFront,
+        mayUpdate = mayUpdate,
+        warn = { synchronized(warnings) { warnings += it } },
+        refreshing = { sources, download -> refreshed += sources; download() },
+    )
+
+    override fun close() {
+        data.close()
+        folder.deleteRecursively()
+    }
+}
+
+private class RefusingDriver(private val delegate: SqlDriver, private val refuses: (String) -> Boolean) : SqlDriver by delegate {
+    override fun execute(identifier: Int?, sql: String, parameters: Int, binders: (SqlPreparedStatement.() -> Unit)?): QueryResult<Long> =
+        tried(sql) { delegate.execute(identifier, sql, parameters, binders) }
+
+    override fun <R> executeQuery(identifier: Int?, sql: String, mapper: (SqlCursor) -> QueryResult<R>, parameters: Int, binders: (SqlPreparedStatement.() -> Unit)?): QueryResult<R> =
+        tried(sql) { delegate.executeQuery(identifier, sql, mapper, parameters, binders) }
+
+    private fun <T> tried(sql: String, run: () -> T): T = if (refuses(sql)) throw SQLException("[SQLITE_BUSY] The database file is locked") else run()
+}
