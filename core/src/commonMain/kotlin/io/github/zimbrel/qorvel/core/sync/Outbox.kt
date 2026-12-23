@@ -1,0 +1,100 @@
+package io.github.zimbrel.qorvel.core.sync
+
+import io.github.zimbrel.qorvel.core.db.QorvelDatabase
+import io.github.zimbrel.qorvel.core.overlay.OverlayField
+import io.github.zimbrel.qorvel.core.overlay.OverlayRecord
+import io.github.zimbrel.qorvel.core.overlay.SharedRecord
+import io.github.zimbrel.qorvel.core.overlay.SharedTables
+import io.github.zimbrel.qorvel.core.overlay.WatchedChannel
+import io.github.zimbrel.qorvel.core.overlay.fieldsByRecord
+
+/**
+ * The changes of this device that its journal is still to tell, noted by the transaction that makes them: both stay, or neither. Every call is to
+ * run in it. A note names what changed, never its value.
+ *
+ * Without a vault nothing is noted: the device tells nobody. Making one notes all there is ([noteEverything]).
+ */
+internal class Outbox(private val database: QorvelDatabase) {
+    private val queries = database.outboxQueries
+    private val tables = SharedTables(database)
+
+    private val isKept: Boolean get() = database.vaultQueries.selectOne().executeAsOneOrNull() != null
+
+    /** Notes the fields, by record, and the elements, by set, that this device wrote at [atMillis]. */
+    fun note(fields: Collection<Pair<String, String>>, elements: Collection<Pair<String, String>>, atMillis: Long) {
+        if ((fields.isEmpty() && elements.isEmpty()) || !isKept) return
+        fields.forEach { (record, field) -> queries.note(record, field, false, atMillis) }
+        elements.forEach { (record, element) -> queries.note(record, element, true, atMillis) }
+    }
+
+    /** Notes that a guide was linked to a source, or no longer is. */
+    fun noteLink(sourceId: String, guideId: String, atMillis: Long) =
+        note(emptyList(), listOf(SharedRecord.Source(sourceId).encode() to SharedRecord.Source.elementOf(guideId)), atMillis)
+
+    /** Runs [change] and notes what it changed of the rows of [records], at [atMillis]. */
+    fun <T> noting(vararg records: SharedRecord, atMillis: Long, change: () -> T): T {
+        if (!isKept) return change()
+        val before = records.map { tables.fields(it) }
+        val result = change()
+        records.forEachIndexed { index, record ->
+            val after = tables.fields(record)
+            if (after != null) {
+                note(after.filter { (field, value) -> before[index]?.get(field) != value }.map { record.encode() to it.key }, emptyList(), atMillis)
+                // Taken out of the row, as the secrets of a source are before others are given.
+                note((before[index].orEmpty().keys - after.keys).map { record.encode() to it }, emptyList(), atMillis)
+            } else if (before[index] != null || isNamedAlike(record)) {
+                forgetRecord(record.encode())
+                val removal = tables.removalField(record)
+                if (removal != null && (isNamedAlike(record) || wasTold(record))) note(listOf(record.encode() to removal), emptyList(), atMillis)
+            }
+        }
+        return result
+    }
+
+    /**
+     * Whether another device may hold [record] that this one never told, nor heard of: it goes by what was watched, not by an identifier that was drawn. Its
+     * removal is then always told. A channel is not concerned: what was watched of it is forgotten by [noteErasure].
+     */
+    private fun isNamedAlike(record: SharedRecord) = record is SharedRecord.Resume
+
+    /** Notes that profile [profileId] forgot what it watched, in the place of what waited of it. */
+    fun noteErasure(profileId: String, atMillis: Long) {
+        if (!isKept) return
+        val erasure = SharedRecord.HistoryErasure(profileId)
+        val isHistory = { recordId: String -> (OverlayRecord.decode(recordId) as? SharedRecord.History)?.profileId == profileId }
+        val text = OverlayRecord.DeletedProfiles.elementOf(profileId)
+        queries.selectWaitingMentioning(text).executeAsList().filter { isHistory(it.record_id!!) }.map { it.id }.delete()
+        // Of what was told, the clock values alone are left: the erasure is to have a later one than all of them.
+        database.historyTold(profileId).forEach {
+            database.overlayFieldQueries.replace(it.recordId, it.field, null, null, it.hlc.physicalMillis, it.hlc.counter.toLong(), it.hlc.deviceId, null, null)
+        }
+        note(WatchedChannel.erasure().keys.map { erasure.encode() to it }, emptyList(), atMillis)
+    }
+
+    /** Forgets what waits about the source or the profile [id], deleted as [deletions] says: that it is so tells everything. */
+    fun forget(deletions: OverlayRecord.Deletions, id: String) = queries.selectWaitingMentioning(deletions.elementOf(id)).executeAsList()
+        .filter { id in deletions.namedIn(it.record_id!!, it.item!!) }.map { it.id }.delete()
+
+    fun wasTold(record: SharedRecord): Boolean = tables.wasTold(record)
+
+    /** Notes all this device holds, for the vault made at [atMillis] in the same transaction. */
+    fun noteEverything(atMillis: Long) {
+        queries.noteOverlayFields()
+        queries.noteOverlaySets(atMillis)
+        tables.forEach(
+            note = { record, field, changedAt -> queries.note(record.encode(), field, false, changedAt) },
+            noteLink = { sourceId, guideId -> noteLink(sourceId, guideId, atMillis) },
+        )
+    }
+
+    private fun forgetRecord(recordId: String) = queries.selectWaitingOf(recordId).executeAsList().filter { it.is_element == false }.map { it.id }.delete()
+
+    private fun List<Long>.delete() = chunked(IDS_AT_ONCE).forEach { queries.deleteAmong(it) }
+}
+
+/** What was told of what [profileId] watched, as the overlay keeps it. */
+internal fun QorvelDatabase.historyTold(profileId: String): List<OverlayField> =
+    fieldsByRecord(SharedRecord.History.prefixOf(profileId)).values.flatMap { it.values }
+
+/** SQLite takes 999 parameters. */
+internal const val IDS_AT_ONCE = 500
