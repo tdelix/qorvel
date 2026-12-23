@@ -1,0 +1,3 @@
+:server:serverJars
+:core:compileTestKotlinJvm
+:shared:jvmTest
