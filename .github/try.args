@@ -1,0 +1,6 @@
+:core:jvmTest
+--tests
+*DriverFactoryTest
+--tests
+*DatabaseFilesTest
+--continue

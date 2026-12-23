@@ -1,0 +1,118 @@
+package io.github.zimbrel.qorvel.ui.live
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.unit.Density
+import io.github.zimbrel.qorvel.core.model.ListGrouping
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.core.overlay.Country
+import io.github.zimbrel.qorvel.core.overlay.CountryTheme
+import io.github.zimbrel.qorvel.core.overlay.ListItem
+import io.github.zimbrel.qorvel.core.overlay.OrderContainer
+import io.github.zimbrel.qorvel.core.overlay.PersonalGroup
+import io.github.zimbrel.qorvel.core.overlay.ProviderGroup
+import io.github.zimbrel.qorvel.core.overlay.Theme
+import io.github.zimbrel.qorvel.ui.LiveChannel
+import io.github.zimbrel.qorvel.ui.LiveGroup
+import io.github.zimbrel.qorvel.ui.UiAppTheme
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/** What the menu of a channel and of a group offers, and how it opens. */
+@OptIn(ExperimentalComposeUiApi::class)
+class ItemMenuTest {
+    private val alpha = LiveChannel(Channel("s", "1"), "Alpha", place = CountryTheme("FR", "sport"))
+    private val mike = LiveChannel(Channel("s", "2"), "Mike", place = CountryTheme("FR", "news"))
+    private val favourites = LiveGroup(OrderContainer.Favourites.encode(), null, listOf(mike))
+    private val france = LiveGroup(Country("FR").encode(), null, listOf(alpha, mike))
+    private val sport = LiveGroup(Theme("sport").encode(), null, listOf(alpha))
+    private val mine = LiveGroup(PersonalGroup("p").encode(), "Mine", listOf(alpha))
+    private val groups = listOf(favourites, mine, france)
+
+    private fun offered(menu: ItemMenu, ranking: ListGrouping = ListGrouping.COUNTRY, hidden: Set<ListItem> = emptySet()) = menu.actions(groups, ranking, hidden)
+
+    @Test
+    fun aChannelIsAFavouriteOrIsNot() {
+        assertEquals(listOf(true, false), offered(ItemMenu(france, alpha)).let { listOf(ItemAction.ADD_FAVOURITE in it, ItemAction.REMOVE_FAVOURITE in it) })
+        assertEquals(listOf(false, true), offered(ItemMenu(france, mike)).let { listOf(ItemAction.ADD_FAVOURITE in it, ItemAction.REMOVE_FAVOURITE in it) })
+    }
+
+    @Test
+    fun whatIsHiddenFromAChannelIsWhatItsGroupIsNotAlready() {
+        fun hiding(menu: ItemMenu, ranking: ListGrouping, hidden: Set<ListItem> = emptySet()) = offered(menu, ranking, hidden).filter { it is ItemAction && it.name.startsWith("HIDE_") }
+        assertEquals(listOf(ItemAction.HIDE_CHANNEL, ItemAction.HIDE_GROUP, ItemAction.HIDE_THEME), hiding(ItemMenu(france, alpha), ListGrouping.COUNTRY))
+        assertEquals(listOf(ItemAction.HIDE_CHANNEL, ItemAction.HIDE_GROUP, ItemAction.HIDE_COUNTRY), hiding(ItemMenu(sport, alpha), ListGrouping.THEME))
+        // In a group of the viewer, one hidden already is not offered again.
+        assertEquals(listOf(ItemAction.HIDE_CHANNEL, ItemAction.HIDE_COUNTRY), hiding(ItemMenu(mine, alpha), ListGrouping.COUNTRY_THEME, setOf(Theme("sport"))))
+    }
+
+    @Test
+    fun theFavouritesAndTheGroupsOfTheViewerAreNotHidden() {
+        assertEquals(listOf(ItemAction.NEW_GROUP, ItemAction.HIDDEN_ITEMS), offered(ItemMenu(favourites)))
+        assertEquals(listOf(ItemAction.RENAME, ItemAction.DELETE_GROUP, ItemAction.NEW_GROUP, ItemAction.HIDDEN_ITEMS), offered(ItemMenu(mine)))
+        assertEquals(listOf(ItemAction.NEW_GROUP, ItemAction.HIDE_GROUP, ItemAction.HIDDEN_ITEMS), offered(ItemMenu(france)))
+        val provided = LiveGroup(ProviderGroup("s", "News").encode(), "News", listOf(alpha))
+        assertEquals(listOf(ItemAction.RENAME, ItemAction.NEW_GROUP, ItemAction.HIDE_GROUP, ItemAction.HIDDEN_ITEMS), offered(ItemMenu(provided), ListGrouping.PROVIDER))
+    }
+
+    @Test
+    fun aChannelGoesToTheGroupsOfTheViewerItIsNotInAndLeavesTheOneItIsIn() {
+        assertEquals(listOf<ItemEntry>(AddToGroup(mine)), offered(ItemMenu(france, mike)).filterIsInstance<AddToGroup>())
+        assertEquals(emptyList(), offered(ItemMenu(france, alpha)).filterIsInstance<AddToGroup>())
+        assertEquals(listOf(false, true), listOf(france, mine).map { ItemAction.REMOVE_FROM_GROUP in offered(ItemMenu(it, alpha)) })
+    }
+
+    /** A line of 200 by 56 that opens its menu, or does what a touch does. */
+    private fun after(events: ImageComposeScene.(settle: (Int) -> Unit) -> Unit): List<String> {
+        val heard = mutableListOf<String>()
+        val scene = ImageComposeScene(200, 56, density = Density(1f)) {
+            UiAppTheme { Box(Modifier.touched({ heard += "menu" }) { heard += "touch" }.then(FILLED)) }
+        }
+        try {
+            var nanos = 0L
+            fun settle(times: Int) = repeat(times) { Thread.sleep(20); nanos += 20_000_000; scene.render(nanos) }
+            settle(5)
+            scene.events(::settle)
+            settle(5)
+        } finally {
+            scene.close()
+        }
+        return heard
+    }
+
+    private val at = Offset(50f, 20f)
+
+    @Test
+    fun aTouchIsNotTheMenu() = assertEquals(
+        listOf("touch"),
+        after { settle -> sendPointerEvent(PointerEventType.Press, at, type = PointerType.Touch); settle(2); sendPointerEvent(PointerEventType.Release, at, type = PointerType.Touch) },
+    )
+
+    @Test
+    fun aLongPressOpensTheMenu() = assertEquals(
+        listOf("menu"),
+        after { settle -> sendPointerEvent(PointerEventType.Press, at, type = PointerType.Touch); settle(60); sendPointerEvent(PointerEventType.Release, at, type = PointerType.Touch) },
+    )
+
+    @Test
+    fun theRightButtonOfAMouseOpensTheMenu() = assertEquals(
+        listOf("menu"),
+        after { settle ->
+            sendPointerEvent(PointerEventType.Press, at, type = PointerType.Mouse, buttons = PointerButtons(isSecondaryPressed = true), button = PointerButton.Secondary)
+            settle(2)
+            sendPointerEvent(PointerEventType.Release, at, type = PointerType.Mouse, buttons = PointerButtons(), button = PointerButton.Secondary)
+        },
+    )
+
+    private companion object {
+        val FILLED = Modifier.fillMaxSize()
+    }
+}
