@@ -1,0 +1,31 @@
+-- Version 30 to 31: the movies of an Xtream source and their categories, read only when the movies are asked for. The staging table
+-- holds a write until it is complete.
+CREATE TABLE movie_category (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    sort_order INTEGER NOT NULL,
+    PRIMARY KEY (source_id, key)
+);
+
+CREATE TABLE movie (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    category_key TEXT,
+    poster_cipher BLOB,
+    extension TEXT NOT NULL,
+    PRIMARY KEY (source_id, key)
+);
+
+CREATE INDEX movie_by_category ON movie(source_id, category_key, name COLLATE NOCASE);
+
+CREATE TABLE movie_import (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    category_key TEXT,
+    poster_cipher BLOB,
+    extension TEXT NOT NULL,
+    PRIMARY KEY (source_id, key)
+);
