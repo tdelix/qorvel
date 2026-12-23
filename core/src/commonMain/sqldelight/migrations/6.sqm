@@ -1,0 +1,5 @@
+-- Version 6 to 7: the source that announced a guide. No guide announced by a source was kept before:
+-- those already here are the user's.
+-- The CREATE TABLE of EpgSource.sq repeats the text this statement leaves in sqlite_master.
+
+ALTER TABLE epg_source ADD COLUMN announced_by TEXT;
