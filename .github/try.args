@@ -1,0 +1,8 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*HiddenItemsTest
+--tests
+*PlaylistsInTheListTest
+:core:jvmTest
+--tests
+*EffectiveListStoreTest
