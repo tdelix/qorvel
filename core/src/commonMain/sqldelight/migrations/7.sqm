@@ -1,0 +1,26 @@
+-- Version 7 to 8: the overlay, its fields and its sets.
+-- Each statement repeats its .sq text, as sqlite_master keeps it.
+
+CREATE TABLE overlay_field (
+    record_id TEXT NOT NULL,
+    field TEXT NOT NULL,
+    -- One of the two at most; neither when the field was cleared, which is a write like another.
+    value_text TEXT,
+    value_integer INTEGER,
+    -- The clock of the write and the device that made it. Compared in Kotlin, never here: SQLite orders texts otherwise.
+    hlc_time INTEGER NOT NULL,
+    hlc_counter INTEGER NOT NULL,
+    device_id TEXT NOT NULL,
+    PRIMARY KEY (record_id, field),
+    CHECK (value_text IS NULL OR value_integer IS NULL)
+);
+
+CREATE TABLE overlay_set (
+    record_id TEXT NOT NULL,
+    element TEXT NOT NULL,
+    -- Unique to one addition, across devices.
+    tag TEXT NOT NULL,
+    -- The tombstone: when this addition was removed, null while it stands. The row stays.
+    removed_at INTEGER,
+    PRIMARY KEY (record_id, element, tag)
+);
