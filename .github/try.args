@@ -1,0 +1,11 @@
+:core:allTests
+:spec-store:test
+:server:test
+:sync-client:test
+:app-tv:testGithubDebugUnitTest
+--tests
+*.vault.*
+--tests
+*ResourcesParityTest
+--continue
+-Pqorvel.recordScreenshots
