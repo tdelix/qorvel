@@ -1,0 +1,12 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*.organize.*
+--tests
+*PlaylistsInTheListTest
+--tests
+*ChannelListMenuTest
+:core:jvmTest
+--tests
+*PlaylistsTest
+--tests
+*EffectiveListStoreTest
