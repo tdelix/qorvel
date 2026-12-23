@@ -1,0 +1,4 @@
+:app-mobile:testDebugUnitTest
+:ui-app:jvmTest
+--tests
+*UiAppHardcodedTextTest
