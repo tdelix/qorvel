@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_label">Navigation</string>
+    <string name="nav_home">Accueil</string>
+    <string name="nav_list">Liste</string>
+    <string name="nav_search">Recherche</string>
+    <string name="nav_manage">Gérer</string>
+    <string name="nav_back">Retour</string>
+    <string name="search_field">Chercher une chaîne, un réglage…</string>
+    <string name="search_close">Fermer la recherche</string>
+    <string name="site_not_paired">Ce site n’est pas encore relié à votre TV.</string>
+    <string name="site_theme">Thème du site</string>
+    <string name="site_theme_dark">Sombre</string>
+    <string name="site_theme_light">Clair</string>
+    <string name="refused_insecure">QorveL ne s’ouvre qu’en HTTPS, et cette adresse commence par http://. Ouvrez le site par son adresse en https://.</string>
+    <string name="refused_browser">Ce navigateur est trop ancien pour QorveL. Mettez-le à jour, ou utilisez Chrome ou Edge 137, Firefox 130, Safari 17 ou une version plus récente.</string>
+    <string name="site_update">Mettre à jour</string>
+    <string name="site_pair_title">Relier ce site</string>
+    <string name="site_pair_aim">Visez le code affiché sur la TV</string>
+    <string name="site_pair_private">La caméra s’ouvre ici même, et son image ne quitte jamais cet appareil.</string>
+    <string name="site_pair_other_code">Ce n’est pas un code de QorveL. Visez celui affiché sur la TV.</string>
+    <string name="site_pair_no_camera">La caméra n’est pas utilisable. Autorisez-la dans le navigateur, ou saisissez le code court affiché sur la TV.</string>
+    <string name="site_pair_use_short">Saisir le code court</string>
+    <string name="site_pair_use_camera">Utiliser la caméra</string>
+    <string name="site_pair_short">Code court affiché sur la TV</string>
+    <string name="site_pair_short_wrong">Le code compte 10 lettres et chiffres, jamais I, O, 0 ni 1.</string>
+    <string name="site_pair_read">Le code de la TV est lu.</string>
+    <string name="site_pair_no_reader">Le lecteur de code n’a pas pu être téléchargé. Réessayez la caméra avec le réseau, ou saisissez le code court.</string>
+    <string name="site_pair_trust">Qui gère le serveur de ce site peut lire tout votre coffre une fois le site relié. Ne le reliez que si ce serveur est le vôtre, ou celui d’une personne à qui vous confieriez ce coffre.</string>
+</resources>
