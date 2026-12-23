@@ -1,0 +1,27 @@
+-- Version 33 to 34: the entries of the journal this device read, and the snapshots that stand for others.
+
+-- An author gives a number to one entry alone: the hash of what it signed there tells the same entry, sent again, from another one.
+CREATE TABLE entry_seen (
+    author BLOB NOT NULL CHECK (length(author) = 16),
+    counter INTEGER NOT NULL CHECK (counter > 0),
+    body_sha256 BLOB NOT NULL CHECK (length(body_sha256) = 32),
+    PRIMARY KEY (author, counter)
+) WITHOUT ROWID;
+
+-- The numbers of the entries whose content came in a snapshot or a backup.
+CREATE TABLE counters_covered (
+    author BLOB NOT NULL PRIMARY KEY CHECK (length(author) = 16),
+    seen TEXT NOT NULL
+);
+
+-- The last snapshot of each storage, and what was read since.
+CREATE TABLE snapshot_read (
+    storage_id TEXT NOT NULL PRIMARY KEY,
+    -- Of its header; null when there was none yet.
+    header_sha256 BLOB,
+    epoch INTEGER NOT NULL,
+    entry_count INTEGER NOT NULL,
+    byte_count INTEGER NOT NULL,
+    -- 0 when the journal may have begun before what this device read of it.
+    is_whole INTEGER NOT NULL
+);
