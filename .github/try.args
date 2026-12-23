@@ -1,0 +1,7 @@
+:ui-app:jvmTest
+--tests
+*OpeningRefreshesTest
+:app-mobile:testDebugUnitTest
+--tests
+*OpeningTurnTest
+--continue
