@@ -1,0 +1,12 @@
+# The budgets the bench checks, read by .github/scripts/run-benchmark.sh: the median of each measure must stay below its
+# budget. A budget marked calibrated is bound by the processor: two x86 cores of the emulator outrun the Cortex-A53 of a
+# TV box, so it is divided by the calibration factor (CALIBRATION in check-budgets.py) on the emulator.
+# A measure listed here and missing from the results fails the bench.
+# test (Class#method)	measure	budget (ms)	calibrated
+# Cold start, to the list a viewer opens on; the first image is only the brand's dial.
+ColdStartBenchmark#coldStartOnAnImportedList	timeToFullDisplayMs	4000	no
+# The list of 10 000 channels made again after a gesture, written to the database. Guards against a regression, not
+# calibrated: about 1.5 times the median the emulator measured, whether a few rows change (a favourite, 274 ms) or all of them
+# (a channel hidden at the top of its country, the list written anew, 1 235 ms). The 150 ms of a TV box are not held yet.
+EffectiveListBenchmark#listMadeAgainAfterAGesture	EffectiveList.computeSumMs	450	no
+EffectiveListBenchmark#listMadeAnewAfterAHiddenChannel	EffectiveList.computeSumMs	1900	no

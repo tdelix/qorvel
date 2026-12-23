@@ -1,0 +1,58 @@
+package io.github.zimbrel.qorvel.core.remote
+
+import io.github.zimbrel.qorvel.core.remote.RemoteAction.*
+
+/**
+ * The default key table: four columns (live, its channel list, the guide, the player), then the few defaults the
+ * inheritance and the navigation guard need. Children hold no copy of their parent's defaults.
+ */
+object DefaultRemoteTable {
+
+    val bindings: Map<KeyBinding, RemoteAction> = buildMap {
+        // A repeated cell would silently replace a default: fail at load instead.
+        fun bind(context: RemoteContext, key: Int, gesture: Gesture, action: RemoteAction) {
+            val binding = KeyBinding(context, key, gesture)
+            check(put(binding, action) == null) { "duplicate default for $binding" }
+        }
+
+        // One row of the table: live, live.channels, guide, vod.player; null is a free cell.
+        fun row(key: Int, gesture: Gesture, live: RemoteAction?, channels: RemoteAction?, guide: RemoteAction?, player: RemoteAction?) {
+            listOf(
+                RemoteContext.LIVE to live,
+                RemoteContext.LIVE_CHANNELS to channels,
+                RemoteContext.GUIDE to guide,
+                RemoteContext.VOD_PLAYER to player,
+            ).forEach { (context, action) ->
+                if (action != null) bind(context, key, gesture, action)
+            }
+        }
+        row(RemoteKeys.DPAD_UP, Gesture.SHORT, PREVIOUS_CHANNEL, NAVIGATE, NAVIGATE, SHOW_PLAYBACK_BAR)
+        row(RemoteKeys.DPAD_DOWN, Gesture.SHORT, NEXT_CHANNEL, NAVIGATE, NAVIGATE, SHOW_PLAYBACK_BAR)
+        row(RemoteKeys.DPAD_LEFT, Gesture.SHORT, CHANNEL_LIST, COLUMN_LEFT, NAVIGATE, SEEK_BACK)
+        row(RemoteKeys.DPAD_RIGHT, Gesture.SHORT, MINI_GUIDE, COLUMN_RIGHT, NAVIGATE, SEEK_FORWARD)
+        row(RemoteKeys.DPAD_CENTER, Gesture.SHORT, INFO_BANNER, PLAY_CHANNEL, PLAY_OR_PROGRAM_DETAILS, PLAY_PAUSE)
+        row(RemoteKeys.DPAD_CENTER, Gesture.LONG, QUALITIES, MENU, PROGRAM_INFO, MENU)
+        row(RemoteKeys.CHANNEL_UP, Gesture.SHORT, NEXT_CHANNEL, NEXT_GROUP, NEXT_GROUP, NEXT_EPISODE)
+        row(RemoteKeys.CHANNEL_DOWN, Gesture.SHORT, PREVIOUS_CHANNEL, PREVIOUS_GROUP, PREVIOUS_GROUP, PREVIOUS_EPISODE)
+        row(RemoteKeys.GUIDE, Gesture.SHORT, GUIDE, GUIDE, null, null)
+        row(RemoteKeys.SEARCH, Gesture.SHORT, SEARCH, SEARCH, SEARCH, null)
+        row(RemoteKeys.MEDIA_PLAY_PAUSE, Gesture.SHORT, PAUSE_LIVE, null, null, PLAY_PAUSE)
+        RemoteKeys.DIGITS.forEach { row(it, Gesture.SHORT, NUMBER_ENTRY, NUMBER_ENTRY, NUMBER_ENTRY, SEEK_TO_PERCENT) }
+        row(RemoteKeys.BACK, Gesture.SHORT, HIDE_OVERLAY_OR_CHANNEL_LIST, CLOSE_CHANNEL_LIST, BACK_TO_LIVE, STOP)
+        row(RemoteKeys.BACK, Gesture.DOUBLE, EXIT, null, null, null)
+
+        // Time-shifted live inherits vod.player; only its Back differs.
+        bind(RemoteContext.LIVE_TIMESHIFT, RemoteKeys.BACK, Gesture.SHORT, BACK_TO_LIVE)
+        // Standard navigation of the guarded screens; vod.browse inherits browse.
+        for (context in listOf(RemoteContext.BROWSE, RemoteContext.SETTINGS)) {
+            for (key in RemoteKeys.ARROWS + RemoteKeys.DPAD_CENTER) {
+                bind(context, key, Gesture.SHORT, NAVIGATE)
+            }
+            bind(context, RemoteKeys.BACK, Gesture.SHORT, GO_BACK)
+        }
+        // Long OK opens the item's menu in lists.
+        bind(RemoteContext.BROWSE, RemoteKeys.DPAD_CENTER, Gesture.LONG, MENU)
+        // A long Back asks whether to leave the app wherever the remote is; children inherit it.
+        for (context in RemoteContext.entries.filter { it.parent == null }) bind(context, RemoteKeys.BACK, Gesture.LONG, QUIT)
+    }
+}

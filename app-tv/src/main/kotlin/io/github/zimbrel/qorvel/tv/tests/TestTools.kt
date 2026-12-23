@@ -1,0 +1,69 @@
+package io.github.zimbrel.qorvel.tv.tests
+
+import io.github.zimbrel.qorvel.core.profile.PinPass
+import io.github.zimbrel.qorvel.core.remote.RemoteMapping
+import io.github.zimbrel.qorvel.tv.settings.SettingEnd
+import java.io.File
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** What the tools of the trial period do with the files of the app's folder, and where those files are as a computer shows them. */
+class TestTools(
+    /** Writes the buttons in use in their file. */
+    val exportRemote: (pass: PinPass?) -> Deferred<SettingEnd>,
+    /** What that file holds now. */
+    val remoteInFile: suspend () -> RemoteFileRead,
+    val remoteFilePath: String,
+    /** Puts the buttons that file held in service. */
+    val importRemote: (mapping: RemoteMapping, pass: PinPass?) -> Deferred<SettingEnd>,
+    /** Writes the channels of every source in their file, then tells how many. */
+    val exportChannels: (pass: PinPass?, onWritten: (Int) -> Unit) -> Deferred<SettingEnd>,
+    val channelsFilePath: String,
+) {
+    companion object {
+        /**
+         * The tools writing and reading their files in [folder], the one a computer sees of the app [appId]. [settingTheDevice] makes a
+         * change of the device the way the settings do, with the PIN a child's profile is asked for.
+         *
+         * @param buttons the buttons in use.
+         * @param channels writes the channels of every source in what it is given, then tells how many.
+         */
+        internal fun inFolder(
+            appId: String,
+            folder: () -> File?,
+            ioDispatcher: CoroutineDispatcher,
+            settingTheDevice: (what: String, pass: PinPass?, change: suspend () -> Boolean) -> Deferred<SettingEnd>,
+            buttons: () -> RemoteMapping,
+            importRemote: (mapping: RemoteMapping, pass: PinPass?) -> Deferred<SettingEnd>,
+            channels: suspend (Appendable) -> Int,
+        ): TestTools {
+            val remoteFile = RemoteFile(appId, folder)
+            val channelsFile = ChannelsFile(appId, folder)
+            // Two exports in a row would write the same file together.
+            val exportingChannels = Mutex()
+            return TestTools(
+                exportRemote = { pass ->
+                    settingTheDevice("remote file", pass) {
+                        withContext(ioDispatcher) { remoteFile.write(buttons()) }
+                        true
+                    }
+                },
+                // Nothing is changed by reading it.
+                remoteInFile = { withContext(ioDispatcher) { remoteFile.read() } },
+                remoteFilePath = remoteFile.shownPath,
+                importRemote = importRemote,
+                exportChannels = { pass, onWritten ->
+                    settingTheDevice("channel file", pass) {
+                        val count = exportingChannels.withLock { withContext(ioDispatcher) { channelsFile.write(channels) } }
+                        onWritten(count)
+                        true
+                    }
+                },
+                channelsFilePath = channelsFile.shownPath,
+            )
+        }
+    }
+}

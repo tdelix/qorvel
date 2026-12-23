@@ -1,0 +1,266 @@
+package io.github.zimbrel.qorvel.tv.organize
+
+import io.github.zimbrel.qorvel.core.db.EffectiveListStore
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.core.overlay.ChannelCorrection
+import io.github.zimbrel.qorvel.core.overlay.Delivered
+import io.github.zimbrel.qorvel.core.overlay.DetectedGroup
+import io.github.zimbrel.qorvel.core.overlay.GroupCorrection
+import io.github.zimbrel.qorvel.core.overlay.HlcResult
+import io.github.zimbrel.qorvel.core.overlay.ListItem
+import io.github.zimbrel.qorvel.core.overlay.OrderContainer
+import io.github.zimbrel.qorvel.core.overlay.PersonalGroup
+import io.github.zimbrel.qorvel.core.overlay.ProfileOverlay
+import io.github.zimbrel.qorvel.core.overlay.ProviderGroup
+import io.github.zimbrel.qorvel.core.profile.PinPass
+import io.github.zimbrel.qorvel.tv.logo.Logo
+
+/** Writes what takes a gesture back. */
+private typealias Back = suspend (PinPass?) -> GestureEnd
+
+private fun back(write: Back): Back = write
+
+/**
+ * Writes the gestures of the list as changes of [profile], or of the household for what a channel is, each whole or not at all, one after the other.
+ * A channel that stands for several qualities is hidden, taken out of the favourites and of a group, and corrected, with them all.
+ */
+class GestureWriter(private val profile: ProfileOverlay, private val lists: EffectiveListStore) {
+    /** The names of the groups deleted by this, which keep them nowhere else, for a deletion to be taken back. */
+    private val deleted = mutableMapOf<PersonalGroup, String>()
+
+    /** What takes back the last gesture on what was ticked: what it really changed, read before it was written. */
+    private var inverse: Inverse? = null
+
+    val profileId: String get() = profile.profileId
+
+    /** @throws Exception any error of the database. */
+    suspend fun write(gesture: OrganizeGesture<Channel>): GestureEnd = if (gesture is Unlocked) write(gesture.gesture, gesture.pass) else write(gesture, pass = null)
+
+    private suspend fun write(gesture: OrganizeGesture<Channel>, pass: PinPass?): GestureEnd = when (gesture) {
+        is OrganizeGesture.NewGroupOf -> error("Without its name")
+        is OrganizeGesture.Batch -> batch(gesture)
+        is OrganizeGesture.AddFavourite -> add(gesture.channel, profile::addFavourite)
+        is OrganizeGesture.RemoveFavourite -> profile.removeFavourites(line(gesture.channel)).end()
+        is OrganizeGesture.AddToGroup -> add(gesture.channel) { profile.addMembers(personal(gesture.group), listOf(it)) }
+        is OrganizeGesture.RemoveFromGroup -> profile.removeMembers(personal(gesture.group), line(gesture.channel)).end()
+        is OrganizeGesture.HideChannel -> delivered(gesture.channel)?.let { profile.hide(it).end() } ?: GestureEnd.Failed
+        is OrganizeGesture.SetAlone -> lists.delivered(gesture.channel)?.let { profile.setAlone(it, gesture.isAlone, pass).unlocked() } ?: GestureEnd.Failed
+        is OrganizeGesture.HideGroup, is OrganizeGesture.HideCountry, is OrganizeGesture.HideTheme -> profile.hide(gesture.hidden() as DetectedGroup).end()
+        is OrganizeGesture.MoveChannel -> place(checkNotNull(OrderContainer.decode(gesture.group)), gesture.channel, gesture.after, gesture.before)
+        is OrganizeGesture.MoveGroup -> {
+            val (group, after, before) = listOf(gesture.group, gesture.after, gesture.before).map { key -> key?.let(OrderContainer::decode) }
+            if (group is PersonalGroup) {
+                profile.moveGroup(group, after as PersonalGroup?, before as PersonalGroup?)?.end() ?: GestureEnd.Failed
+            } else {
+                place(OrderContainer.Groups, group as ListItem, after as ListItem?, before as ListItem?)
+            }
+        }
+        is OrganizeGesture.DeleteGroup -> delete(personal(gesture.group))
+        is Given -> when (val asked = gesture.gesture) {
+            is OrganizeGesture.NewGroup -> create(checkNotNull(gesture.text), asked.channel)
+            is OrganizeGesture.NewGroupOf -> createWith(checkNotNull(gesture.text), asked)
+            is OrganizeGesture.RenameGroup -> when (val group = OrderContainer.decode(asked.group)) {
+                is ProviderGroup -> correct(group, pass) { its -> GroupCorrection.Name(gesture.text?.takeIf { it != its.name }) }
+                else -> rename(group as PersonalGroup, checkNotNull(gesture.text))
+            }
+            is OrganizeGesture.RenameChannel -> correct(asked.channel, pass) { its -> GroupCorrection.Name(gesture.text?.takeIf { it != its.name }) }
+            is OrganizeGesture.ChangeLogo -> correct(asked.channel, pass) { its -> ChannelCorrection.Logo(gesture.text?.takeIf { it != Logo.of(its.logoUrl)?.address }) }
+        }
+        is OrganizeGesture.ChooseGuide -> correct(gesture.channel, pass) { ChannelCorrection.Guide(gesture.guide) }
+        is OrganizeGesture.PlaceChannel -> correct(gesture.channel, pass) { gesture.place }
+        is OrganizeGesture.PlaceGroup -> correct(gesture.group, pass) { gesture.place }
+        is OrganizeGesture.TakeRenamed -> when (val new = gesture.new) {
+            is Channel -> lists.delivered(new)
+            is ProviderGroup -> lists.delivered(new)
+        }?.let { profile.rename(gesture.gone, it, pass).unlocked() } ?: GestureEnd.Failed
+        is OrganizeGesture.RefuseRenamed -> profile.refuseRename(gesture.gone, gesture.new, pass).unlocked()
+        is OrganizeGesture.Show -> profile.show(lists.hiddenWith(profileId, gesture.item), pass).unlocked()
+        is OrganizeGesture.Undo -> when (val undone = gesture.gesture) {
+            is OrganizeGesture.Batch -> inverse?.takeIf { it.gesture == undone }?.let { its -> its.write(pass).also { if (it == GestureEnd.Done) inverse = null } } ?: GestureEnd.Failed
+            is OrganizeGesture.DeleteGroup -> personal(undone.group).let { group -> deleted[group]?.let { profile.renameGroup(group, it).end() } ?: GestureEnd.Failed }
+            else -> profile.show(lists.hiddenWith(profileId, undone.hidden()), pass).unlocked()
+        }
+        is Unlocked -> error("Unlocked twice")
+        is OrganizeGesture.Asking -> error("Without its text")
+    }
+
+    /** Writes [gesture], each channel with the other qualities of its line, and keeps what takes it back. */
+    private suspend fun batch(gesture: OrganizeGesture.Batch<Channel>): GestureEnd {
+        inverse = null
+        val (end, back) = when (gesture) {
+            is OrganizeGesture.HideAll -> hideAll(gesture)
+            is OrganizeGesture.AddFavourites -> addFavourites(gesture)
+            is OrganizeGesture.RemoveFavourites -> {
+                val favourites = profile.favourites()
+                val removed = lines(gesture.channels).filter { it in favourites }
+                if (removed.isEmpty()) return GestureEnd.Done.also { inverse = Inverse(gesture, back { GestureEnd.Done }) }
+                val places = lists.positionsOf(profileId, OrderContainer.Favourites, removed)
+                profile.removeFavourites(removed).end() to back { profile.putBackFavourites(removed, places).end() }
+            }
+            is OrganizeGesture.AddAllToGroup -> addAllToGroup(gesture)
+            is OrganizeGesture.RemoveAllFromGroup -> {
+                val group = personal(gesture.group)
+                val members = profile.members(group)
+                val removed = lines(gesture.channels).filter { it in members }
+                if (removed.isEmpty()) return GestureEnd.Done.also { inverse = Inverse(gesture, back { GestureEnd.Done }) }
+                val places = lists.positionsOf(profileId, group, removed)
+                profile.removeMembers(group, removed).end() to back { profile.putBackMembers(group, removed, places).end() }
+            }
+            is OrganizeGesture.MoveChannels -> moveChannels(gesture)
+            is OrganizeGesture.MoveGroups -> moveGroups(gesture)
+            is OrganizeGesture.NewGroupOf -> error("Without its name")
+        } ?: return GestureEnd.Failed
+        if (end is GestureEnd.Done) inverse = Inverse(gesture, back)
+        return end
+    }
+
+    private suspend fun hideAll(gesture: OrganizeGesture.HideAll<Channel>): Pair<GestureEnd, Back>? {
+        val channels = deliveredLines(gesture.channels) ?: return null
+        val groups = gesture.groups.map { OrderContainer.decode(it) }
+        val delivered = groups.filterIsInstance<ProviderGroup>().map { lists.delivered(it) ?: return null }
+        val detected = groups.filterIsInstance<DetectedGroup>()
+        if (channels.isEmpty() && delivered.isEmpty() && detected.isEmpty()) return null
+        val before = profile.hidden()
+        val hidden = (channels.map { it.item } + delivered.map { it.item } + detected).filter { it !in before }
+        return profile.hide(channels + delivered, detected).end() to back { pass -> if (hidden.isEmpty()) GestureEnd.Done else profile.show(hidden, pass).unlocked() }
+    }
+
+    private suspend fun addFavourites(gesture: OrganizeGesture.AddFavourites<Channel>): Pair<GestureEnd, Back>? {
+        val before = profile.favourites()
+        val added = absent(gesture.channels, before) ?: return null
+        if (added.isEmpty()) return GestureEnd.Done to back { GestureEnd.Done }
+        // At the end of those shown, in the order they were asked for.
+        val places = lists.placesBetween(profileId, OrderContainer.Favourites, added.map { it.item }, gesture.after, before = null) ?: return null
+        val given = profile.positions(OrderContainer.Favourites)
+        val former = places.keys.associateWith { given[it]?.key }
+        return profile.addFavourites(added, places).end() to back { profile.removeFavourites(added.map { it.item }, former).end() }
+    }
+
+    private suspend fun addAllToGroup(gesture: OrganizeGesture.AddAllToGroup<Channel>): Pair<GestureEnd, Back>? {
+        val group = personal(gesture.group)
+        if (group !in profile.groups()) return null
+        val members = profile.members(group)
+        val added = absent(gesture.channels, members) ?: return null
+        if (added.isEmpty()) return GestureEnd.Done to back { GestureEnd.Done }
+        return profile.addMembers(group, added).end() to back { profile.removeMembers(group, added.map { it.item }).end() }
+    }
+
+    /** Without one of its channels, gone meanwhile, the group would not be the one asked for. */
+    private suspend fun createWith(name: String, asked: OrganizeGesture.NewGroupOf<Channel>): GestureEnd {
+        inverse = null
+        val members = absent(asked.channels, emptySet()) ?: return GestureEnd.Failed
+        val made = profile.createGroup(name, position = null, members)
+        if (made.result !is HlcResult.Issued) return GestureEnd.WrongTime
+        inverse = Inverse(asked, back { profile.deleteGroup(made.group).end() })
+        return GestureEnd.GroupMade(made.group.encode())
+    }
+
+    private suspend fun moveChannels(gesture: OrganizeGesture.MoveChannels<Channel>): Pair<GestureEnd, Back>? {
+        val container = checkNotNull(OrderContainer.decode(gesture.group))
+        val places = lists.placesBetween(profileId, container, gesture.channels, gesture.after, gesture.before) ?: return null
+        val given = profile.positions(container)
+        val former = places.keys.associateWith { given[it]?.key }
+        return profile.place(container, places).end() to back { profile.place(container, former).end() }
+    }
+
+    private suspend fun moveGroups(gesture: OrganizeGesture.MoveGroups): Pair<GestureEnd, Back>? {
+        val (after, before) = listOf(gesture.after, gesture.before).map { key -> key?.let(OrderContainer::decode) }
+        val groups = gesture.groups.map { checkNotNull(OrderContainer.decode(it)) }
+        if (groups.first() is PersonalGroup) {
+            val places = profile.groupPlaces(groups.map { it as PersonalGroup }, after as PersonalGroup?, before as PersonalGroup?) ?: return null
+            val given = profile.groups()
+            val former = places.keys.mapNotNull { group -> given[group]?.position?.key?.let { group to it } }.toMap()
+            return profile.placeGroups(places).end() to back { profile.placeGroups(former).end() }
+        }
+        val places = lists.placesBetween(profileId, OrderContainer.Groups, groups.map { it as ListItem }, after as ListItem?, before as ListItem?) ?: return null
+        val given = profile.positions(OrderContainer.Groups)
+        val former = places.keys.associateWith { given[it]?.key }
+        return profile.place(OrderContainer.Groups, places).end() to back { profile.place(OrderContainer.Groups, former).end() }
+    }
+
+    /** [channels] and the other qualities of their lines, each once, read at once. */
+    private suspend fun lines(channels: Collection<Channel>): List<Channel> {
+        val lines = lists.variantsOf(profileId, channels)
+        return channels.flatMapTo(LinkedHashSet()) { lines[it] ?: listOf(it) }.toList()
+    }
+
+    /** Those of their [lines] their providers still deliver; null when one of [channels] itself is gone. */
+    private suspend fun deliveredLines(channels: Collection<Channel>): List<Delivered<Channel>>? {
+        val all = lines(channels)
+        val delivered = lists.delivered(all)
+        if (channels.any { it !in delivered }) return null
+        return all.mapNotNull(delivered::get)
+    }
+
+    /**
+     * Those of [channels] whose line has no quality in [present], as the list shows them: a line enters a set by the channel that leads it, as a
+     * gesture on it alone does. Null when one of them is gone.
+     */
+    private suspend fun absent(channels: Collection<Channel>, present: Set<Channel>): List<Delivered<Channel>>? {
+        val lines = if (present.isEmpty()) emptyMap() else lists.variantsOf(profileId, channels)
+        val delivered = lists.delivered(channels)
+        if (channels.any { it !in delivered }) return null
+        return channels.filter { channel -> (lines[channel] ?: listOf(channel)).none { it in present } }.map(delivered::getValue)
+    }
+
+    /** What takes [gesture] back, with the PIN of a child's profile when it shows something again. */
+    private class Inverse(val gesture: OrganizeGesture.Batch<Channel>, val write: Back)
+
+    /** What the provider gives, typed again, is no correction: it changes with the provider. Read from the channel of the line, written on each quality. */
+    private suspend fun correct(channel: Channel, pass: PinPass?, correction: (Delivered<Channel>) -> ChannelCorrection): GestureEnd {
+        val qualities = delivered(channel) ?: return GestureEnd.Failed
+        return profile.correctChannels(qualities, correction(qualities.first()), pass = pass).unlocked()
+    }
+
+    /** [channel] and the other qualities of its line. */
+    private suspend fun line(channel: Channel): List<Channel> = lines(listOf(channel))
+
+    /** Those of [line] its provider still delivers, [channel] first; null when it no longer does. */
+    private suspend fun delivered(channel: Channel): List<Delivered<Channel>>? =
+        deliveredLines(listOf(channel))?.sortedByDescending { it.item == channel }
+
+    /** One that its provider no longer delivers has no channel left to change. */
+    private suspend fun correct(group: ProviderGroup, pass: PinPass?, correction: (Delivered<ProviderGroup>) -> GroupCorrection): GestureEnd =
+        lists.delivered(group)?.let { profile.correctGroup(it, correction(it), pass = pass).unlocked() } ?: GestureEnd.Failed
+
+    /** Without its channel, gone meanwhile, the group would not be the one asked for. */
+    private suspend fun create(name: String, channel: Channel?): GestureEnd {
+        val members = channel?.let { listOf(lists.delivered(it) ?: return GestureEnd.Failed) }.orEmpty()
+        val made = profile.createGroup(name, position = null, members)
+        return if (made.result is HlcResult.Issued) GestureEnd.GroupMade(made.group.encode()) else GestureEnd.WrongTime
+    }
+
+    /** One deleted meanwhile, from another device, stays so: a name would bring it back. */
+    private suspend fun rename(group: PersonalGroup, name: String): GestureEnd =
+        if (group in profile.groups()) profile.renameGroup(group, name).end() else GestureEnd.Failed
+
+    private suspend fun delete(group: PersonalGroup): GestureEnd {
+        deleted[group] = profile.groups()[group]?.name ?: return GestureEnd.Failed
+        return profile.deleteGroup(group).end()
+    }
+
+    /** A channel gone meanwhile is not added anywhere: the list is about to lose it too. */
+    private suspend fun add(channel: Channel, write: suspend (Delivered<Channel>) -> HlcResult?): GestureEnd =
+        lists.delivered(channel)?.let { write(it).unlocked() } ?: GestureEnd.Failed
+
+    /** Next to one that is gone meanwhile, there is no place to take. */
+    private suspend fun place(container: OrderContainer, item: ListItem, after: ListItem?, before: ListItem?): GestureEnd =
+        lists.placesBetween(profile.profileId, container, item, after, before)?.let { profile.place(container, it).end() } ?: GestureEnd.Failed
+
+    private fun personal(key: String) = OrderContainer.decode(key) as PersonalGroup
+
+    /** Null is what a child's profile answers without its PIN. */
+    private fun HlcResult?.unlocked() = this?.end() ?: GestureEnd.Locked
+
+    private fun HlcResult.end() = if (this is HlcResult.Issued) GestureEnd.Done else GestureEnd.WrongTime
+
+    companion object {
+        /** The entries whose gesture [write] knows; adding to a personal group goes without saying. */
+        val ACTIONS: Set<MenuAction> = setOf(
+            MenuAction.ADD_FAVOURITE, MenuAction.REMOVE_FAVOURITE, MenuAction.REMOVE_FROM_GROUP,
+            MenuAction.HIDE_CHANNEL, MenuAction.HIDE_GROUP, MenuAction.HIDE_COUNTRY, MenuAction.HIDE_THEME,
+            MenuAction.HIDDEN_ITEMS, MenuAction.MOVE, MenuAction.NEW_GROUP, MenuAction.RENAME_GROUP, MenuAction.DELETE_GROUP,
+            MenuAction.RENAME, MenuAction.CHANGE_LOGO, MenuAction.SEPARATE_VARIANT, MenuAction.REGROUP_VARIANTS, MenuAction.SELECT_MANY,
+        )
+    }
+}

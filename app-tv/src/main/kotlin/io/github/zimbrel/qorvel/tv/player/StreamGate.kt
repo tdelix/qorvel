@@ -1,0 +1,89 @@
+package io.github.zimbrel.qorvel.tv.player
+
+import io.github.zimbrel.qorvel.core.net.HostPacer
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * One stream at a time, app-wide: a panel counts each connection to its streams, and may bar an account that holds two, even for
+ * an instant. Each play takes a [ticket]. A connection of it opens only once every connection of the plays before is closed; one
+ * of a play that a newer one replaced does not open at all. The connections of one play (a playlist and its segments) go
+ * together: the panel counts them as one.
+ *
+ * @param pacer spaces each stream from the requests to its server, and learns of the statuses of failure it answers.
+ * @param longestWait what a connection waits for the one before to close, before it fails instead of opening beside it.
+ */
+class StreamGate(val pacer: HostPacer = HostPacer(), private val longestWait: Duration = LONGEST_WAIT) {
+    private val lock = ReentrantLock()
+    private val changed = lock.newCondition()
+    private var latest = 0L
+
+    /** The connections open, by the ticket of their play. */
+    private val open = HashMap<Long, Int>()
+
+    /** A new play: from now on, the connections of the plays before open no more. */
+    fun ticket(): Long = lock.withLock {
+        changed.signalAll()
+        ++latest
+    }
+
+    /**
+     * Lets a connection of play [ticket] open, once those of the plays before are closed. Fails with a [ReplacedException] when a
+     * newer play replaced it, with an [IOException] when those before outlast [longestWait], with an [InterruptedIOException] when
+     * its thread is interrupted.
+     * Each call that returns is followed by one to [leave].
+     */
+    fun enter(ticket: Long): Unit = lock.withLock {
+        var left = longestWait.inWholeNanoseconds
+        while (true) {
+            if (ticket != latest) throw ReplacedException()
+            if (open.keys.all { it == ticket }) break
+            if (left <= 0) throw IOException(STILL_OPEN)
+            left = try {
+                changed.awaitNanos(left)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw InterruptedIOException(STILL_OPEN)
+            }
+        }
+        open[ticket] = (open[ticket] ?: 0) + 1
+    }
+
+    /**
+     * Waits until no connection of any play is open: a portal counts the one still closing with the address it is asked for the next.
+     * Fails as [enter] does, rather than ask beside one that stays open.
+     */
+    fun awaitClosed(): Unit = lock.withLock {
+        var left = longestWait.inWholeNanoseconds
+        while (open.isNotEmpty()) {
+            if (left <= 0) throw IOException(STILL_OPEN)
+            left = try {
+                changed.awaitNanos(left)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw InterruptedIOException(STILL_OPEN)
+            }
+        }
+    }
+
+    /** A connection of play [ticket] is closed. */
+    fun leave(ticket: Long): Unit = lock.withLock {
+        val count = open[ticket] ?: return
+        if (count > 1) open[ticket] = count - 1 else open.remove(ticket)
+        changed.signalAll()
+    }
+
+    /** The play was replaced by a newer one: its connections open no more. */
+    class ReplacedException : IOException(REPLACED)
+
+    private companion object {
+        /** Longer than a stream takes to close once its play is replaced. */
+        val LONGEST_WAIT = 10.seconds
+        const val REPLACED = "stream replaced by another"
+        const val STILL_OPEN = "previous stream still open"
+    }
+}
