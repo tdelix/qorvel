@@ -1,0 +1,5 @@
+:app-mobile:testDebugUnitTest
+--tests
+*SmallWindowTest
+--tests
+*ManifestTest
