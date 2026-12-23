@@ -1,0 +1,28 @@
+# `docker compose -f server/compose.example.yaml up -d` from the root of the repository, once the image is built (see server/Dockerfile).
+# The server listens on the loopback of the machine only, in clear: HTTPS is the job of the reverse proxy in front of it, which
+# forwards to 127.0.0.1:8080 and whose address goes in QORVEL_TRUSTED_PROXIES, or every device would share the address of the proxy.
+#
+# No secret here. Without QORVEL_CREATION_CODE the server draws a creation code at its first start and writes it once in its log
+# (`docker compose logs qorvel`); only its hash is kept. To choose it, give it to the container from your own environment
+# (QORVEL_CREATION_CODE: ${QORVEL_CREATION_CODE}), 12 characters at least, and keep it out of this file.
+services:
+  qorvel:
+    image: qorvel-server
+    container_name: qorvel
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      QORVEL_MODULES: sync
+      # QORVEL_TRUSTED_PROXIES: 172.18.0.0/16
+      # QORVEL_QUOTA_MIB: 1024
+    volumes:
+      - qorvel-data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    # The server ends the requests under way and closes its database on SIGTERM.
+    stop_grace_period: 20s
+
+volumes:
+  qorvel-data:
