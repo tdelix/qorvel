@@ -1,0 +1,10 @@
+--continue
+:core:jvmTest
+--tests
+*SeriesStoreTest
+--tests
+*SeriesImportBenchTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*series.SeriesScreenTest
+-Pqorvel.recordScreenshots
