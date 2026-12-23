@@ -1,0 +1,3 @@
+:core:jvmTest
+:sync-client:test
+-Pqorvel.recordScreenshots
