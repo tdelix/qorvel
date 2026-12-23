@@ -1,0 +1,9 @@
+:app-mobile:testDebugUnitTest
+--tests
+*QualitiesTogetherTest
+--tests
+*ViewersTogetherTest
+:ui-app:jvmTest
+--tests
+*ViewersAppDataTest
+--continue
