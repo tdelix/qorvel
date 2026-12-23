@@ -1,0 +1,15 @@
+:ui-app:jvmTest
+--tests
+*AppDataTest
+--tests
+*.ui.live.*
+--tests
+*Guide*Test
+--tests
+*SearchScreenTest
+--tests
+*ReminderDataTest
+--tests
+*SourcesManagement*
+:app-mobile:testDebugUnitTest
+--continue
