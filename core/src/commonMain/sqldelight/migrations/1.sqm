@@ -1,0 +1,44 @@
+-- Version 1 to 2: the cache tables of a source's groups and channels.
+-- Each statement repeats its .sq text without the Kotlin types: sqlite_master must read the same
+-- after this migration as in a new database (MigrationsInstrumentedTest, DriverFactoryTest).
+
+CREATE TABLE provider_group (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    -- Position in the provider's delivery, from 0.
+    sort_order INTEGER NOT NULL,
+    -- live, movies or series; every group is live until VOD and series come.
+    kind TEXT NOT NULL DEFAULT 'live',
+    PRIMARY KEY (source_id, key)
+);
+
+CREATE TABLE channel (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    number INTEGER,
+    group_key TEXT,
+    logo_url TEXT,
+    -- Xtream stream_id or Stalker link id (StreamRef.ProviderId), never an address.
+    provider_stream_id TEXT,
+    -- M3U stream address, encrypted by the vault.
+    stream_cipher BLOB,
+    tvg_id TEXT,
+    -- 1 when the channel has catch-up, whose attributes may all be unknown (Stalker).
+    has_catchup INTEGER NOT NULL DEFAULT 0,
+    catchup_mode TEXT,
+    catchup_days INTEGER,
+    -- M3U catchup-source template, encrypted by the vault.
+    catchup_source_cipher BLOB,
+    -- HTTP headers as one JSON object encrypted by the vault (values may be tokens); never read in SQL.
+    headers_cipher BLOB,
+    adult INTEGER NOT NULL DEFAULT 0,
+    -- For the incremental refresh, not written yet.
+    fingerprint TEXT,
+    removed_at INTEGER,
+    PRIMARY KEY (source_id, key),
+    CHECK ((provider_stream_id IS NULL) <> (stream_cipher IS NULL))
+);
+
+CREATE INDEX channel_by_group ON channel(source_id, group_key);
