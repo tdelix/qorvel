@@ -1,0 +1,16 @@
+:app-mobile:testDebugUnitTest
+--tests
+*PinsTogether*
+--tests
+*QualitiesTogether*
+--tests
+*DamagedData*
+--tests
+*ViewersTogether*
+:ui-app:jvmTest
+--tests
+*ViewersAppDataTest
+--tests
+*ListEditsTest
+:desktop:test
+--continue
