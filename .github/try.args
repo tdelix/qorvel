@@ -1,0 +1,6 @@
+:app-mobile:testDebugUnitTest
+--tests
+*ScreensTogetherTest
+--tests
+*DamagedDataTogetherTest
+--continue
