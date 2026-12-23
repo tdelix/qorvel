@@ -1,0 +1,6 @@
+:core:jvmTest
+--tests
+*RefreshOnlineBenchTest
+--tests
+*SeriesAnswerBenchTest
+-Pqorvel.recordScreenshots
