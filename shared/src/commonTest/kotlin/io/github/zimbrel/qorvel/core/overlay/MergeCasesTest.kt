@@ -1,0 +1,202 @@
+package io.github.zimbrel.qorvel.core.overlay
+
+import io.github.zimbrel.qorvel.core.model.ListGrouping
+import io.github.zimbrel.qorvel.core.model.SourceType
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.longOrNull
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The cases of spec/sync/merge-v1.json, which every implementation of the merge is to answer alike. */
+class MergeCasesTest {
+    private val cases = Json.parseToJsonElement(MERGE_CASES).jsonObject
+
+    @Test
+    fun theVersionIsTheOneThisCodeMerges() = assertEquals(1, cases.getValue("version").jsonPrimitive.int)
+
+    // --- clocks
+
+    @Test
+    fun theClocksAreWrittenReadAndOrderedAsToldThere() {
+        val clocks = cases.part("clocks")
+        clocks.each("texts") { case ->
+            val clock = Hlc(case.long("time"), case.long("counter").toInt(), case.text("device"))
+            assertEquals(case.text("text"), clock.encode())
+            assertEquals(clock, Hlc.decode(case.text("text")))
+        }
+        val ascending = clocks.texts("ascending")
+        assertEquals(ascending, ascending.reversed().map(::clock).sorted().map(Hlc::encode))
+        assertEquals(ascending, ascending.reversed().sorted())
+        clocks.texts("invalid").forEach { assertNull(Hlc.decode(it), it) }
+    }
+
+    @Test
+    fun theNextClockIsTheOneToldThere() = cases.part("clocks").each("steps") { case ->
+        val expected = case.textOrNull("issued")?.let { HlcResult.Issued(clock(it)) } ?: HlcResult.Exhausted
+        assertEquals(expected, HlcStep.next(case.long("now"), case.texts("seen").map(::clock), case.text("device")), "$case")
+    }
+
+    // --- merges
+
+    @Test
+    fun theBatchesMakeTheStateToldThereInAnyOrderAndHoweverOften() = cases.each("merges") { case ->
+        val name = case.text("name")
+        val batches = case.getValue("batches").jsonArray.map { it.jsonObject.fields() to it.jsonObject.entries() }
+        batches.orders().forEach { order ->
+            for (received in listOf(order, order + order, order.flatMap { listOf(it, it) })) {
+                val state = received.fold(OverlayState()) { state, (fields, entries) -> state.mergedWith(fields, entries) }
+                assertEquals(case.fields().toSet(), state.fields, name)
+                assertEquals(case.entries().toSet(), state.entries, name)
+                case.part("present").forEach { (recordId, elements) ->
+                    assertEquals(elements.jsonArray.map { it.jsonPrimitive.content }.toSet(), state.elementsOf(recordId), "$name: $recordId")
+                }
+            }
+        }
+        // All at once, as from a snapshot.
+        val whole = OverlayState().mergedWith(batches.flatMap { it.first }, batches.flatMap { it.second })
+        assertEquals(case.fields().toSet() to case.entries().toSet(), whole.fields to whole.entries, name)
+    }
+
+    // --- what opens a source
+
+    @Test
+    fun theAccessOfASourceIsWrittenAndReadAsToldThere() {
+        val accesses = cases.part("accesses")
+        accesses.each("texts") { case ->
+            val secrets = case.part("secrets").mapValues { it.value.jsonPrimitive.content }
+            val access = SourceAccess(SourceType.valueOf(case.text("type")), case.textOrNull("host"), case.text("scheme"), case.text("basePath"), secrets)
+            assertEquals(case.text("text"), access.encode())
+            assertEquals(access, SourceAccess.decode(case.text("text")))
+        }
+        accesses.texts("invalid").forEach { assertNull(SourceAccess.decode(it), it) }
+    }
+
+    // --- identifiers and positions
+
+    @Test
+    fun theIdentifiersAreThoseToldThere() {
+        val identifiers = cases.part("identifiers")
+        identifiers.each("items") { case ->
+            val parts = case.getValue("parts").jsonArray.map { it.jsonPrimitive.contentOrNull }
+            val item = when (val type = case.text("type")) {
+                "channel" -> Channel(parts[0]!!, parts[1]!!)
+                "group" -> ProviderGroup(parts[0]!!, parts[1]!!)
+                "movie_category" -> TitleCategory(TitleKind.MOVIES, parts[0]!!, parts[1]!!)
+                "series_category" -> TitleCategory(TitleKind.SERIES, parts[0]!!, parts[1]!!)
+                "country" -> Country(parts[0])
+                "theme" -> Theme(parts[0])
+                "country_theme" -> CountryTheme(parts[0], parts[1])
+                else -> error("Unknown type $type")
+            }
+            assertEquals(case.text("text"), item.encode())
+            assertEquals(item, ListItem.decode(case.text("text")))
+        }
+        identifiers.each("records") { case ->
+            val record = assertNotNull(OverlayRecord.decode(case.text("text")), "$case")
+            assertEquals(case.text("text"), record.encode())
+            assertEquals(case.textOrNull("profile"), record.profileId, "$case")
+        }
+        identifiers.texts("invalidItems").forEach { assertNull(ListItem.decode(it), it) }
+        identifiers.texts("invalidRecords").forEach { assertNull(OverlayRecord.decode(it), it) }
+    }
+
+    @Test
+    fun theKeysOfThePositionsAreThoseToldThere() {
+        val positions = cases.part("positions")
+        positions.each("between") { case ->
+            assertEquals(case.text("key"), FractionalIndex.between(case.textOrNull("before"), case.textOrNull("after")), "$case")
+        }
+        positions.texts("invalid").forEach { assertFalse(FractionalIndex.isValid(it), it) }
+    }
+
+    // --- the list
+
+    @Test
+    fun theListIsTheOneToldThere() {
+        val case = cases.part("list")
+        val state = OverlayState().mergedWith(case.fields(), case.entries())
+        val overlay = state.listOverlay(case.text("profile"))
+        val sources = case.getValue("sources").jsonArray.map { it.jsonObject }.map { source ->
+            DeliveredSource(
+                source.text("id"),
+                source.long("createdAt"),
+                source.texts("groups").withIndex().associate { (rank, key) -> key to rank.toLong() },
+                source.getValue("channels").jsonArray.mapIndexed { order, it ->
+                    val channel = it.jsonObject
+                    DeliveredChannel(
+                        channel.text("key"), channel.textOrNull("group"), order.toLong(), channel.textOrNull("country"), channel.textOrNull("theme"),
+                        channel.textOrNull("guide"), channel.textOrNull("line"), channel.long("rank").toInt(),
+                    )
+                },
+            )
+        }
+
+        val list = ListArrangement(sources, overlay).arrange(overlay)
+
+        val shown = list.groups.filter { it.channels.isNotEmpty() || it.container is PersonalGroup }
+        fun of(grouping: ListGrouping?) = shown.filter { it.grouping == grouping }
+            .map { group -> group.container.encode() to group.channels.map { it.channel.encode() } }
+        assertEquals(case.getValue("user").groups(), of(null))
+        assertEquals(ListGrouping.entries.map { it.name.lowercase() }.toSet(), case.part("groupings").keys)
+        case.part("groupings").forEach { (grouping, groups) -> assertEquals(groups.groups(), of(ListGrouping.valueOf(grouping.uppercase())), grouping) }
+        assertEquals(
+            case.part("qualities").mapValues { (_, line) -> line.jsonArray.map { it.jsonPrimitive.content } },
+            list.channels.filter { it.qualities.isNotEmpty() }.associate { line -> line.channel.encode() to line.qualities.map { it.encode() } },
+        )
+    }
+
+    // --- reading
+
+    private fun JsonObject.part(name: String): JsonObject = getValue(name).jsonObject
+
+    private fun JsonObject.each(name: String, check: (JsonObject) -> Unit) {
+        val all = getValue(name).jsonArray
+        assertTrue(all.isNotEmpty(), name)
+        all.forEach { check(it.jsonObject) }
+    }
+
+    private fun JsonObject.text(name: String): String = getValue(name).jsonPrimitive.also { check(it.isString) { "$name is no text" } }.content
+
+    private fun JsonObject.textOrNull(name: String): String? = getValue(name).jsonPrimitive.contentOrNull
+
+    private fun JsonObject.long(name: String): Long = getValue(name).jsonPrimitive.long
+
+    private fun JsonObject.texts(name: String): List<String> = getValue(name).jsonArray.map { it.jsonPrimitive.content }
+
+    private fun JsonElement.groups(): List<Pair<String, List<String>>> =
+        jsonArray.map { group -> group.jsonArray.let { (key, channels) -> key.jsonPrimitive.content to (channels as JsonArray).map { it.jsonPrimitive.content } } }
+
+    private fun clock(text: String): Hlc = assertNotNull(Hlc.decode(text), text)
+
+    private fun JsonObject.fields(): List<OverlayField> = getValue("fields").jsonArray.map { it.jsonObject }.map {
+        OverlayField(it.text("record"), it.text("field"), it.getValue("value").jsonPrimitive.value(), clock(it.text("clock")))
+    }
+
+    private fun JsonPrimitive.value(): OverlayValue = when {
+        this is JsonNull -> OverlayValue.Cleared
+        isString -> OverlayValue.Text(content)
+        else -> OverlayValue.Integer(long)
+    }
+
+    private fun JsonObject.entries(): List<OverlaySetEntry> = getValue("entries").jsonArray.map { it.jsonObject }.map {
+        OverlaySetEntry(it.text("record"), it.text("element"), clock(it.text("tag")), it.getValue("removedAt").jsonPrimitive.longOrNull)
+    }
+
+    private fun <T> List<T>.orders(): List<List<T>> =
+        if (size < 2) listOf(this) else indices.flatMap { first -> (take(first) + drop(first + 1)).orders().map { listOf(this[first]) + it } }
+}
