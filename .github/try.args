@@ -1,0 +1,12 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*HiddenItems*
+--tests
+*.organize.*
+--tests
+*Playlist*
+:core:jvmTest
+--tests
+*EffectiveList*
+--tests
+*Playlist*
