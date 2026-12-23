@@ -1,0 +1,7 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*StartScreenAppTest.anOffer*
+--tests
+*StartScreenAppTest.laterIsAnAnswerToo
+--tests
+*StartScreenAppTest.acceptingKeeps*
