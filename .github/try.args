@@ -1,0 +1,9 @@
+:sync-client:test
+--tests
+*ClientConformance*
+:server:test
+--tests
+*ServerConformanceCountsTest*
+:spec-store:test
+--tests
+*FaultsAreDetectedTest*
