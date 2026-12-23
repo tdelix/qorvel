@@ -1,0 +1,4 @@
+:core:jvmTest
+--tests
+*ListForReadersTest.theIndex*
+-Pqorvel.recordLists
