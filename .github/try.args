@@ -1,0 +1,13 @@
+:ui-app:jvmTest
+--tests
+*ui.live.*
+--tests
+*ChannelLogosTest
+--tests
+*LogosTogetherTest
+--tests
+*IdleStopAppDataTest
+--tests
+*LogoSecrecyTest
+:app-mobile:testDebugUnitTest
+--continue
