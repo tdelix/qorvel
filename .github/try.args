@@ -1,0 +1,13 @@
+:core:jvmTest
+--tests
+*DriverFactoryTest
+:app-mobile:testDebugUnitTest
+:ui-app:jvmTest
+--tests
+*AppDataTest
+--tests
+*ListEdits*
+--tests
+*TvPlace*
+:desktop:compileKotlin
+--continue
