@@ -1,0 +1,11 @@
+:app-tv:testDebugUnitTest
+--tests
+*DamagedDatabaseTest*
+:core:jvmTest
+--tests
+*DriverFactoryTest*
+--tests
+*DatabaseFilesTest*
+:app-mobile:testDebugUnitTest
+:desktop:test
+--continue
