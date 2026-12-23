@@ -1,0 +1,73 @@
+package io.github.zimbrel.qorvel.server.sync
+
+import kotlinx.coroutines.channels.Channel
+
+/** What a stream says: that something changed, never what. */
+object ChangeEvent {
+    const val ENTRIES = "entries"
+    const val SNAPSHOT = "snapshot"
+    const val KEYRING = "keyring"
+}
+
+/** One open stream: the kinds of change not yet told, and a signal that wakes the writer. */
+class Subscriber internal constructor(val vault: String, val device: String, private val hub: ChangeHub) {
+    private val pending = LinkedHashSet<String>()
+    internal val signal = Channel<Unit>(Channel.CONFLATED)
+
+    @Volatile
+    var closed = false
+        private set
+
+    internal fun offer(event: String) {
+        synchronized(pending) { pending += event }
+        signal.trySend(Unit)
+    }
+
+    /** The kinds of change since the last call, each once, in the order they came. */
+    fun drain(): List<String> = synchronized(pending) { pending.toList().also { pending.clear() } }
+
+    internal fun shut() {
+        closed = true
+        signal.close()
+    }
+
+    fun close() = hub.unsubscribe(this)
+}
+
+/**
+ * The open streams of this process, by vault. A write tells the streams of its vault; a revocation closes those of the device.
+ * Two processes on one file would not hear each other: the server is one process.
+ */
+class ChangeHub(private val maxPerDevice: Int = 4) {
+    private val streams = HashMap<String, MutableSet<Subscriber>>()
+
+    /** A new stream for the device, or null when it already holds [maxPerDevice]. */
+    fun subscribe(vault: String, device: String): Subscriber? = synchronized(streams) {
+        val set = streams.getOrPut(vault) { LinkedHashSet() }
+        if (set.count { it.device == device } >= maxPerDevice) return null
+        Subscriber(vault, device, this).also { set += it }
+    }
+
+    internal fun unsubscribe(subscriber: Subscriber) {
+        synchronized(streams) {
+            streams[subscriber.vault]?.let {
+                it -= subscriber
+                if (it.isEmpty()) streams -= subscriber.vault
+            }
+        }
+        subscriber.shut()
+    }
+
+    fun publish(vault: String, event: String) {
+        val targets = synchronized(streams) { streams[vault]?.toList().orEmpty() }
+        targets.forEach { it.offer(event) }
+    }
+
+    /** Closes the streams of a device: its token is revoked. */
+    fun revoke(vault: String, device: String) {
+        val targets = synchronized(streams) { streams[vault]?.filter { it.device == device }.orEmpty() }
+        targets.forEach { unsubscribe(it) }
+    }
+
+    fun openStreams(): Int = synchronized(streams) { streams.values.sumOf { it.size } }
+}
