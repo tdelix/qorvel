@@ -1,0 +1,10 @@
+:ui-app:jvmTest
+--tests
+*AppData*
+--tests
+*GuideGaps*
+--tests
+*DataTest
+--tests
+*SearchFinds*
+:app-mobile:testDebugUnitTest
