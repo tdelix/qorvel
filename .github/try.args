@@ -1,0 +1,8 @@
+:ui-app:jvmTest
+--tests
+*CaptureTest
+--tests
+*GuideScreenTest
+:app-mobile:testDebugUnitTest
+--tests
+*TogetherTest
