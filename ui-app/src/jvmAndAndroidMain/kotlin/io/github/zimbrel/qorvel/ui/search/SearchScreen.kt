@@ -1,0 +1,223 @@
+package io.github.zimbrel.qorvel.ui.search
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.zimbrel.qorvel.core.db.GuideWindow
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.resources.Res
+import io.github.zimbrel.qorvel.resources.list_no_guide
+import io.github.zimbrel.qorvel.resources.list_no_title
+import io.github.zimbrel.qorvel.resources.search_channels
+import io.github.zimbrel.qorvel.resources.search_coming
+import io.github.zimbrel.qorvel.resources.search_found
+import io.github.zimbrel.qorvel.resources.search_label
+import io.github.zimbrel.qorvel.resources.search_none
+import io.github.zimbrel.qorvel.resources.search_on_air
+import io.github.zimbrel.qorvel.resources.search_placeholder
+import io.github.zimbrel.qorvel.resources.search_replay
+import io.github.zimbrel.qorvel.resources.search_too_short
+import io.github.zimbrel.qorvel.resources.settings_clear_recent_confirm
+import io.github.zimbrel.qorvel.tv.live.LiveReplay
+import io.github.zimbrel.qorvel.tv.ui.theme.CadranColors
+import io.github.zimbrel.qorvel.ui.LocalUiAppColors
+import io.github.zimbrel.qorvel.ui.LocalUiFormats
+import io.github.zimbrel.qorvel.ui.PreparingScreen
+import io.github.zimbrel.qorvel.ui.Sign
+import io.github.zimbrel.qorvel.ui.SignImage
+import io.github.zimbrel.qorvel.ui.guide.Airing
+import io.github.zimbrel.qorvel.ui.guide.GuideLines
+import io.github.zimbrel.qorvel.ui.guide.ProgrammeKind
+import io.github.zimbrel.qorvel.ui.guide.ProgrammePanel
+import io.github.zimbrel.qorvel.ui.guide.halfHourOf
+import io.github.zimbrel.qorvel.ui.guide.title
+import io.github.zimbrel.qorvel.ui.live.text
+import io.github.zimbrel.qorvel.ui.providerName
+import io.github.zimbrel.qorvel.ui.reminders.rememberProgrammeReminders
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Instant
+import kotlinx.coroutines.flow.collectLatest
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+/**
+ * The search: the channels by their names and the programmes by their titles, as the text is typed, in the list of the profile and the
+ * guides kept. A touch on a channel plays it, one on a programme opens its sheet. The text is under what it finds, next to the keyboard.
+ *
+ * @param onWatch a channel is to be watched, among those of its group.
+ */
+@Composable
+fun SearchScreen(
+    source: SearchSource,
+    held: HeldSearch,
+    onWatch: (Channel, group: List<Channel>) -> Unit,
+    onReplay: (Channel, LiveReplay, group: List<Channel>) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val searched by produceState<SearchedList?>(null, source) { source.lists.collect { value = it } }
+    val now by produceState(source.guide.clock.now(), source) { source.guide.now.collect { value = it } }
+    val reminders = rememberProgrammeReminders(source.guide.reminders)
+    val lists = searched ?: return PreparingScreen(modifier)
+    LaunchedEffect(source, held, lists) {
+        snapshotFlow { held.text.text.toString() }.collectLatest { held.finds = source.find(it, lists) }
+    }
+    val list = lists.list
+    val groupOf = { channel: Channel -> list.groups.firstOrNull { channel in it.channels }?.channels ?: listOf(channel) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val watch = { channel: Channel -> held.chosen = null; keyboard?.hide(); onWatch(channel, groupOf(channel)) }
+    Box(modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            Results(source, held, lists, now, watch, { keyboard?.hide(); held.chosen = it }, Modifier.weight(1f))
+            SearchText(held.text)
+        }
+        held.chosen?.let { airing ->
+            ProgrammePanel(
+                airing, list.channels[airing.channel], source.guide.programme, reminders, now, watch,
+                onReplay = { channel, replay -> held.chosen = null; onReplay(channel, replay, groupOf(channel)) },
+                onClose = { held.chosen = null },
+            )
+        }
+    }
+}
+
+@Composable
+private fun Results(source: SearchSource, held: HeldSearch, lists: SearchedList, now: Instant, onWatch: (Channel) -> Unit, onOpen: (Airing) -> Unit, modifier: Modifier) {
+    val finds = held.finds
+    if (finds == null || finds.isEmpty) {
+        // Nothing is said between a text long enough and its answer.
+        val isAwaited by remember(held) { derivedStateOf { held.finds == null && queryOf(held.text.text.toString()) != null } }
+        val message = stringResource(if (finds == null) Res.string.search_too_short else Res.string.search_none)
+        return Box(modifier.fillMaxWidth().padding(24.dp), Alignment.Center) {
+            if (!isAwaited) BasicText(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = text(15, CadranColors.TextSecondary, align = TextAlign.Center))
+        }
+    }
+    // What the channels found show now, all read at once.
+    val lines = remember(source) { GuideLines(source.guide.windows) }
+    val half = halfHourOf(now)
+    LaunchedEffect(lines) { lines.run() }
+    LaunchedEffect(lines, finds, half) { lines.want(GuideWindow(finds.channels, half, half + 1.hours)) }
+    LaunchedEffect(finds) {
+        // Back from another screen, what is found is the same: it stays where it was.
+        if (held.scrolled != finds) held.scroll.scrollToItem(0)
+        held.scrolled = finds
+    }
+    val parts = remember(finds, lists, now) { finds.partsAt(lists.list, now) }
+    LazyColumn(modifier.fillMaxWidth(), held.scroll) {
+        item("found") {
+            BasicText(
+                stringResource(Res.string.search_found, parts.values.sumOf { it.size }, finds.channels.size),
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = text(13, CadranColors.TextSecondary),
+            )
+        }
+        if (finds.channels.isNotEmpty()) part(Res.string.search_channels)
+        items(finds.channels, key = { "c/${it.sourceId}/${it.key}" }) { channel ->
+            val name = lists.list.channels[channel].title()
+            Found(providerName(name), lines.onAir(channel, now)?.let { it.title ?: stringResource(Res.string.list_no_title) } ?: stringResource(Res.string.list_no_guide).takeIf { lines.of(channel) != null }) { onWatch(channel) }
+        }
+        parts.forEach { (kind, found) ->
+            part(kind.partTitle())
+            items(found, key = { "p/${it.channel.sourceId}/${it.channel.key}/${it.programme.start.toEpochMilliseconds()}" }) { airing ->
+                val formats = LocalUiFormats.current
+                val hours = "${formats.shortDay(airing.programme.start)}, ${formats.time(airing.programme.start)} – ${formats.time(airing.programme.stop)}"
+                Found(providerName(airing.programme.title.orEmpty()), "$hours · ${providerName(lists.list.channels[airing.channel].title())}") { onOpen(airing) }
+            }
+        }
+    }
+}
+
+private fun ProgrammeKind.partTitle(): StringResource = when (this) {
+    ProgrammeKind.ON_AIR -> Res.string.search_on_air
+    ProgrammeKind.TO_COME -> Res.string.search_coming
+    ProgrammeKind.REPLAYABLE, ProgrammeKind.OVER -> Res.string.search_replay
+}
+
+private fun LazyListScope.part(title: StringResource) = item("t/${title.key}") {
+    BasicText(stringResource(title), Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp).semantics { heading() }, style = text(14, LocalUiAppColors.current.accent, FontWeight.ExtraBold))
+}
+
+@Composable
+private fun Found(title: String, details: String?, onClick: () -> Unit) = Column(
+    Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
+    Arrangement.Center,
+) {
+    BasicText(title, style = text(15, CadranColors.Text, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    details?.let { BasicText(it, style = text(13, CadranColors.TextSecondary), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+}
+
+/** The text to look for. The keyboard comes with the screen as long as nothing was typed. */
+@Composable
+private fun SearchText(text: TextFieldState) {
+    val label = stringResource(Res.string.search_label)
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = remember { FocusRequester() }
+    val shape = RoundedCornerShape(12.dp)
+    LaunchedEffect(text) { if (text.text.isEmpty()) focus.requestFocus() }
+    Row(Modifier.fillMaxWidth().background(CadranColors.Banner).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        BasicTextField(
+            state = text,
+            modifier = Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = label },
+            lineLimits = TextFieldLineLimits.SingleLine,
+            textStyle = text(16, CadranColors.Text),
+            cursorBrush = SolidColor(LocalUiAppColors.current.accent),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+            onKeyboardAction = { keyboard?.hide() },
+            decorator = { field ->
+                Box(Modifier.heightIn(min = 48.dp).background(CadranColors.Surface, shape).border(1.dp, CadranColors.HairlineStrong, shape).padding(horizontal = 14.dp), Alignment.CenterStart) {
+                    if (text.text.isEmpty()) BasicText(stringResource(Res.string.search_placeholder), Modifier.clearAndSetSemantics {}, style = text(16, CadranColors.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    field()
+                }
+            },
+        )
+        if (text.text.isNotEmpty()) {
+            val clear = stringResource(Res.string.settings_clear_recent_confirm)
+            Box(Modifier.size(48.dp).clickable(role = Role.Button) { text.clearText(); focus.requestFocus() }.semantics { contentDescription = clear }, Alignment.Center) {
+                SignImage(Sign.CLEAR, CadranColors.TextSecondary, 20.sp)
+            }
+        }
+    }
+}
