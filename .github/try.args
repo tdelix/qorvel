@@ -1,0 +1,8 @@
+:app-mobile:testDebugUnitTest
+:ui-app:jvmTest
+--tests
+*AppDataTest
+--tests
+*UnreadableDataTest
+:desktop:compileKotlin
+--continue
