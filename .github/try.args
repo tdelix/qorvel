@@ -1,0 +1,10 @@
+:ui-app:jvmTest
+--tests
+*GuideScreenTest
+--tests
+*UiAppHardcodedTextTest
+--tests
+*FullscreenTest
+:app-mobile:testDebugUnitTest
+:app-tv:compileGithubDebugKotlin
+:desktop:compileKotlin
