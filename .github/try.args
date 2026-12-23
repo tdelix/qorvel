@@ -1,0 +1,9 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*GuideOrganizingTest
+--tests
+*PlaylistsInTheListTest
+--tests
+*GroupsPanelTest
+--tests
+*PlaylistQuestionsTest
