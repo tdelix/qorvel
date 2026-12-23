@@ -1,0 +1,155 @@
+package io.github.zimbrel.qorvel.ui
+
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.Density
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.tv.logo.Logo
+import io.github.zimbrel.qorvel.tv.logo.LogoLoader
+import io.github.zimbrel.qorvel.ui.live.ChannelListScreen
+import io.github.zimbrel.qorvel.ui.live.ChannelListSource
+import io.github.zimbrel.qorvel.ui.live.ChannelListState
+import io.github.zimbrel.qorvel.ui.live.HeldChannelList
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import org.junit.Rule
+import org.junit.rules.TestRule
+
+/** What the logos of the screens ask for, over several hundred channels: fictive values only. */
+@OptIn(ExperimentalComposeUiApi::class)
+class ChannelLogosTest {
+    @get:Rule
+    val main: TestRule = OnMainThread()
+
+    /** The channels whose address was read, then the logos the network would have been asked for, in order. */
+    private val read = mutableListOf<String>()
+    private val asked = mutableListOf<String>()
+    private val loader = object : LogoLoader {
+        override fun cached(logo: Logo, px: Int): ImageBitmap? = null
+
+        override suspend fun load(logo: Logo, px: Int, beforeAsking: suspend () -> Unit): ImageBitmap {
+            beforeAsking()
+            asked += logo.address.substringAfterLast('/')
+            return ImageBitmap(px, px)
+        }
+    }
+    private val logos = ChannelLogos({ channel -> read += channel.key; "http://logos.invalid/${channel.key}".takeIf { channel.key != "none" } }, { loader })
+
+    private val loop = SceneLoop()
+    private val scope = CoroutineScope(SupervisorJob() + loop)
+    private var nanos = 0L
+    private var scene: ImageComposeScene? = null
+
+    @AfterTest
+    fun stop() {
+        scope.cancel()
+        scene?.close()
+    }
+
+    /** Goes on for [millis], a frame at a time. */
+    private fun pass(millis: Long) {
+        val until = System.nanoTime() + millis * 1_000_000
+        while (System.nanoTime() < until) {
+            Thread.sleep(8)
+            loop.run()
+            nanos += 16_000_000
+            scene!!.render(nanos)
+            loop.run()
+        }
+    }
+
+    private val held = HeldChannelList(ChannelListState(open = "g"))
+
+    private fun showList() {
+        val source = ChannelListSource(
+            groups = { flowOf(listOf(LiveGroup("g", "Group", (0 until 400).map { LiveChannel(Channel("s", "$it"), "Name $it", it) }))) },
+            now = { flowOf(null) }, programmes = { flowOf(emptyList()) },
+        )
+        scene = ImageComposeScene(360, 740, density = Density(1f), coroutineContext = loop) {
+            CompositionLocalProvider(LocalChannelLogos provides logos) { UiAppTheme { ChannelListScreen(source, null, {}, { _, _ -> }, null, held = held) } }
+        }
+        pass(2_000)
+    }
+
+    @Test
+    fun theLinesOnTheScreenAloneAskForTheirLogoOnceEach() {
+        showList()
+        assertTrue(asked.size in 5..20, "$asked")
+        assertEquals((0 until asked.size).map { "$it" }, asked.sortedBy { it.toInt() })
+        assertEquals(asked.toSet(), read.toSet())
+        assertEquals(read.distinct(), read)
+    }
+
+    @Test
+    fun nothingIsReadNorAskedForTheLinesThatPassUnderTheFinger() {
+        showList()
+        read.clear()
+        asked.clear()
+        var isOver = false
+        scope.launch {
+            held.scroll.scroll {
+                repeat(40) {
+                    scrollBy(300f)
+                    delay(20)
+                }
+            }
+            isOver = true
+        }
+        var passed = 0
+        while (!isOver) {
+            pass(16)
+            if (!isOver) assertEquals(emptyList(), read + asked, "while it runs")
+            passed++
+        }
+        assertTrue(passed > 10, "it ran for a while")
+        pass(1_000)
+        val first = held.scroll.firstVisibleItemIndex - 1
+        assertTrue(first > 100, "far in the list: $first")
+        assertTrue(asked.isNotEmpty() && asked.size <= 20, "$asked")
+        assertTrue(asked.all { it.toInt() >= first - 2 }, "the last lines alone, from $first: $asked")
+        assertEquals(asked.toSet(), read.toSet())
+    }
+
+    private var playing by mutableStateOf(Channel("s", "a"))
+    private var standsForTheName = false
+
+    private fun showPlaying() {
+        scene = ImageComposeScene(360, 100, density = Density(1f), coroutineContext = loop) {
+            CompositionLocalProvider(LocalChannelLogos provides logos) { standsForTheName = playingLogo(playing, playing.key) }
+        }
+    }
+
+    @Test
+    fun theChannelsGoneThroughAskForNoLogo() {
+        showPlaying()
+        listOf("a", "b", "c", "d").forEach {
+            playing = Channel("s", it)
+            pass(100)
+            assertFalse(standsForTheName, "$it: its name shows")
+        }
+        assertEquals(emptyList(), asked)
+        pass(1_000)
+        assertEquals(listOf("d"), asked)
+        assertTrue(standsForTheName)
+
+        playing = Channel("s", "none")
+        pass(1_000)
+        assertFalse(standsForTheName, "one without a logo has its name")
+        assertEquals(listOf("d"), asked)
+    }
+}

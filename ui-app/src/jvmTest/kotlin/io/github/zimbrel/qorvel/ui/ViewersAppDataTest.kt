@@ -1,0 +1,292 @@
+package io.github.zimbrel.qorvel.ui
+
+import io.github.zimbrel.qorvel.core.db.GuideOrigin
+import io.github.zimbrel.qorvel.core.model.ListGrouping
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.core.overlay.OrderContainer
+import io.github.zimbrel.qorvel.core.overlay.PersonalGroup
+import io.github.zimbrel.qorvel.core.profile.Pin
+import io.github.zimbrel.qorvel.core.profile.PinAttempt
+import io.github.zimbrel.qorvel.core.profile.PinPass
+import io.github.zimbrel.qorvel.core.search.SearchQuery
+import io.github.zimbrel.qorvel.core.sources.SourceSecrets
+import io.github.zimbrel.qorvel.tv.organize.GestureEnd
+import io.github.zimbrel.qorvel.tv.organize.Given
+import io.github.zimbrel.qorvel.tv.organize.OrganizeGesture
+import io.github.zimbrel.qorvel.tv.organize.Unlocked
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+
+/** What each profile sees and changes, and what its PIN shows, over a real list and a real guide. Fictive values only. */
+class ViewersAppDataTest {
+    private val now = Instant.parse("2026-12-23T19:47:00Z")
+    private val support = TestAppData(object : Clock { override fun now() = now })
+    private val data get() = support.data
+    private val viewers get() = data.viewers
+    private val server = MockWebServer().apply {
+        dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse.Builder().body(if (request.url.encodedPath.endsWith(".xml")) GUIDE else LIST).build()
+        }
+        start()
+    }
+    private lateinit var sourceId: String
+
+    @AfterTest
+    fun stop() {
+        support.close()
+        server.close()
+    }
+
+    private fun test(body: suspend () -> Unit) = runBlocking {
+        withTimeout(60_000) {
+            sourceId = data.sources.await().add("List", null, SourceSecrets.M3u(server.url("/a.m3u").toString()))
+            data.importer.await().import(sourceId)
+            val guide = data.guides.await().add(server.url("/g.xml").toString())
+            data.guides.await().link(sourceId, guide, GuideOrigin.MANUAL)
+            data.guideImporter.await().import(guide)
+            names(setOf("Alpha", "Mike"))
+            body()
+        }
+    }
+
+    /** Waits for the list to be of [expected]. */
+    private suspend fun names(expected: Set<String>) {
+        data.liveGroups().first { groups -> groups != null && groups.flatMap { it.channels }.map { it.name }.toSet() == expected }
+    }
+
+    private suspend fun channel(name: String): Channel = data.liveGroups().first { it != null }!!.flatMap { it.channels }.first { it.name == name }.channel
+
+    private suspend fun found() = data.foundProgrammes(SearchQuery.of("evening")!!, "en", 10).let { it.onAir + it.past + it.coming }.map { it.title }.toSet()
+
+    private suspend fun using() = checkNotNull(viewers.current.value).profile
+
+    private suspend fun unlockAdults(): PinPass = assertNotNull(viewers.createPin(PIN).await()).also(viewers::showAdults)
+
+    /** Adds a child's profile and uses it; its id. */
+    private suspend fun child(): String {
+        assertTrue(viewers.source.create("Child", PIN, null).await())
+        val child = viewers.all.first().single { it.isChild }.id
+        assertTrue(viewers.use(child).await())
+        return child
+    }
+
+    private suspend fun passOf(id: String, pin: Pin = PIN) = (viewers.pin(id).attempt(pin) as PinAttempt.Right).pass
+
+    @Test
+    fun theAdultChannelsShowNowhereBeforeThePinThenEverywhere() = test {
+        assertTrue(data.hidesAdults().first())
+        assertEquals(setOf("Evening News"), found())
+        unlockAdults()
+        names(setOf("Alpha", "Mike", "Zulu XXX"))
+        for (grouping in ListGrouping.entries) {
+            val list = data.effectiveList(grouping).first { it != null && it.groups.isNotEmpty() }!!
+            assertTrue(list.channels.values.any { it.name == "Zulu XXX" }, "in $grouping")
+        }
+        assertEquals(setOf("Evening News", "Evening Secret"), found())
+        assertFalse(data.hidesAdults().first())
+    }
+
+    @Test
+    fun aHiddenAdultChannelIsNamedWithThePinAlone() = test {
+        unlockAdults()
+        names(setOf("Alpha", "Mike", "Zulu XXX"))
+        assertEquals(GestureEnd.Done, data.organize(OrganizeGesture.HideChannel(channel("Zulu XXX"))).await())
+        assertEquals(listOf("Zulu XXX"), data.hiddenItems().first { it.isNotEmpty() }.map { it.name })
+        viewers.hideAdults()
+        assertEquals(emptyList(), data.hiddenItems().first())
+    }
+
+    /** What a screen that stays holds: neither the name nor the number of channels is left for the time the list is read again. */
+    @Test
+    fun hidingThemAgainEmptiesAListThatIsFollowedBeforeItIsReadAgain() = test {
+        unlockAdults()
+        val seen = CopyOnWriteArrayList<Set<String>?>()
+        kotlinx.coroutines.coroutineScope {
+            val following = launch { data.liveGroups().collect { groups -> seen += groups?.flatMap { it.channels }?.map { it.name }?.toSet() } }
+            while (seen.lastOrNull()?.contains("Zulu XXX") != true) delay(10)
+            val before = seen.size
+            viewers.hideAdults()
+            while (seen.lastOrNull() != setOf("Alpha", "Mike")) delay(10)
+            assertNull(seen[before], "nothing of the list before")
+            following.cancel()
+        }
+    }
+
+    @Test
+    fun aChildIsShownNoAdultChannelEvenWithItsPin() = test {
+        val child = child()
+        viewers.showAdults(passOf(child))
+        assertNull(viewers.current.value?.adults)
+        names(setOf("Alpha", "Mike"))
+        assertEquals(setOf("Evening News"), found())
+    }
+
+    @Test
+    fun thePinOfAnotherProfileShowsNothing() = test {
+        val first = using().id
+        assertNotNull(viewers.createPin(PIN).await())
+        assertTrue(viewers.source.create("Second", null, null).await())
+        val second = viewers.all.first().single { it.id != first }.id
+        assertTrue(viewers.use(second).await())
+        viewers.showAdults(passOf(first))
+        assertNull(viewers.current.value?.adults)
+    }
+
+    @Test
+    fun anotherProfileFindsThemHiddenAndSoDoesTheOneThatComesBack() = test {
+        val first = using().id
+        unlockAdults()
+        assertTrue(viewers.source.create("Second", null, null).await())
+        assertNotNull(viewers.current.value?.adults, "another change of the profiles leaves them as they are")
+        val second = viewers.all.first().single { it.id != first }.id
+        assertTrue(viewers.use(second).await())
+        assertNull(viewers.current.value?.adults)
+        assertTrue(viewers.use(first).await())
+        assertNull(viewers.current.value?.adults)
+    }
+
+    @Test
+    fun aChangeOfProfileThatFailsHidesThemToo() = test {
+        unlockAdults()
+        assertFalse(viewers.use("gone").await())
+        assertNull(viewers.current.value?.adults)
+    }
+
+    @Test
+    fun aChildsProfileIsLeftWithItsPinAlone() = test {
+        val adult = using().id
+        val child = child()
+        assertFalse(viewers.use(adult).await())
+        assertEquals(child, using().id)
+        assertFalse(viewers.source.rename(adult, "Other", null).await())
+        assertFalse(viewers.delete(child).await())
+        assertTrue(viewers.use(adult, passOf(child)).await())
+        assertEquals(adult, using().id)
+    }
+
+    @Test
+    fun aWrongPinOpensNothingAndCostsAWaitInTheEnd() = test {
+        assertNotNull(viewers.createPin(PIN).await())
+        val pin = viewers.pin(using().id)
+        repeat(5) { assertTrue(pin.attempt(OTHER_PIN) is PinAttempt.Wrong) }
+        assertTrue(pin.attempt(PIN) is PinAttempt.Waiting, "the right one waits too")
+        assertTrue(pin.waitLeft().isPositive())
+    }
+
+    @Test
+    fun theLastProfileOfAnAdultStays() = test {
+        assertFalse(viewers.delete(using().id).await())
+        assertEquals(1, viewers.all.first().size)
+    }
+
+    @Test
+    fun aRatingCapNeedsAPinAndIsKnownAtOnce() = test {
+        val id = using().id
+        assertFalse(viewers.source.cap(id, 12, null).await())
+        val pass = assertNotNull(viewers.createPin(PIN).await())
+        assertTrue(viewers.source.cap(id, 12, null).await())
+        assertEquals(12, using().ratingCap)
+        assertFalse(viewers.source.cap(id, null, null).await(), "not taken away without the PIN")
+        assertTrue(viewers.source.cap(id, null, pass).await())
+        assertNull(using().ratingCap)
+    }
+
+    @Test
+    fun whatIsRatedIsWhatTheGuideSaysOfNow() = test {
+        assertEquals(16, data.rated(channel("Alpha"), start = null).first { it.start != null }.age)
+        unlockAdults()
+        names(setOf("Alpha", "Mike", "Zulu XXX"))
+        assertTrue(data.rated(channel("Zulu XXX"), start = null).first { it.start != null }.isAbove(18), "an adult channel without a rating is above any cap")
+    }
+
+    @Test
+    fun aProfileHidesForItselfAndTakesItBack() = test {
+        val first = using().id
+        val hide = OrganizeGesture.HideChannel(channel("Mike"))
+        assertEquals(GestureEnd.Done, data.organize(hide).await())
+        names(setOf("Alpha"))
+        assertTrue(viewers.source.create("Second", null, null).await())
+        assertTrue(viewers.use(viewers.all.first().single { it.id != first }.id).await())
+        names(setOf("Alpha", "Mike"))
+        assertTrue(viewers.use(first).await())
+        names(setOf("Alpha"))
+        assertEquals(GestureEnd.Done, data.organize(OrganizeGesture.Undo(hide)).await())
+        names(setOf("Alpha", "Mike"))
+    }
+
+    @Test
+    fun aGroupOfTheViewerShowsWhileItIsEmptyAndComesBackOnceDeleted() = test {
+        val made = data.organize(Given(OrganizeGesture.NewGroup(null), "Mine")).await() as GestureEnd.GroupMade
+        suspend fun mine() = data.liveGroups().first { groups -> groups != null && groups.any { OrderContainer.decode(it.key) is PersonalGroup } }!!.single { it.key == made.group }
+        assertEquals("Mine" to emptyList(), mine().let { it.name to it.channels })
+        assertEquals(GestureEnd.Done, data.organize(OrganizeGesture.AddToGroup(made.group, channel("Mike"))).await())
+        data.liveGroups().first { groups -> groups?.firstOrNull { it.key == made.group }?.channels?.map { it.name } == listOf("Mike") }
+        val delete = OrganizeGesture.DeleteGroup(made.group)
+        assertEquals(GestureEnd.Done, data.organize(delete).await())
+        data.liveGroups().first { groups -> groups != null && groups.none { it.key == made.group } }
+        assertEquals(GestureEnd.Done, data.organize(OrganizeGesture.Undo(delete)).await())
+        assertEquals("Mine", mine().name)
+    }
+
+    @Test
+    fun aNameGivenIsShownAndTheOneOfTheProviderComesBack() = test {
+        val alpha = channel("Alpha")
+        assertEquals(GestureEnd.Done, data.organize(Given(OrganizeGesture.RenameChannel(alpha), "Mine")).await())
+        names(setOf("Mine", "Mike"))
+        assertEquals("Mine" to "Alpha", data.correctionsOf(alpha)?.let { it.name to it.deliveredName })
+        assertEquals(GestureEnd.Done, data.organize(Given(OrganizeGesture.RenameChannel(alpha), null)).await())
+        names(setOf("Alpha", "Mike"))
+    }
+
+    @Test
+    fun aChildHidesFreelyButShowsAgainWithItsPinAlone() = test {
+        val child = child()
+        val hide = OrganizeGesture.HideChannel(channel("Mike"))
+        assertEquals(GestureEnd.Done, data.organize(hide).await())
+        names(setOf("Alpha"))
+        val undo = OrganizeGesture.Undo(hide)
+        assertEquals(GestureEnd.Locked, data.organize(undo).await())
+        assertEquals(GestureEnd.Done, data.organize(Unlocked(undo, passOf(child))).await())
+        names(setOf("Alpha", "Mike"))
+    }
+
+    private companion object {
+        val PIN = Pin.of("1379")!!
+        val OTHER_PIN = Pin.of("8642")!!
+        val LIST = """
+            #EXTM3U
+            #EXTINF:-1 tvg-id="alpha.invalid" group-title="Sport",Alpha
+            http://s.invalid/1
+            #EXTINF:-1 group-title="News",Mike
+            http://s.invalid/2
+            #EXTINF:-1 tvg-id="night.invalid" group-title="Adult XXX",Zulu XXX
+            http://s.invalid/3
+        """.trimIndent() + "\n"
+        val GUIDE = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <tv>
+              <channel id="alpha.invalid"><display-name>Alpha</display-name></channel>
+              <channel id="night.invalid"><display-name>Night</display-name></channel>
+              <programme start="20261223193000 +0000" stop="20261223203000 +0000" channel="alpha.invalid"><title>Evening News</title><rating system="CSA"><value>-16</value></rating></programme>
+              <programme start="20261223193000 +0000" stop="20261223223000 +0000" channel="night.invalid"><title>Evening Secret</title></programme>
+            </tv>
+        """.trimIndent()
+    }
+}
