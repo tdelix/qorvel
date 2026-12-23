@@ -1,0 +1,174 @@
+package io.github.zimbrel.qorvel.mobile
+
+import android.os.SystemClock
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import io.github.zimbrel.qorvel.core.db.SourceRegistry
+import io.github.zimbrel.qorvel.core.model.ListGrouping
+import io.github.zimbrel.qorvel.core.sources.SourceSecrets
+import io.github.zimbrel.qorvel.tv.player.PlaybackState
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.days
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** The refreshes, late ones as the app opens and those the viewer asks for, beside the guide, the search and the small window. Fictive values only. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [37], qualifiers = "w360dp-h740dp", application = OpenedAppTest.LocalApplication::class, shadows = [OpenedAppTest.SystemOfTheActivity::class])
+class RefreshTogetherTest : OpenedAppTest() {
+    private val downloads = AtomicInteger()
+
+    /** What the downloads of the list wait for. */
+    @Volatile
+    private var gate = CountDownLatch(0)
+    private lateinit var source: String
+
+    override suspend fun SourceRegistry.addList(): String {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                downloads.incrementAndGet()
+                gate.await()
+                return MockResponse.Builder().body((1..3).joinToString("\n", "#EXTM3U\n") { "#EXTINF:-1 group-title=\"News\",Channel $it\nhttp://stream.invalid/$it" }).build()
+            }
+        }
+        server.start()
+        return add("List", null, SourceSecrets.M3u(server.url("/a.m3u").toString())).also { source = it }
+    }
+
+    @After
+    fun letGo() = gate.countDown()
+
+    /** The app is opened on a list that is late, and that its provider is slow to give. */
+    private fun openLate(): Long {
+        application.ahead = 10.days
+        gate = CountDownLatch(1)
+        val opened = SystemClock.uptimeMillis()
+        open()
+        waitFor("the list is asked for") { downloads.get() == 2 }
+        moment()
+        assertEquals("the channel waits", 0, application.engines.sumOf { it.preparations })
+        return opened
+    }
+
+    private fun assertPlaysBeforeTheEndOfTheWait(opened: Long, url: String) {
+        waitFor("it plays") { engine.state.value == PlaybackState.Playing }
+        assertTrue("well before the 8 seconds: ${SystemClock.uptimeMillis() - opened} ms", SystemClock.uptimeMillis() - opened < 7_500)
+        assertEquals(url, engine.item?.url)
+        assertEquals("one engine, one stream", 1 to 1, application.engines.size to engine.preparations)
+    }
+
+    /** The name and the address of the channel the app opens on, or of another one. */
+    private fun channel(isFirst: Boolean): Pair<String, String> = runBlocking {
+        val list = graph.data.effectiveList(ListGrouping.PROVIDER).first { !it?.groups.isNullOrEmpty() }!!
+        val first = graph.live.session!!.state.value.channel
+        list.channels.entries.first { (it.key == first) == isFirst }.value.name.let { it to "http://stream.invalid/${it.last()}" }
+    }
+
+    @Test
+    fun aChannelTouchedInTheGuidePlaysWithoutWaitingForWhatIsLate() {
+        val opened = openLate()
+        val (name, url) = channel(isFirst = true)
+        openGuide()
+        val cell = SemanticsMatcher("it plays the channel") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Watch" }
+        waitFor("its line") { compose.onAllNodes(hasText(name, substring = true) and cell).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText(name, substring = true) and cell).performClick()
+        assertPlaysBeforeTheEndOfTheWait(opened, url)
+    }
+
+    @Test
+    fun aChannelFoundPlaysWithoutWaitingForWhatIsLate() {
+        val opened = openLate()
+        val (name, url) = channel(isFirst = true)
+        goTo("Search")
+        waitFor("the field") { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasSetTextAction()).performTextInput(name)
+        val found = hasText(name, substring = true) and hasClickAction() and !hasSetTextAction() and !hasText("Back", substring = true)
+        waitFor("it is found") { passes(); compose.onAllNodes(found).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(found).performClick()
+        assertPlaysBeforeTheEndOfTheWait(opened, url)
+    }
+
+    /** The wait is over without the list, which is still late: neither the small window nor a screen switched off for a moment starts another one. */
+    @Test
+    fun theWaitIsForTheOpeningOnly() {
+        openLate()
+        waitFor("it plays all the same") { engine.state.value == PlaybackState.Playing }
+        gate.countDown()
+        gate = CountDownLatch(1)
+        waitFor("the picture is there") { opensByItself }
+        val asked = downloads.get()
+
+        goSmall()
+        comeBack()
+        moment()
+        assertEquals("nothing is asked for again", asked, downloads.get())
+        assertEquals("the stream went on", 1 to 1, application.engines.size to engine.preparations)
+        assertEquals(PlaybackState.Playing, engine.state.value)
+
+        controller.pause().stop()
+        val back = SystemClock.uptimeMillis()
+        controller.start().resume()
+        waitFor("it plays again") { application.engines.size == 2 && engine.state.value == PlaybackState.Playing }
+        assertTrue("at once: ${SystemClock.uptimeMillis() - back} ms", SystemClock.uptimeMillis() - back < 5_000)
+        assertEquals(1, engine.preparations)
+        assertEquals(asked, downloads.get())
+    }
+
+    /** The viewer refreshes the source of what plays, [pictures] showing it: it stops for the download, then plays again, once. */
+    private fun refreshes(where: String, pictures: Int) {
+        val session = graph.live.session
+        val before = engine.preparations
+        val asked = downloads.get()
+        gate = CountDownLatch(1)
+        graph.data.sourceManager.refreshSource(source, null)
+        waitFor("$where: the list is asked for") { downloads.get() == asked + 1 }
+        assertEquals("$where: closed before", PlaybackState.Idle, engine.state.value)
+        moment()
+        assertEquals("$where: nothing opened meanwhile", before, engine.preparations)
+
+        gate.countDown()
+        waitFor("$where: it plays again") { engine.state.value == PlaybackState.Playing }
+        moment()
+        moment()
+        assertEquals("$where: once", before + 1, engine.preparations)
+        assertSame(session, graph.live.session)
+        assertEquals("$where: engines", 1, application.engines.size)
+        assertEquals("$where: pictures", pictures, surfaces.size)
+        assertEquals("$where: downloads", asked + 1, downloads.get())
+    }
+
+    @Test
+    fun aRefreshAskedForStopsTheChannelThenPlaysItOnceMoreWhateverTheScreen() {
+        watch()
+        openGuide()
+        refreshes("guide", pictures = 1)
+        goTo("Settings")
+        refreshes("settings", pictures = 0)
+    }
+
+    @Test
+    fun aRefreshAskedForDoesTheSameUnderTheSmallWindow() {
+        watch()
+        goSmall()
+        refreshes("small window", pictures = 1)
+        assertEquals("the picture alone", emptyList<String>(), words())
+    }
+}
