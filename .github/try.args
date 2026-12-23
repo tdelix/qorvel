@@ -1,0 +1,15 @@
+:ui-app:jvmTest
+--tests
+*IdleStopAppDataTest
+--tests
+*ViewersAppDataTest
+--tests
+*ListEditsTest
+--tests
+*ItemMenuTest
+:app-mobile:testDebugUnitTest
+--tests
+*ViewersTogetherTest
+--tests
+*MobileLiveTest
+--continue
