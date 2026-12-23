@@ -1,0 +1,7 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*PinsAskedTest
+:ui-app:jvmTest
+--tests
+*PinToAsk*
+--continue

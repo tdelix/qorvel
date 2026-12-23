@@ -1,0 +1,24 @@
+package io.github.zimbrel.qorvel.tv.profiles
+
+import io.github.zimbrel.qorvel.core.profile.ViewerProfile
+
+/**
+ * The profile whose PIN is to be asked for next before [wanted], null once there is none: that of [current], the one in use, when it is a
+ * child's, or when it answers for that; then that of the one to change when it is asked for. The PINs of the profiles of [given] were given.
+ * [all] are the profiles as they are now: one may have been given its PIN since it was shown. What shows the adult channels is not told here.
+ */
+fun pinToAsk(wanted: Wanted, current: ViewerProfile, all: List<ViewerProfile>, given: Set<String> = emptySet()): ViewerProfile? {
+    fun now(profile: ViewerProfile) = all.firstOrNull { it.id == profile.id } ?: profile
+    val its = now(current)
+    val isAsked = its.isChild || when (wanted) {
+        is Wanted.GivePin -> its.hasPin
+        is Wanted.Cap -> wanted.profile.id == its.id
+        else -> false
+    }
+    val other = when (wanted) {
+        is Wanted.Delete -> now(wanted.profile)
+        is Wanted.ClearPin -> now(wanted.profile)
+        else -> null
+    }
+    return listOfNotNull(other?.takeIf { it.hasPin }, its.takeIf { isAsked }).firstOrNull { it.id !in given }
+}

@@ -1,0 +1,17 @@
+-- Version 22 to 23: the programmes the viewers want to be told of.
+-- qorvel:profile-scoped
+CREATE TABLE reminder (
+    id TEXT NOT NULL PRIMARY KEY,
+    profile_id TEXT NOT NULL REFERENCES profile(id),
+    source_id TEXT NOT NULL REFERENCES source(id),
+    channel_key TEXT NOT NULL,
+    -- Times in UTC milliseconds as they were shown, the offsets of the guide and of the source added.
+    start INTEGER NOT NULL,
+    stop INTEGER NOT NULL,
+    title TEXT,
+    -- 0 when a guide did not have it but the provider alone, whose programmes are not kept: nothing can tell what becomes of it.
+    in_guide INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX reminder_by_profile ON reminder(profile_id, start);
