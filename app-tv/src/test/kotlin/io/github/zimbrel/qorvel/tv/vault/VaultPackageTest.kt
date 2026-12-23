@@ -1,0 +1,79 @@
+package io.github.zimbrel.qorvel.tv.vault
+
+import io.github.zimbrel.qorvel.tv.ui.text.HardcodedText
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Nothing in the app leads to the vault, makes one or exchanges with a storage: the encryption is to be reviewed first. */
+class VaultPackageTest {
+    private val root = File(HardcodedText.SOURCE_DIR)
+
+    /** The app, and the modules it is made of that have screens or play a stream. */
+    private val roots = listOf(root, File("../ui-app/src"), File("../player/src"))
+
+    /** Every source set but the tests: a flavour or a build type could open it as well. */
+    private val sources = roots.flatMap { root ->
+        val ofTests = Regex("^(test|\\w*Test/|\\w+Contract)", RegexOption.IGNORE_CASE)
+        root.walkTopDown()
+            .filter { it.isFile && it.extension in setOf("kt", "java", "xml") && !ofTests.containsMatchIn(it.relativeTo(root).invariantSeparatorsPath) }
+            .toList()
+            .also { assertTrue(root.path, it.isNotEmpty()) }
+    }
+
+    private fun File.isInPackage() = "/tv/vault/" in invariantSeparatorsPath
+
+    private val inside get() = sources.filter { it.isInPackage() }
+
+    @Test
+    fun nothingOutsideThePackageNamesTheVaultOrTheJournal() {
+        assertTrue(sources.any { it.name == "SettingsScreen.kt" } && sources.any { it.name == "AndroidManifest.xml" })
+        assertTrue(inside.isNotEmpty())
+        val names = Regex("""qorvel\.tv\.vault\b|qorvel\.core\.(vault|sync|crypto|backup)\b|qorvel\.(syncclient|spec)\b|""" +
+            """\b(VaultScreen|HouseholdVault|NewVault|ShownWords|NewVaultFlow|NewVaultPane|VaultState|ChangeJournal|SyncEngine|SyncState|JournalStorage|AuthorClockGuard|ClockSkewStore|VaultBackup|VaultRestore|AutomaticBackup|BackupFiles|BackupFolders?|BackupScreen|BackupFlow|BackupOpening|BackupPlaces?|DeviceBackups|DocumentBackupFolder|TypedWords|RestoreFlow|RestorePane|Restores|DeviceRestores|FoundVault|FolderPlaces|StorageScreen|StoragePane|StorageFlow|Storages|DeviceStorages|VaultOnStorage|JoinByWords)\b|Res\.string\.vault_""")
+        assertEquals(emptyList<String>(), sources.filterNot { it.isInPackage() }.filter { names.containsMatchIn(it.readText()) }.map { it.name })
+    }
+
+    /** What Android saves of a screen is written to the storage in clear, and so are its logs. */
+    @Test
+    fun thePackageSavesNothingAndLogsNothing() {
+        val saved = Regex("""rememberSaveable|\bSaver\b|SavedState|Bundle|android\.util\.Log|println|\.journal\b|ClipboardManager|LocalClipboard""")
+        assertEquals(emptyList<String>(), inside.filter { saved.containsMatchIn(it.readText()) }.map { it.name })
+    }
+
+    /** No sync leaves the device: what talks to a storage is in none of the apps. The tests of the core alone run it, against the real server. */
+    @Test
+    fun theAppHasNoClientOfAStorage() {
+        val modules = File(root, "../..")
+        for (module in listOf("app-tv", "ui-app", "player", "core", "shared", "resources")) {
+            val written = File(modules, "$module/build.gradle.kts").readText()
+            val build = if (module == "core") written.replace(Regex("""\bjvmTest\.dependencies\s*\{[^{}]*\}"""), "") else written
+            assertTrue(module, listOf(":sync-client", ":spec-store", ":server").none { "\"$it\"" in build })
+        }
+        // Whatever the builds say, these tests have all that the app is made of.
+        val client = listOf("io.github.zimbrel.qorvel.syncclient.HttpSyncStore", "io.github.zimbrel.qorvel.server.ServerConfig", "io.github.zimbrel.qorvel.spec.store.SyncStore")
+        assertEquals(emptyList<String>(), client.filter { name -> runCatching { Class.forName(name) }.isSuccess })
+        Class.forName("io.github.zimbrel.qorvel.core.sync.SyncEngine")
+        assertTrue("\":core\"" in File(modules, "sync-client/build.gradle.kts").readText())
+        assertEquals(emptyList<String>(), inside.filter { Regex("""\b(SyncEngine|JournalStorage)\b""").containsMatchIn(it.readText()) }.map { it.name })
+    }
+
+    /** The exchange lives as long as whoever calls it: it has no scope of its own, and Android has nothing to wake up. */
+    @Test
+    fun theExchangeHasNothingThatRunsByItself() {
+        val modules = File(root, "../..")
+        val exchange = listOf("core/src/commonMain/kotlin/io/github/zimbrel/qorvel/core/sync", "sync-client/src/main").flatMap { path ->
+            File(modules, path).walkTopDown().filter { it.extension == "kt" }.toList()
+        }
+        assertTrue(exchange.any { it.name == "SyncEngine.kt" } && exchange.any { it.name == "HttpJournalStorage.kt" })
+        val alone = Regex("""GlobalScope|[^\w.]CoroutineScope\(|SupervisorJob|\bTimer\b|\bthread\s*[({]|\bThread\(|androidx\.work|android\.app|launchIn""")
+        assertEquals(emptyList<String>(), exchange.filter { alone.containsMatchIn(it.readText()) }.map { it.name })
+        // What outlives a cancellation is the merge that is being written, which asks nothing of any storage.
+        val lasting = exchange.filter { "NonCancellable" in it.readText() }
+        assertEquals(listOf("RecordReceiver.kt"), lasting.map { it.name })
+        assertTrue("JournalStorage" !in lasting.single().readText())
+        val manifest = sources.filter { it.name == "AndroidManifest.xml" }.joinToString { it.readText() }
+        assertTrue(!Regex("(?i)sync|journal|vault").containsMatchIn(manifest.replace(Regex("(?i)qorvel"), "")))
+    }
+}
