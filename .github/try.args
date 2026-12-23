@@ -1,0 +1,7 @@
+:ui-app:jvmTest
+--tests
+*AppDataRefreshDuringPlaybackTest
+:app-mobile:testDebugUnitTest
+--tests
+*AsideForRefreshTest
+--continue

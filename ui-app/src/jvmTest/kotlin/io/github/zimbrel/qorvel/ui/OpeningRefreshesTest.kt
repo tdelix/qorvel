@@ -1,0 +1,187 @@
+package io.github.zimbrel.qorvel.ui
+
+import io.github.zimbrel.qorvel.core.db.GuideOrigin
+import io.github.zimbrel.qorvel.core.sources.SourceSecrets
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+import kotlin.time.toJavaInstant
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+
+/** What is late has its turn as the app opens, once in each interval. Fictive values only. */
+class OpeningRefreshesTest {
+    private class SettableClock(@Volatile var instant: Instant) : Clock {
+        override fun now(): Instant = instant
+    }
+
+    private val clock = SettableClock(Instant.fromEpochMilliseconds(1_797_069_600_000))
+    private val mayUpdate = MutableStateFlow(true)
+    private val support = TestAppData(clock, mayUpdate)
+    private val data get() = support.data
+    private val server = MockWebServer()
+    private val asked = CopyOnWriteArrayList<String>()
+    private val release = CountDownLatch(1)
+
+    @Volatile
+    private var isHeld = false
+
+    @Volatile
+    private var status = 200
+
+    @BeforeTest
+    fun start() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.url.encodedPath
+                asked += path
+                if (isHeld) release.await(30, TimeUnit.SECONDS)
+                if (status != 200) return MockResponse(code = status)
+                return MockResponse(body = if (path == GUIDE) guide() else "#EXTM3U\n#EXTINF:-1 tvg-id=\"one\",One\nhttp://stream.invalid/one\n")
+            }
+        }
+        server.start()
+    }
+
+    @AfterTest
+    fun stop() {
+        release.countDown()
+        support.close()
+        server.close()
+    }
+
+    private fun guide(): String {
+        val start = java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss +0000").withZone(java.time.ZoneOffset.UTC).format((clock.instant + 60.hours).toJavaInstant())
+        return "<tv><channel id=\"one\"/><programme channel=\"one\" start=\"$start\"><title>Film</title></programme></tv>"
+    }
+
+    private fun test(body: suspend CoroutineScope.() -> Unit) = runBlocking { withTimeout(60_000) { body() } }
+
+    private suspend fun until(what: String, condition: suspend () -> Boolean) {
+        repeat(300) { if (condition()) return else delay(50) }
+        error("never: $what; asked $asked")
+    }
+
+    private suspend fun late(guide: String) = data.guides.await().plans().single { it.id == guide }.isDue(clock.instant)
+
+    /** A list and its guide in place, the app then behind another one. */
+    private suspend fun kept(): Pair<String, String> {
+        val source = data.sources.await().add("List", null, SourceSecrets.M3u(server.url(LIST).toString()))
+        data.importer.await().import(source)
+        val guides = data.guides.await()
+        val guide = guides.add(server.url(GUIDE).toString()).also { guides.link(source, it, GuideOrigin.MANUAL) }
+        data.open()
+        until("the guide in place") { guides.hasProgrammes(guide) && !late(guide) && data.guideImporter.await().downloadingNow.value == null }
+        behind()
+        return source to guide
+    }
+
+    private fun behind() {
+        mayUpdate.value = false
+        asked.clear()
+    }
+
+    @Test
+    fun nothingIsWaitedForNorAskedWhenNothingIsLate() = test {
+        kept()
+        clock.instant += 1.hours
+
+        assertEquals(emptySet(), data.openingRefreshes.begin())
+        mayUpdate.value = true
+        delay(700)
+
+        assertEquals(emptyList<String>(), asked.toList())
+    }
+
+    @Test
+    fun theLateListAndGuideAreRefreshedAndWaitedFor() = test {
+        val (source, guide) = kept()
+        clock.instant += 25.hours
+
+        val turn = data.openingRefreshes.begin()
+        assertEquals(setOf(source, guide), turn)
+        assertEquals(emptyList<String>(), asked.toList(), "nothing before the refreshes may run")
+        mayUpdate.value = true
+        withTimeout(20_000) { data.openingRefreshes.settled(turn) }
+
+        assertEquals(setOf(LIST, GUIDE), asked.toSet())
+        assertEquals(2, asked.size, "each once")
+        assertFalse(late(guide))
+    }
+
+    /** Too long for the turn: cut by the channel at each opening, it would be asked for each time. */
+    @Test
+    fun whatWasCutHasNoOtherTurnBeforeItsNextInterval() = test {
+        val (_, guide) = kept()
+        clock.instant += 13.hours
+        isHeld = true
+        assertEquals(setOf(guide), data.openingRefreshes.begin())
+        mayUpdate.value = true
+        until("the download") { GUIDE in asked }
+        val playback = launch { data.whilePlaying() }
+        until("the download cut") { data.priority.isPlaying && data.guideImporter.await().downloadingNow.value == null }
+        behind()
+        playback.cancelAndJoin()
+        delay(300)
+
+        clock.instant += 1.hours
+        assertTrue(late(guide))
+        assertEquals(emptySet(), data.openingRefreshes.begin(), "no wait for it again")
+        mayUpdate.value = true
+        delay(700)
+        assertEquals(emptyList<String>(), asked.toList(), "nor any request, before the channel or beside it")
+
+        behind()
+        clock.instant += 12.hours
+        assertTrue(guide in data.openingRefreshes.begin(), "its next interval")
+    }
+
+    @Test
+    fun aRefusalIsNotWaitedForLonger() = test {
+        val (source, guide) = kept()
+        clock.instant += 25.hours
+        status = 403
+
+        val turn = data.openingRefreshes.begin()
+        mayUpdate.value = true
+
+        withTimeout(10_000) { data.openingRefreshes.settled(turn) }
+        assertEquals(setOf(source, guide), turn)
+        assertEquals(2, asked.size)
+    }
+
+    /** It comes whatever plays: no channel has to wait for it. */
+    @Test
+    fun aGuideWithoutAnyProgrammeIsNotWaitedFor() = test {
+        val (source, _) = kept()
+        val guides = data.guides.await()
+        guides.add(server.url("/other.xml").toString()).also { guides.link(source, it, GuideOrigin.MANUAL) }
+        clock.instant += 5.minutes
+
+        assertEquals(emptySet(), data.openingRefreshes.begin())
+    }
+
+    private companion object {
+        const val LIST = "/list.m3u"
+        const val GUIDE = "/guide.xml"
+    }
+}
