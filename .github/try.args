@@ -1,0 +1,4 @@
+:core:jvmTest
+:server:test
+--continue
+-Pqorvel.recordScreenshots
