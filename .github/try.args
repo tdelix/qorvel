@@ -1,0 +1,12 @@
+:app-mobile:testDebugUnitTest
+--tests
+*.mobile.*
+:ui-app:jvmTest
+--tests
+*FullscreenTest
+--tests
+*LiveSurfaceTest
+--tests
+*LiveSessionTest
+--tests
+*UiAppHardcodedTextTest
