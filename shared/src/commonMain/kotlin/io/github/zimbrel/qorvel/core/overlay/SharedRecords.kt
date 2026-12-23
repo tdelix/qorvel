@@ -1,0 +1,166 @@
+package io.github.zimbrel.qorvel.core.overlay
+
+/** What the devices share beside the organisation of the lists: records of the same form, named by the same rules. */
+sealed interface SharedRecord : OverlayRecord {
+
+    /** The source this record is about, with which it goes; `null` when there is none. */
+    val sourceId: String? get() = null
+
+    /**
+     * A source: [SourceContent], and the set of the guides that serve it, each by [elementOf]. Being of the source, a link goes with it; one to a
+     * guide that is gone is left there, and means nothing.
+     */
+    data class Source(override val sourceId: String) : SharedRecord {
+        override val profileId get() = null
+
+        override fun encode() = OverlayPath.encode(SOURCE, sourceId)
+
+        companion object {
+            /** The element that links guide [guideId] to the source. */
+            fun elementOf(guideId: String): String = Guide(guideId).encode()
+
+            fun guideOf(element: String): String? = (OverlayRecord.decode(element) as? Guide)?.guideId
+        }
+    }
+
+    /** A guide the user keeps: [GuideContent]. */
+    data class Guide(val guideId: String) : SharedRecord {
+        override val profileId get() = null
+
+        override fun encode() = OverlayPath.encode(GUIDE, guideId)
+    }
+
+    /** The channels of a source, for whoever does not ask its provider: [SourceIndexContent]. */
+    data class SourceIndex(override val sourceId: String) : SharedRecord {
+        override val profileId get() = null
+
+        override fun encode() = OverlayPath.encode(SOURCE_INDEX, sourceId)
+    }
+
+    /** The file of an M3U source that has no address: an [Attachment]. */
+    data class SourceFile(override val sourceId: String) : SharedRecord {
+        override val profileId get() = null
+
+        override fun encode() = OverlayPath.encode(SOURCE_FILE, sourceId)
+    }
+
+    /** A profile, [ProfileContent]: of the household, which chooses among them, and not of the profile it describes. */
+    data class Profile(val id: String) : SharedRecord {
+        override val profileId get() = null
+
+        override fun encode() = OverlayPath.encode(PROFILE, id)
+    }
+
+    /** What the profile watched of a channel: [WatchedChannel]. */
+    data class History(override val profileId: String, val channel: Channel) : SharedRecord {
+        override val sourceId get() = channel.sourceId
+
+        override fun encode() = OverlayPath.encode(HISTORY, profileId, channel.sourceId, channel.key)
+
+        companion object {
+            /** What the records of everything [profileId] watched start with, and no other. */
+            fun prefixOf(profileId: String): String = OverlayPath.encode(HISTORY, profileId, "")
+        }
+    }
+
+    /** When the profile last forgot what it watched: no write of its [History] up to that one counts. */
+    data class HistoryErasure(override val profileId: String) : SharedRecord {
+        override fun encode() = OverlayPath.encode(HISTORY_ERASURE, profileId)
+    }
+
+    /** Where the profile stopped: [ResumePoint]. */
+    data class Resume(override val profileId: String, val target: ResumeTarget) : SharedRecord {
+        override val sourceId get() = target.sourceId
+
+        override fun encode() = OverlayPath.encode(listOf(RESUME, profileId) + target.parts)
+    }
+
+    /** One setting, of the household when [profileId] is `null`. */
+    data class Setting(override val profileId: String?, val key: String) : SharedRecord {
+        override fun encode() = OverlayPath.encode(listOfNotNull(SETTING, profileId, key))
+    }
+
+    /** Channels that stand for one another, from any source, [id] being random: [VariantContent], and the set of its channels. */
+    data class Variant(val id: String) : SharedRecord {
+        override val profileId get() = null
+
+        override fun encode() = OverlayPath.encode(VARIANT, id)
+    }
+
+    /** A list the profile made of channels of any source, [id] being random: [PlaylistContent], and the set of its channels. */
+    data class Playlist(override val profileId: String, val id: String) : SharedRecord {
+        override fun encode() = OverlayPath.encode(PLAYLIST, profileId, id)
+
+        companion object {
+            /** What the records of every list of [profileId] start with, and no other. */
+            fun prefixOf(profileId: String): String = OverlayPath.encode(PLAYLIST, profileId, "")
+        }
+    }
+
+    companion object {
+        /** The record of these [parts], or `null` if they are none; whoever asks checks that it encodes back to them. */
+        internal fun read(parts: List<String>): SharedRecord? = when (parts.size) {
+            2 -> when (parts[0]) {
+                SOURCE -> Source(parts[1])
+                GUIDE -> Guide(parts[1])
+                SOURCE_INDEX -> SourceIndex(parts[1])
+                SOURCE_FILE -> SourceFile(parts[1])
+                PROFILE -> Profile(parts[1])
+                HISTORY_ERASURE -> HistoryErasure(parts[1])
+                SETTING -> Setting(null, parts[1])
+                VARIANT -> Variant(parts[1])
+                else -> null
+            }
+            3 -> when (parts[0]) {
+                SETTING -> Setting(parts[1], parts[2])
+                PLAYLIST -> Playlist(parts[1], parts[2])
+                else -> null
+            }
+            else -> when (parts.firstOrNull()) {
+                HISTORY -> if (parts.size == 4) History(parts[1], Channel(parts[2], parts[3])) else null
+                RESUME -> ResumeTarget.read(parts.drop(2))?.let { Resume(parts[1], it) }
+                else -> null
+            }
+        }
+    }
+}
+
+/** What is played from where it was left. */
+sealed interface ResumeTarget {
+    val sourceId: String
+
+    /** What names it, after the profile. */
+    val parts: List<String>
+
+    data class Movie(override val sourceId: String, val key: String) : ResumeTarget {
+        override val parts get() = listOf(MOVIE, sourceId, key)
+    }
+
+    /** The programme that [channel] showed at [startMillis], UTC. */
+    data class Replay(val channel: Channel, val startMillis: Long) : ResumeTarget {
+        override val sourceId get() = channel.sourceId
+        override val parts get() = listOf(REPLAY, channel.sourceId, channel.key, "$startMillis")
+    }
+
+    companion object {
+        internal fun read(parts: List<String>): ResumeTarget? = when {
+            parts.size == 3 && parts[0] == MOVIE -> Movie(parts[1], parts[2])
+            parts.size == 4 && parts[0] == REPLAY -> parts[3].toLongOrNull()?.let { Replay(Channel(parts[1], parts[2]), it) }
+            else -> null
+        }
+    }
+}
+
+private const val SOURCE = "source"
+private const val GUIDE = "epg_source"
+private const val SOURCE_INDEX = "source_index"
+private const val SOURCE_FILE = "source_file"
+private const val PROFILE = "profile"
+private const val HISTORY = "history"
+private const val HISTORY_ERASURE = "history_erasure"
+private const val RESUME = "resume"
+internal const val SETTING = "setting"
+private const val VARIANT = "variant"
+private const val PLAYLIST = "playlist"
+private const val MOVIE = "movie"
+private const val REPLAY = "replay"
