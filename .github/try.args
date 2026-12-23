@@ -1,0 +1,4 @@
+--continue
+:shared:jvmTest
+:core:jvmTest
+:app-tv:compileGithubDebugUnitTestKotlin

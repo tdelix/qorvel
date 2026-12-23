@@ -1,0 +1,130 @@
+package io.github.zimbrel.qorvel.core.sync
+
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.flow
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Instant
+
+/** A storage in memory, where the position is the number of entries read. It fails where a test asks for it, and counts who asks at once. */
+internal class FakeStorage(override val id: String = "fake") : JournalStorage {
+    val entries = mutableListOf<ByteArray>()
+    val appends = mutableListOf<Int>()
+
+    /** When each request came, by the clock given. */
+    val requests = mutableListOf<Duration>()
+    var now: () -> Duration = { Duration.ZERO }
+
+    /** Takes the place of the answer to a request, which it is given the name of, before it is carried out. */
+    var before: suspend (String) -> Unit = {}
+
+    /** The same once it is, before the answer arrives. */
+    var after: suspend (String) -> Unit = {}
+    var atOnce = 0
+        private set
+    var mostAtOnce = 0
+        private set
+    var listeners = 0
+        private set
+
+    /** Those of each version: more than one where devices wrote without knowing of one another. The first of the last version is in force. */
+    val keyrings = sortedMapOf<Long, List<ByteArray>>()
+    val dropped = mutableListOf<String>()
+    val attachments = mutableMapOf<String, ByteArray>()
+    val snapshots = mutableListOf<StoredSnapshot>()
+
+    /** The entries that the storage deleted: the positions stay. */
+    var purged = 0
+    override var lastContact: StorageContact? = null
+    private val changed = MutableSharedFlow<Unit>(extraBufferCapacity = 100)
+
+    private suspend fun <T> request(name: String, answer: () -> T): T {
+        requests += now()
+        atOnce++
+        mostAtOnce = maxOf(mostAtOnce, atOnce)
+        try {
+            delay(LATENCY)
+            before(name)
+            return answer().also { after(name) }
+        } finally {
+            atOnce--
+        }
+    }
+
+    fun says(date: Instant, receivedAt: Instant) {
+        lastContact = StorageContact(date, receivedAt)
+    }
+
+    override suspend fun append(entries: List<ByteArray>) = request(APPEND) {
+        appends += entries.size
+        entries.filter { entry -> this.entries.none { it.contentEquals(entry) } }.forEach { this.entries += it }
+        changed.tryEmit(Unit)
+        Unit
+    }
+
+    override suspend fun readSince(position: String?, limit: Int): JournalPage = request(READ) {
+        val from = position?.toInt() ?: 0
+        if (from > entries.size) throw StorageException(isPositionUnknown = true)
+        val start = maxOf(from, purged)
+        val to = minOf(start + limit, entries.size)
+        JournalPage(entries.subList(start, to).toList(), "$to", to < entries.size, snapshots.lastOrNull())
+    }
+
+    override suspend fun readAttachment(id: String): ByteArray? = request(ATTACHMENT) { attachments[id] }
+
+    override suspend fun publishSnapshot(snapshot: StoredSnapshot, id: String, attachment: ByteArray): Boolean = request(PUBLISH) {
+        attachments[id] = attachment
+        val isLatest = snapshots.all { it.position.toInt() <= snapshot.position.toInt() }
+        if (isLatest) snapshots += snapshot
+        isLatest
+    }
+
+    override suspend fun keyring() = request(KEYRING) { StoredKeyring(keyrings.lastKey(), keyrings.getValue(keyrings.lastKey()).first()) }
+
+    override suspend fun keyringsOf(version: Long) = request(KEYRING) { keyrings[version].orEmpty() }
+
+    override suspend fun replaceKeyring(expected: Long, next: ByteArray) = request(REPLACE) {
+        (keyrings.lastKey() == expected).also { if (it) keyrings[expected + 1] = listOf(next) }
+    }
+
+    /** As with the right of the 24 words: those that came after [expected] are not served any more. */
+    fun takeBack(expected: Long, next: ByteArray): Boolean {
+        keyrings.keys.removeAll { it > expected }
+        keyrings[expected + 1] = listOf(next)
+        return true
+    }
+
+    override suspend fun dropDevice(id: String) = request(DROP) {
+        dropped += id
+        Unit
+    }
+
+    /** Has the keyrings that [device] took, those of the same versions being gone. */
+    fun learnFrom(device: JournalBench) {
+        val held = device.database.keyringQueries
+        keyrings.clear()
+        generateSequence(held.selectLatest().executeAsOne()) { held.selectVersion(it.version - 1).executeAsOneOrNull() }.forEach { keyrings[it.version] = listOf(it.sealed_) }
+    }
+
+    override fun changes(): Flow<Unit> = flow {
+        listeners++
+        try {
+            changed.collect { emit(it) }
+        } finally {
+            listeners--
+        }
+    }
+
+    companion object {
+        const val APPEND = "append"
+        const val READ = "read"
+        const val KEYRING = "keyring"
+        const val REPLACE = "replace"
+        const val DROP = "drop"
+        const val ATTACHMENT = "attachment"
+        const val PUBLISH = "publish"
+        val LATENCY = 10.milliseconds
+    }
+}

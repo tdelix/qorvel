@@ -1,0 +1,132 @@
+import { expect } from '@playwright/test'
+import vectors from '../../spec/crypto/vectors-v1.json' with { type: 'json' }
+import { withBuiltPage } from './built-page.ts'
+import { test } from './checks.ts'
+import type { Actions } from './device-store/page.ts'
+import { actOn, openPage } from './page-actions.ts'
+
+const act = actOn<Actions>()
+
+test('the keys of the device are created once, and still work after the page is opened again', async ({ page }) => {
+  await withBuiltPage('tests/device-store', async (address) => {
+    await openPage(page, address)
+    expect(await act(page, 'read')).toBeNull()
+    const keys = await act(page, 'enrol')
+    const envelope = await act(page, 'seal', '07'.repeat(32))
+
+    await page.reload()
+    await page.waitForFunction(() => 'actions' in window)
+    expect(await act(page, 'read')).toEqual(keys)
+    expect(await act(page, 'enrol')).toEqual(keys)
+    expect(await act(page, 'open', envelope)).toBe('07'.repeat(32))
+    expect(await act(page, 'signs')).toBe(true)
+    expect(await act(page, 'takeOut')).toEqual(['InvalidAccessError', 'InvalidAccessError'])
+  })
+})
+
+test('two enrolments at the same time, in one tab or two, give the same keys', async ({ page, context }) => {
+  await withBuiltPage('tests/device-store', async (address) => {
+    await openPage(page, address)
+    const other = await context.newPage()
+    await openPage(other, address)
+    const found = (await Promise.all([act(page, 'enrolTwice'), act(other, 'enrolTwice')])).flat()
+    expect(new Set(found.map(String)).size).toBe(1)
+    expect(await act(page, 'read')).toEqual(found[0])
+  })
+})
+
+test('a device whose keys cannot be kept is not enrolled', async ({ page, context }) => {
+  await withBuiltPage('tests/device-store', async (address) => {
+    await openPage(page, address)
+    expect(await act(page, 'read')).toBeNull()
+    const browser = await context.newCDPSession(page)
+    await browser.send('Storage.overrideQuotaForOrigin', { origin: address, quotaSize: 1 })
+    await expect(act(page, 'enrol')).rejects.toThrow('QuotaExceededError')
+    expect(await act(page, 'read')).toBeNull()
+  })
+})
+
+test('the vault key is opened again at each load, and is written nowhere', async ({ page }) => {
+  await withBuiltPage('tests/device-store', async (address) => {
+    await openPage(page, address)
+    await act(page, 'enrolKnown')
+    expect(await act(page, 'vaultKey')).toBeNull()
+    await act(page, 'keep', 5)
+    const keys = vectors.keyring.map(({ vaultKey }) => vaultKey)
+    for (let load = 0; load < 2; load++) {
+      await page.goto('about:blank')
+      await openPage(page, address)
+      expect(await act(page, 'vaultKey')).toEqual({ version: 5, key: keys[4] })
+    }
+    const kept = await act(page, 'everythingKept')
+    expect(kept).toContain(vectors.keyring[4]!.sealed)
+    expect(kept.filter((value) => value.includes(' key, ')).sort()).toEqual([
+      'private Ed25519 key, not extractable',
+      'private X25519 key, not extractable',
+      'public Ed25519 key, extractable',
+      'public X25519 key, extractable',
+    ])
+    for (const key of keys) {
+      const forms = [key, Buffer.from(key, 'hex').toString('base64url'), Buffer.from(key, 'hex').toString('base64').replaceAll('=', '')]
+      expect(kept.filter((value) => forms.some((form) => value.includes(form)))).toEqual([])
+    }
+    expect(await page.evaluate(() => caches.keys())).toEqual([])
+  })
+})
+
+const hashes = (...versions: number[]) => versions.map((version) => [version, vectors.keyring[version - 1]!.sha256])
+
+test('the keyrings accepted are all kept, and none takes the place of another by itself', async ({ page }) => {
+  await withBuiltPage('tests/device-store', async (address) => {
+    await openPage(page, address)
+    await act(page, 'enrolKnown')
+    expect(await act(page, 'kept')).toEqual([])
+    await expect(act(page, 'take', 1, 1, 2)).rejects.toThrow('another keyring is kept')
+    await act(page, 'keep', 1)
+    await act(page, 'keep', 1)
+    await expect(act(page, 'keep', 3), 'a later one, without those before').rejects.toThrow('another keyring is kept')
+    await expect(act(page, 'keepAs', '01'.repeat(16)), 'as another device').rejects.toThrow('another keyring is kept')
+    await act(page, 'take', 1, 1, 3)
+    expect(await act(page, 'kept')).toEqual(hashes(1, 2, 3))
+    await expect(act(page, 'keep', 2), 'an earlier one').rejects.toThrow('another keyring is kept')
+    await expect(act(page, 'take', 1, 1, 2), 'another tab went further').rejects.toThrow('another keyring is kept')
+    await expect(act(page, 'take', 3, 0, 2), 'nothing in common').rejects.toThrow('another keyring is kept')
+    await expect(act(page, 'take', 3, 4, 5), 'one is missing').rejects.toThrow('another keyring is kept')
+    await expect(act(page, 'take', 3, 3, 3), 'nothing to take').rejects.toThrow('another keyring is kept')
+    expect(await act(page, 'kept')).toEqual(hashes(1, 2, 3))
+    expect(await act(page, 'vaultKey')).toEqual({ version: 3, key: vectors.keyring[2]!.vaultKey })
+  })
+})
+
+test('a keyring that does not follow from the one before is not kept', async ({ page }) => {
+  await withBuiltPage('tests/device-store', async (address) => {
+    await openPage(page, address)
+    await act(page, 'enrolKnown')
+    await act(page, 'keep', 1)
+    for (const other of [{ version: 3 }, { vault: '01'.repeat(16) }, { previousHash: Array<number>(32).fill(1) }]) await expect(act(page, 'takeAnother', other), JSON.stringify(other)).rejects.toThrow('another keyring is kept')
+    expect(await act(page, 'kept')).toEqual(hashes(1))
+  })
+})
+
+test('the branch that wins takes the place of all that came after the last keyring in common', async ({ page }) => {
+  await withBuiltPage('tests/device-store', async (address) => {
+    await openPage(page, address)
+    await act(page, 'enrolKnown')
+    await act(page, 'keep', 1)
+    await act(page, 'take', 1, 1, 4)
+    await act(page, 'takeBranch', 4, 2)
+    expect(await act(page, 'kept')).toEqual([...hashes(1, 2), [3, '07'.repeat(32)]])
+  })
+})
+
+test('what is kept is refused when it is not what was accepted, and when its keys are gone', async ({ page }) => {
+  await withBuiltPage('tests/device-store', async (address) => {
+    await openPage(page, address)
+    await act(page, 'enrolKnown')
+    await act(page, 'keep', 1)
+    await act(page, 'spoil')
+    await expect(act(page, 'vaultKey')).rejects.toThrow('refused: hash')
+    await act(page, 'loseKeys')
+    await expect(act(page, 'vaultKey')).rejects.toThrow('without the keys that open it')
+  })
+})
