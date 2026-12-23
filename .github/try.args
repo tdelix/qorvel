@@ -1,0 +1,14 @@
+--continue
+:app-tv:testGithubDebugUnitTest
+--tests
+*.ListSettingsTest
+--tests
+*.RemoteSettingsTest
+--tests
+*.PlaylistsInTheListTest
+--tests
+*.UpdateDialogsTest
+--tests
+*.IdleStopTest
+--tests
+*.VariantsSettingTest
