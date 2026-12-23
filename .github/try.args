@@ -1,0 +1,5 @@
+:app-mobile:testDebugUnitTest
+:ui-app:jvmTest
+:desktop:compileKotlin
+:app-tv:compileGithubDebugAndroidTestKotlin
+--continue

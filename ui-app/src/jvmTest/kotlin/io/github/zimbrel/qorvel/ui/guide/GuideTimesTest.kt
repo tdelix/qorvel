@@ -1,0 +1,82 @@
+package io.github.zimbrel.qorvel.ui.guide
+
+import io.github.zimbrel.qorvel.core.db.ListedProgramme
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import java.util.TimeZone
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+
+/** The hours of the guide, and where the viewer is in them. */
+class GuideTimesTest {
+    private val brussels = TimeZone.getTimeZone("Europe/Brussels")
+    private val now = Instant.parse("2026-12-23T19:47:00Z")
+    private val span = guideSpan(now, brussels)
+    private val airing = Airing(Channel("s", "1"), ListedProgramme(now, now + 1.hours, "Show"))
+
+    @Test
+    fun theGuideGoesFromThreeDaysAgoToSixDaysOnWhole() {
+        assertEquals(Instant.parse("2026-12-19T23:00:00Z"), span.start)
+        assertEquals(Instant.parse("2026-12-29T23:00:00Z"), span.endInclusive)
+        assertEquals(10, guideDays(now, brussels).size)
+        assertEquals(dayStart(now, zone = brussels), guideDays(now, brussels)[3])
+    }
+
+    @Test
+    fun aDayOfAChangeOfTheClocksHasItsOwnLength() {
+        val change = Instant.parse("2027-03-28T12:00:00Z")
+        assertEquals(23.hours, dayStart(change, 1, brussels) - dayStart(change, 0, brussels))
+        assertEquals(Instant.parse("2027-03-28T19:00:00Z"), evening(change, brussels))
+        assertEquals(Instant.parse("2027-03-28T18:30:00Z"), sameTimeOn(dayStart(change, zone = brussels), Instant.parse("2027-03-27T19:30:00Z"), brussels), "half past eight that day too")
+    }
+
+    @Test
+    fun theEveningIsNineOClockThatDay() = assertEquals(Instant.parse("2026-12-23T20:00:00Z"), evening(now, brussels))
+
+    @Test
+    fun movingStopsAtBothEnds() {
+        val held = HeldGuide()
+        assertEquals(30.minutes, held.move(30.minutes, now, 2.hours, span))
+        assertEquals(now + 30.minutes, held.from)
+        held.move(30.days, now, 2.hours, span)
+        assertEquals(span.endInclusive - 2.hours, held.from)
+        assertEquals(0.minutes, held.move(1.hours, span.endInclusive - 2.hours, 2.hours, span), "nothing is left to go through")
+        held.move((-30).days, now, 2.hours, span)
+        assertEquals(span.start, held.from)
+    }
+
+    @Test
+    fun nowIsOneTouchAwayFromAnotherDay() {
+        val held = HeldGuide()
+        held.goTo(now + 2.days)
+        held.goTo(null)
+        assertNull(held.from)
+    }
+
+    @Test
+    fun aTouchOpensAProgrammeAndASecondOneInAWideWindow() {
+        val narrow = HeldGuide()
+        narrow.touched(airing, isDescribedBeside = false)
+        assertEquals(GuidePanel.PROGRAMME, narrow.panel)
+        val wide = HeldGuide()
+        wide.touched(airing, isDescribedBeside = true)
+        assertEquals(GuidePanel.NONE to airing, wide.panel to wide.chosen)
+        wide.touched(airing, isDescribedBeside = true)
+        assertEquals(GuidePanel.PROGRAMME, wide.panel)
+    }
+
+    @Test
+    fun backPutsAwayWhatIsOverTheGridThenLeaves() {
+        val held = HeldGuide()
+        held.panel = GuidePanel.DAYS
+        assertFalse(held.back())
+        assertEquals(GuidePanel.NONE, held.panel)
+        assertTrue(held.back())
+    }
+}
