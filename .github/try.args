@@ -1,0 +1,7 @@
+:ui-app:jvmTest
+--tests
+*IdleStopAppDataTest
+--tests
+*ViewersAppDataTest
+:app-mobile:testDebugUnitTest
+--continue
