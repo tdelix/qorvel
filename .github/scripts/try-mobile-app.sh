@@ -1,0 +1,333 @@
+#!/usr/bin/env bash
+# Uses the phone app, R8 reduced, as a viewer would on the emulator that is already up, from the repository root: it starts, takes the
+# address of a list, imports it, plays the blue channel (HLS), changes to the red one (TS) and back, leaves with the back key and starts
+# again, changes the size of the window as a rotation does, switches the screen off, then puts the app behind. Every wait has a limit.
+#
+# It stands in for try-reduced-app.sh when the file .try-mobile is at the root: the builder of `gradle-ser5 --try-reduced` builds the TV
+# app and serves :test-streams:serveStreams on PORT, and this script builds the phone app itself.
+#
+# The rules of the streams are measured, not assumed: the app talks to the server of the streams through a relay
+# (stream-proxy.py) that tells, at the moment it happens, which connection carries which request: the list, the guide, or a stream.
+# At no moment may two connections that carried a stream be open together, and none may be open while the screen is off, the app is
+# behind or the app is closed. What the download of the list leaves idle in the pool of the client is measured on its own and shown.
+#
+# What is left, in app-tv/build/reduced (the folder the builder brings back): logcat.txt, one picture of the screen per step
+# (NN-name.png), connections.txt (every event) and summary.txt (the count per step).
+set -u
+
+PORT=${PORT:-8765}
+# The app talks to this port: the relay, which forwards to the server on PORT.
+PROXY=$((PORT + 100))
+SCREEN_LIMIT=${SCREEN_LIMIT:-120}
+# Seconds the app is given to give its connection back, then the quiet that must follow.
+GIVE_BACK=${GIVE_BACK:-6}
+QUIET=${QUIET:-12}
+PACKAGE=io.github.zimbrel.qorvel.mobile
+ACTIVITY=$PACKAGE/.MainActivity
+
+out=app-tv/build/reduced
+rm -rf "$out"
+mkdir -p "$out"
+phone_apk=
+
+device() { timeout 30 adb "$@" < /dev/null; }
+
+fail() {
+  echo "::error::$1"
+  device exec-out screencap -p > "$out/failed.png" 2> /dev/null
+  device exec-out 'rm -f /sdcard/screen.xml; uiautomator dump /sdcard/screen.xml > /dev/null 2>&1; cat /sdcard/screen.xml' > "$out/failed.xml" 2> /dev/null
+  summary
+  exit 1
+}
+
+follow_log() {
+  while true; do
+    adb logcat -v threadtime '*:I' >> "$out/logcat.txt" 2> /dev/null < /dev/null
+    sleep 1
+  done
+}
+follow_log &
+follower=$!
+
+python3 -I .github/scripts/stream-proxy.py "$PROXY" "$PORT" "$out/connections.txt" &
+sampler=$!
+trap 'kill "$follower" $(pgrep -P "$follower") "$sampler" 2> /dev/null' EXIT
+sleep 1
+
+mark() { echo "$(date +%s.%N | cut -c1-14) mark $1" >> "$out/connections.txt"; }
+
+# What the events say, replayed: for each step (from a mark to the next) the connections opened, the most connections that carried a stream
+# at once, the most that carried none (the list, the guide: idle) at once, and at the end the streams and all that are open.
+analyse() {
+  python3 -I -c '
+import sys
+want = sys.argv[2] if len(sys.argv) > 2 else None
+conns = {}
+steps = [["start", 0, 0, 0, 0, 0]]
+def counts():
+    streams = sum(1 for carries in conns.values() if carries)
+    return streams, len(conns) - streams
+def reset(step):
+    streams, idle = counts()
+    step[2], step[3], step[4], step[5] = streams, idle, streams, len(conns)
+for line in open(sys.argv[1]):
+    parts = line.split()
+    if len(parts) < 3: continue
+    event, number = parts[1], parts[2]
+    if event == "mark":
+        steps.append([number, 0, 0, 0, 0, 0]); reset(steps[-1]); continue
+    step = steps[-1]
+    if event == "opened": conns[number] = False; step[1] += 1
+    elif event == "request" and parts[3] == "stream": conns[number] = True
+    elif event == "closed": conns.pop(number, None)
+    else: continue
+    streams, idle = counts()
+    step[2] = max(step[2], streams); step[3] = max(step[3], idle); step[4] = streams; step[5] = len(conns)
+if want:
+    step = [s for s in steps if s[0] == want][-1]
+    print(*step[1:])
+else:
+    print("step | connections opened | most stream connections at once | most idle (list, guide) at once | streams open at the end | all open at the end")
+    for step in steps: print(" | ".join(str(x) for x in step))
+    print("most stream connections open at once in the whole run:", max(step[2] for step in steps))
+' "$out/connections.txt" "${1:-}"
+}
+
+summary() { analyse | tee "$out/summary.txt"; }
+
+# The numbers of a step: "opened most-streams most-idle streams-at-the-end all-at-the-end".
+since() { analyse "$1"; }
+
+MISSING='(ClassNotFoundException|NoClassDefFoundError|NoSuch(Method|Field)(Error|Exception)|AbstractMethodError|SerializationException)'
+SYSTEM="(ClassNotFoundException|Error|NoSuch(Method|Field)Exception): (Failed resolution of: L|Didn't find class \"|No .* in class L)?(android|java|dalvik|libcore|sun|com[./]android)[./]"
+first_pid=
+check_log() {
+  if grep -aqE "AndroidRuntime: Process: $PACKAGE," "$out/logcat.txt"; then
+    grep -aE ' E AndroidRuntime: ' "$out/logcat.txt" | head -40
+    fail "The app crashed: $1"
+  fi
+  local pid missing
+  pid=$(device shell pidof "$PACKAGE" | tr -d '\r')
+  [ -n "$pid" ] || { sleep 2; pid=$(device shell pidof "$PACKAGE" | tr -d '\r'); }
+  [ -n "$pid" ] || fail "The app is not running: $1"
+  first_pid=${first_pid:-$pid}
+  missing=$(grep -aE "^[0-9-]+ +[0-9:.]+ +$pid " "$out/logcat.txt" | grep -E "$MISSING" | grep -vE "$SYSTEM")
+  [ -z "$missing" ] || { head -20 <<< "$missing"; fail "Something is missing from the reduced app: $1"; }
+}
+
+steps=0
+shot() {
+  steps=$((steps + 1))
+  local n
+  n=$(printf '%02d' "$steps")
+  device exec-out screencap -p > "$out/$n-$1.png" 2> /dev/null
+  echo "$n. $2"
+}
+
+# The centre of what shows the text $1 (the lowest one, if several), "x y", or nothing. $2 "edit": the first field instead.
+find_text() {
+  device exec-out 'rm -f /sdcard/screen.xml; uiautomator dump /sdcard/screen.xml > /dev/null 2>&1; cat /sdcard/screen.xml' > "$out/screen.new" 2> /dev/null
+  python3 -I -c '
+import re, sys, xml.etree.ElementTree as tree
+try:
+    root = tree.parse(sys.argv[1]).getroot()
+except (OSError, tree.ParseError):
+    sys.exit(1)
+want, edit = sys.argv[2], sys.argv[3] == "edit"
+best = None
+for node in root.iter("node"):
+    if edit:
+        if not node.get("class", "").endswith("EditText"): continue
+    else:
+        if want not in ((node.get("text") or ""), (node.get("content-desc") or "")) and want not in (node.get("text") or "") and want not in (node.get("content-desc") or ""): continue
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+    if x2 <= x1 or y2 <= y1: continue
+    centre = ((x1 + x2) // 2, (y1 + y2) // 2)
+    if best is None or (edit is False and centre[1] > best[1]): best = centre
+    if edit: break
+if best is None: sys.exit(1)
+print(*best)' "$out/screen.new" "$1" "${2:-text}"
+}
+
+# Waits for the text $1 to show, then touches it.
+tap() {
+  local at=$1 where
+  SECONDS=0
+  until where=$(find_text "$at" "${2:-text}"); do
+    [ "$SECONDS" -lt "$SCREEN_LIMIT" ] || fail "'$at' did not show within $SCREEN_LIMIT s"
+    check_log "waiting for '$at'"
+    sleep 1
+  done
+  device shell input tap $where
+  echo "   touched '$at' at $where"
+}
+
+wait_text() {
+  SECONDS=0
+  until find_text "$1" > /dev/null; do
+    [ "$SECONDS" -lt "$SCREEN_LIMIT" ] || fail "'$1' did not show within $SCREEN_LIMIT s"
+    check_log "waiting for '$1'"
+    sleep 1
+  done
+}
+
+# "red", "blue" or "none": which colour fills a good part of the screen, the image of the video being the biggest thing on it.
+colour() {
+  device exec-out screencap | python3 -I -c '
+import struct, sys
+raw = sys.stdin.buffer.read()
+if len(raw) < 12: sys.exit()
+width, height = struct.unpack("<II", raw[:8])
+base = len(raw) - width * height * 4
+red = blue = total = 0
+for y in range(0, height, 16):
+    row = base + y * width * 4
+    for x in range(0, width, 16):
+        r, g, b = raw[row + x * 4:row + x * 4 + 3]
+        total += 1
+        if r > 150 and g < 90 and b < 90: red += 1
+        elif b > 150 and r < 90 and g < 90: blue += 1
+print("red" if red > total * 0.05 and blue < total * 0.02 else "blue" if blue > total * 0.05 and red < total * 0.02 else "none")'
+}
+
+await_colour() {
+  SECONDS=0
+  local seen=
+  until seen=$(colour) && [ "$seen" = "$1" ]; do
+    [ "$SECONDS" -lt "$SCREEN_LIMIT" ] || fail "The $1 picture was not shown within $SCREEN_LIMIT s, last: ${seen:-none}"
+    check_log "waiting for the $1 picture"
+    sleep 1
+  done
+}
+
+# The app holds no stream: for $QUIET seconds, after $GIVE_BACK, no connection opened and none that carried a stream still open. What
+# the list left idle is told, not hidden.
+await_quiet() {
+  mark "quiet-$1"
+  sleep "$GIVE_BACK"
+  mark "silence-$1"
+  sleep "$QUIET"
+  read -r opened most idle streams all <<< "$(since "silence-$1")"
+  echo "   $1: in $QUIET s of silence, $opened opened, $streams stream connections open, $all connections open (idle ones: $((all - streams)))"
+  [ "$opened" = 0 ] && [ "$streams" = 0 ] || fail "$1: the app still used the stream ($opened opened, $streams stream connections open)"
+}
+
+# Never two connections that carried a stream, at any moment of the step.
+await_one() {
+  read -r opened most idle streams all <<< "$(since "$1")"
+  echo "   $1: $opened connections opened, at most $most stream connections at once, at most $idle idle ones (list, guide)"
+  [ "$most" -le 1 ] || fail "$1: $most stream connections open at once"
+}
+
+# The APK of the phone, for the emulator (x86), reduced by R8 as the published one will be.
+./gradlew :app-mobile:assembleReduced -Pqorvel.mobileEmulator --console=plain || fail "The phone app was not built"
+phone_apk=$(ls app-mobile/build/outputs/apk/reduced/*x86*.apk 2> /dev/null | head -1)
+[ -n "$phone_apk" ] || fail "No x86 APK of the phone app"
+ls -l "$phone_apk"
+
+# A phone's window on a screen of a television.
+device shell wm size 1080x2340
+device shell wm density 420
+device shell settings put global window_animation_scale 0
+device shell settings put global transition_animation_scale 0
+device shell settings put global animator_duration_scale 0
+
+timeout 180 adb install -r "$phone_apk" < /dev/null > "$out/install.txt" 2>&1
+grep -q '^Success' "$out/install.txt" || { cat "$out/install.txt"; fail "The APK was not installed"; }
+device shell dumpsys package "$PACKAGE" | grep -E "versionName|versionCode" | head -3
+
+mark start
+timeout "$SCREEN_LIMIT" adb shell am start -W -n "$ACTIVITY" < /dev/null
+wait_text "Add a source"
+check_log "start"
+shot start "The app starts and asks for a source"
+
+tap "Add a source"
+wait_text "Load"
+tap "M3U link"
+tap "" edit
+device shell input text "http://10.0.2.2:$PROXY/list.m3u"
+sleep 1
+# The keyboard, if one shows, covers the button.
+device shell dumpsys input_method | grep -q 'mInputShown=true' && device shell input keyevent KEYCODE_BACK
+shot form "The address is typed"
+tap "Load"
+wait_text "See the channels"
+check_log "list imported"
+shot added "The list is imported"
+
+mark channels
+tap "See the channels"
+sleep 1
+tap "TV"
+await_colour blue
+check_log "first picture"
+shot blue "The first channel plays: blue, over HLS"
+await_one channels
+
+mark red
+# The next channel by the button of the player: the list shows one row of the group on this screen, the others are below it.
+tap "Next channel"
+await_colour red
+shot red "The channel is changed: red, over TS"
+await_one red
+sleep 6
+
+mark blue-again
+tap "Previous channel"
+await_colour blue
+shot blue-again "Back to the blue channel"
+await_one blue-again
+sleep 6
+
+# The back key from the live screen leaves the app: it must hold nothing, and start again cleanly.
+mark back
+device shell input keyevent KEYCODE_BACK
+sleep 2
+shot back "The back key leaves the live screen"
+await_quiet back
+mark again
+timeout "$SCREEN_LIMIT" adb shell am start -W -n "$ACTIVITY" < /dev/null
+await_colour blue
+shot again "The app starts again and plays the channel it had"
+await_one again
+sleep 6
+
+# A rotation is a change of the size of the window; the activity is not recreated (configChanges), the channel is not opened again.
+mark rotate
+device shell wm size 2340x1080
+sleep 4
+await_colour blue
+shot landscape "The window turned to landscape: the same picture, in the side-by-side layout"
+device shell wm size 1080x2340
+sleep 4
+await_colour blue
+shot portrait "And back to portrait"
+await_one rotate
+sleep 6
+
+mark screen-off
+device shell input keyevent KEYCODE_SLEEP
+await_quiet screen-off
+mark screen-on
+device shell input keyevent KEYCODE_WAKEUP
+device shell wm dismiss-keyguard
+device shell input keyevent KEYCODE_MENU
+await_colour blue
+shot screen-on "The screen is back on: the picture plays again"
+await_one screen-on
+sleep 6
+
+mark behind
+device shell input keyevent KEYCODE_HOME
+await_quiet behind
+shot behind "The app is behind: nothing is held"
+mark front
+timeout "$SCREEN_LIMIT" adb shell am start -W -n "$ACTIVITY" < /dev/null
+await_colour blue
+shot front "The app is brought back to the front: the picture plays again"
+await_one front
+
+check_log "at the end"
+summary
+echo "The reduced phone app starts, imports a list, plays HLS and TS, and holds nothing when it is left, off or behind"
