@@ -1,0 +1,13 @@
+:ui-app:jvmTest
+--tests
+*GuideScreenTest
+--tests
+*IdleStopAppDataTest
+:app-mobile:testDebugUnitTest
+--tests
+*ScreensTogetherTest
+--tests
+*PlaybackSettingsTogetherTest
+--tests
+*ShortGuide*
+--continue
