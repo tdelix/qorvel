@@ -1,0 +1,10 @@
+:core:allTests
+:shared:jvmTest
+:shared:jsTestClasses
+:server:test
+:spec-store:test
+:sync-client:test
+:app-tv:testGithubDebugUnitTest
+--tests
+*.vault.VaultScreenTest
+-Pqorvel.recordScreenshots
