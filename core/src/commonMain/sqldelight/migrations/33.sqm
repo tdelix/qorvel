@@ -1,0 +1,17 @@
+-- Version 33 to 34: what the providers tell of their series and of the episodes. Empty until these are read again.
+CREATE TABLE series_summary (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    PRIMARY KEY (source_id, key)
+);
+
+CREATE TABLE episode_summary (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    series_key TEXT NOT NULL,
+    key TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    PRIMARY KEY (source_id, series_key, key)
+);
+
+DELETE FROM reminder;

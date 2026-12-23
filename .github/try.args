@@ -1,0 +1,12 @@
+--continue
+:core:jvmTest
+--tests
+*ReminderStoreTest
+--tests
+*SeriesStoreTest
+--tests
+*DriverFactoryTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*GestureWriterTest.aLogoIs*
+-Pqorvel.recordScreenshots
