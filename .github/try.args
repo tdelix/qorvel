@@ -1,0 +1,9 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*.logo.*
+--tests
+*PosterLoaderTest
+:app-tv:compileGithubDebugAndroidTestKotlin
+:app-mobile:assembleDebug
+:ui-app:compileKotlinJvm
+--continue
