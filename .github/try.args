@@ -1,0 +1,11 @@
+:core:jvmTest
+--tests
+*VariantStoreTest
+--tests
+*EffectiveList*
+--tests
+*ListReading*
+:app-tv:testGithubDebugUnitTest
+--tests
+*SameChannels*
+--continue
