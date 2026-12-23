@@ -1,0 +1,214 @@
+package io.github.zimbrel.qorvel.tv.movies
+
+import io.github.zimbrel.qorvel.core.db.MovieWrite
+import io.github.zimbrel.qorvel.core.db.MoviesHeld
+import io.github.zimbrel.qorvel.core.net.NetException
+import io.github.zimbrel.qorvel.tv.sources.MovieUnavailable
+import io.github.zimbrel.qorvel.tv.work.PlaybackPriority
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** When a catalogue is asked for, and what is told of it meanwhile. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MovieCataloguesTest {
+
+    private val scope = TestScope()
+    private var now = Instant.parse("2026-10-01T12:00:00Z")
+    private val held = mutableMapOf<String, MoviesHeld>()
+    private val priority = PlaybackPriority()
+    private val inFront = MutableStateFlow(true)
+    private val failures = mutableListOf<Exception>()
+    private var asked = 0
+    private val catalogues = MovieCatalogues(scope.backgroundScope, { held[it] ?: MoviesHeld.Nothing }, priority, inFront, object : Clock { override fun now() = now }, failures::add)
+
+    /** Answers at once: the catalogue is whole then. */
+    private val answers: MoviesLoader = {
+        asked++
+        held[ONE] = MoviesHeld.Whole(now)
+        MovieWrite(1, 0)
+    }
+
+    private fun test(body: suspend TestScope.() -> Unit) = scope.runTest { body() }
+
+    /** What a screen is told as long as it is there. */
+    private inner class Screen(source: String, load: MoviesLoader) {
+        val told = mutableListOf<CatalogueState>()
+        private val job = scope.backgroundScope.launch { catalogues.watch(source, load).collect(told::add) }
+
+        init {
+            scope.runCurrent()
+        }
+
+        fun close() {
+            job.cancel()
+            scope.runCurrent()
+        }
+    }
+
+    @Test
+    fun aCatalogueOfLessThanADayIsNotAskedForAnOlderOneIsBehindWhatIsThere() = test {
+        held[ONE] = MoviesHeld.Whole(now)
+        now += 23.hours
+        val screen = Screen(ONE, answers)
+        assertEquals(0, asked)
+        assertEquals(MoviesLoad.LOADED, screen.told.single().end)
+        screen.close()
+
+        now += 1.hours
+        val later = Screen(ONE, answers)
+        assertEquals(1, asked)
+        assertEquals(MoviesHeld.Whole(now), later.told.last().held)
+        assertEquals("nothing moves on the screen for it", 1, later.told.map { it.stored }.distinct().size)
+    }
+
+    @Test
+    fun aDateToComeOrNoneIsNoDate() = test {
+        held[ONE] = MoviesHeld.Whole(now + 1.minutes)
+        Screen(ONE, answers).close()
+        held[ONE] = MoviesHeld.Whole(null)
+        Screen(ONE, answers).close()
+        assertEquals(2, asked)
+    }
+
+    @Test
+    fun aFirstReadTellsEachTimeThereIsMore() = test {
+        val rest = CompletableDeferred<Unit>()
+        val screen = Screen(ONE) { onStored ->
+            onStored()
+            rest.await()
+            onStored()
+            answers(onStored)
+        }
+        assertEquals(CatalogueState(MoviesHeld.Part, end = null, stored = 1), screen.told.last())
+        rest.complete(Unit)
+        runCurrent()
+        assertEquals(CatalogueState(MoviesHeld.Whole(now), MoviesLoad.LOADED, stored = 3), screen.told.last())
+    }
+
+    /** Two screens, two sources: one request at a time, and one read for those that ask for the same. */
+    @Test
+    fun aSingleReadRunsAtATime() = test {
+        val rest = CompletableDeferred<Unit>()
+        var running = 0
+        var most = 0
+        val slow: MoviesLoader = {
+            asked++
+            most = maxOf(most, ++running)
+            rest.await()
+            running--
+            MovieWrite(0, 0)
+        }
+        listOf(ONE, ONE, "two").forEach { Screen(it, slow) }
+        assertEquals(1, asked)
+        rest.complete(Unit)
+        runCurrent()
+        assertEquals(2, asked)
+        assertEquals(1, most)
+    }
+
+    /** What is asked beside the catalogues waits for the one being read, gives way to what plays, and is asked again after. */
+    @Test
+    fun whatIsAskedAsideIsAloneAndGivesWayToWhatPlays() = test {
+        val catalogue = CompletableDeferred<Unit>()
+        Screen(ONE) { catalogue.await(); answers(it) }
+        val answer = CompletableDeferred<String>()
+        var asides = 0
+        val aside = backgroundScope.async { catalogues.aside { asides++; answer.await() } }
+        runCurrent()
+        assertEquals("beside the catalogue", 0, asides)
+        catalogue.complete(Unit)
+        runCurrent()
+        assertEquals(1, asides)
+
+        val playing = backgroundScope.launch { priority.playing() }
+        runCurrent()
+        priority.awaitYield()
+        assertTrue(aside.isActive)
+        answer.complete("told")
+        runCurrent()
+        assertEquals("beside what plays", 1, asides)
+        playing.cancel()
+        runCurrent()
+        assertEquals(2 to "told", asides to aside.await())
+    }
+
+    @Test
+    fun aReadGivesWayToWhatPlaysAndStartsAgainOnceTheMoviesAreWatchedAgain() = test {
+        val cut = Screen(ONE) { asked++; awaitCancellation() }
+        assertEquals(1, asked)
+        cut.close()
+        val playing = backgroundScope.launch { priority.playing() }
+        runCurrent()
+        assertTrue(cut.told.last().isReading)
+        playing.cancel()
+        runCurrent()
+        assertEquals("nobody watches the movies", 1, asked)
+
+        val back = Screen(ONE, answers)
+        assertEquals(2, asked)
+        assertEquals(MoviesLoad.LOADED, back.told.last().end)
+        assertEquals(emptyList<Exception>(), failures)
+    }
+
+    @Test
+    fun aReadStoppedBehindAnotherAppStartsAgainInFront() = test {
+        val screen = Screen(ONE) {
+            if (asked++ == 0) {
+                inFront.value = false
+                throw NetException.Behind()
+            }
+            answers(it)
+        }
+        assertEquals(1, asked)
+        assertTrue(screen.told.last().isReading)
+        inFront.value = true
+        runCurrent()
+        assertEquals(MoviesLoad.LOADED, screen.told.last().end)
+        assertEquals(emptyList<Exception>(), failures)
+    }
+
+    @Test
+    fun aFailureIsToldAndTheNextScreenAsksAgain() = test {
+        held[ONE] = MoviesHeld.Part
+        val screen = Screen(ONE) { throw IllegalStateException("cut") }
+        assertEquals(MoviesHeld.Part to MoviesLoad.FAILED, screen.told.last().let { it.held to it.end })
+        assertEquals(1, failures.size)
+        screen.close()
+        assertEquals(MoviesLoad.LOADED, Screen(ONE, answers).told.last().end)
+        assertEquals(MoviesLoad.UNSUPPORTED, Screen("m3u") { throw MovieUnavailable() }.told.last().end)
+        assertEquals(1, failures.size)
+    }
+
+    /** Told of a failure, a screen may ask again at once: that read is over, however little of it is left to run. */
+    @Test
+    fun askedAgainTheInstantAReadFailsItIsReadAgain() = test {
+        val ends = mutableListOf<MoviesLoad?>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            ends += catalogues.watch(ONE) { throw IllegalStateException("cut") }.first { !it.isReading }.end
+            ends += catalogues.watch(ONE, answers).first { !it.isReading }.end
+        }
+        runCurrent()
+        assertEquals(listOf(MoviesLoad.FAILED, MoviesLoad.LOADED), ends)
+        assertEquals(1, asked)
+    }
+
+    private companion object {
+        const val ONE = "one"
+    }
+}
