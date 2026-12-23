@@ -1,0 +1,54 @@
+-- The sets of the overlay (favourites, hidden elements): one row per addition, deleted only with its source or its
+-- profile, or long after its removal: a tombstone must outlive the devices that have not seen it. Not a cache: no key refers to source or channel.
+CREATE TABLE overlay_set (
+    record_id TEXT NOT NULL,
+    element TEXT NOT NULL,
+    -- Unique to one addition, across devices.
+    tag TEXT NOT NULL,
+    -- The tombstone: when this addition was removed, null while it stands. The row stays.
+    removed_at INTEGER,
+    PRIMARY KEY (record_id, element, tag)
+);
+
+selectAll:
+SELECT * FROM overlay_set ORDER BY record_id, element, tag;
+
+selectElements:
+SELECT DISTINCT element FROM overlay_set WHERE record_id = ? AND removed_at IS NULL;
+
+-- The same with the tag of each addition, which tells when it was made.
+selectAdditions:
+SELECT element, tag FROM overlay_set WHERE record_id = ? AND removed_at IS NULL;
+
+selectEntry:
+SELECT * FROM overlay_set WHERE record_id = ? AND element = ? AND tag = ?;
+
+-- INSERT OR REPLACE rather than UPSERT, which needs SQLite 3.24 (Android 7 has 3.9).
+replace:
+INSERT OR REPLACE INTO overlay_set (record_id, element, tag, removed_at)
+VALUES (?, ?, ?, ?);
+
+-- A tombstone already there keeps its date.
+removeStanding:
+UPDATE overlay_set SET removed_at = ? WHERE record_id = ? AND element = ? AND removed_at IS NULL;
+
+-- As in OverlayField.sq.
+selectMentioning:
+SELECT DISTINCT record_id, element FROM overlay_set WHERE instr(record_id || ' ' || element, :text) > 0;
+
+-- The same, for the additions that stand.
+selectStandingMentioning:
+SELECT DISTINCT record_id, element FROM overlay_set WHERE removed_at IS NULL AND instr(record_id || ' ' || element, :text) > 0;
+
+-- Every addition of the element, tombstones included: only when its source or its profile is deleted.
+deleteElement:
+DELETE FROM overlay_set WHERE record_id = ? AND element = ?;
+
+-- Every addition of the element, tombstones included.
+selectByElement:
+SELECT * FROM overlay_set WHERE record_id = ? AND element = ?;
+
+-- The tombstones of before :before, but for those still to be told.
+deleteOldTombstones:
+DELETE FROM overlay_set WHERE removed_at < :before
+AND NOT EXISTS (SELECT 1 FROM outbox WHERE outbox.record_id = overlay_set.record_id AND outbox.is_element = 1 AND outbox.item = overlay_set.element);
