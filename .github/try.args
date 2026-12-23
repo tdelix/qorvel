@@ -1,0 +1,11 @@
+:ui-app:jvmTest
+--tests
+*ListEditsTest
+--tests
+*ChannelLogosTest
+:app-mobile:testDebugUnitTest
+--tests
+*EditsTogetherTest
+--tests
+*ViewersTogetherTest
+--continue
