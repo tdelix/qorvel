@@ -1,0 +1,9 @@
+--continue
+:core:jvmTest
+--tests
+*StreamGateTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*MoviePlaybackTest
+--tests
+*StuckStreamLoopsTest
