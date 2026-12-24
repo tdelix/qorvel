@@ -1,0 +1,14 @@
+--continue
+:app-tv:testGithubDebugUnitTest
+--tests
+*.live.LiveEngineTest
+--tests
+*.live.LiveLoadControlTest
+--tests
+*.live.LiveReconnectTest
+--tests
+*.live.LiveLoopZappingTest
+--tests
+*.SeriesConnectionsTest
+--tests
+*.StartScreenAppTest
