@@ -1,0 +1,3 @@
+# The jars, and nothing else that would lie in the directory the image is built from.
+*
+!*.jar
