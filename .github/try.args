@@ -1,0 +1,11 @@
+--continue
+:core:jvmTest
+--tests
+*OverlayEditorTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*GestureWriterTest
+--tests
+*ChannelListBatchTest
+--tests
+*ResourcesParityTest

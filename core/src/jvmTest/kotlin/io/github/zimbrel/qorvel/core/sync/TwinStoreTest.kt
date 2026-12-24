@@ -1,0 +1,976 @@
+package io.github.zimbrel.qorvel.core.sync
+
+import io.github.zimbrel.qorvel.core.db.DeviceSettingStore
+import io.github.zimbrel.qorvel.core.db.EpgMatchStore
+import io.github.zimbrel.qorvel.core.db.GuideOrigin
+import io.github.zimbrel.qorvel.core.db.ListedProgramme
+import io.github.zimbrel.qorvel.core.db.ReminderEnd
+import io.github.zimbrel.qorvel.core.db.address
+import io.github.zimbrel.qorvel.core.device.EngineChoice
+import io.github.zimbrel.qorvel.core.device.EngineChoiceStore
+import io.github.zimbrel.qorvel.core.model.ChannelRanking
+import io.github.zimbrel.qorvel.core.model.SourceAddress
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.core.overlay.ChannelCorrection
+import io.github.zimbrel.qorvel.core.overlay.Delivered
+import io.github.zimbrel.qorvel.core.overlay.GroupCorrection
+import io.github.zimbrel.qorvel.core.overlay.GuideChannel
+import io.github.zimbrel.qorvel.core.overlay.Hlc
+import io.github.zimbrel.qorvel.core.overlay.OrderContainer
+import io.github.zimbrel.qorvel.core.overlay.OverlayRecord
+import io.github.zimbrel.qorvel.core.overlay.OverlayValue
+import io.github.zimbrel.qorvel.core.overlay.ProviderGroup
+import io.github.zimbrel.qorvel.core.overlay.issued
+import io.github.zimbrel.qorvel.core.profile.Pin
+import io.github.zimbrel.qorvel.core.profile.PinAttempt
+import io.github.zimbrel.qorvel.core.profile.PinPass
+import io.github.zimbrel.qorvel.core.profile.ProfileChange
+import io.github.zimbrel.qorvel.core.sources.SourceSecrets
+import kotlinx.coroutines.flow.first
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+
+/** Two devices filled each on its own before they share anything: what they have twice. Fictive values only. */
+class TwinStoreTest : SyncBench() {
+    private lateinit var tvSource: String
+    private lateinit var phoneSource: String
+    private lateinit var tvProfile: String
+    private lateinit var phoneProfile: String
+    private var phoneAccount: SourceSecrets = SourceSecrets.Xtream("fictive-user", "fictive-pass")
+    private var phoneAddress = SourceAddress("PANEL.example.invalid:8080", "https")
+
+    private val sources get() = TwinSources(tvSource, phoneSource)
+    private val profiles get() = TwinProfiles(tvProfile, phoneProfile)
+
+    private fun twins(device: JournalBench) = device.run {
+        TwinStore(database, secrets, registry, rows, profiles, EpgMatchStore(database, io), hlc, DeviceSettingStore(database, clock), io)
+    }
+
+    private fun Delivered(channel: Channel) = Delivered(channel, "Delivered")
+
+    private suspend fun JournalBench.fill(name: String, address: SourceAddress, account: SourceSecrets): Pair<String, String> {
+        profiles.ensureDefault()
+        val source = registry.add(name, address, account)
+        sql("UPDATE source SET last_refreshed_at = 1")
+        return source to profiles.current().id
+    }
+
+    /** The television was filled first; each has a source of the same account, and the profile of its first launch. [meeting] is how each hears of the other. */
+    private fun filled(alone: suspend () -> Unit = {}, meeting: suspend () -> Unit = { exchange() }, body: suspend () -> Unit) = test(before = {
+        tv.fill("Living room TV", SourceAddress("panel.example.invalid"), SourceSecrets.Xtream("fictive-user", "fictive-pass")).let { (source, profile) -> tvSource = source; tvProfile = profile }
+        clock.instant += 1.minutes
+        phone.fill("My phone", phoneAddress, phoneAccount).let { (source, profile) -> phoneSource = source; phoneProfile = profile }
+        clock.instant += 1.minutes
+        alone()
+        clock.instant += 1.days
+    }) {
+        meeting()
+        clock.instant += 1.seconds
+        body()
+    }
+
+    private suspend fun converge() {
+        exchange()
+        assertSame()
+    }
+
+    private suspend fun JournalBench.pass(profile: String): PinPass = (pins.attempt(profile, Pin.of("1234")!!) as PinAttempt.Right).pass
+
+    @Test
+    fun whatWasThereBeforeIsToldWithTheClocksItHad() {
+        lateinit var written: Hlc
+        filled(alone = { written = tv.editor.profile(tvProfile).hide(Delivered(Channel(tvSource, "one"))).issued() }) {
+            assertSame()
+            assertEquals(2, phone.registry.all().size)
+            assertEquals(2, phone.profiles.all().size)
+            assertEquals(listOf(written.encode()), phone.texts("SELECT tag FROM overlay_set WHERE record_id = 'hidden/$tvProfile'"))
+            // The rows of the tables have no clock of their own: that of the day they changed.
+            val name = phone.overlay.read("source/$tvSource").getValue("name").hlc
+            assertTrue(name.physicalMillis < clock.instant.toEpochMilliseconds() - 1.days.inWholeMilliseconds, "$name")
+        }
+    }
+
+    @Test
+    fun whatIsThereTwiceIsProposedAlikeOnEveryDeviceAndNothingMoves() = filled {
+        val before = listOf(tv, phone).map { it.shared() }
+        listOf(tv, phone).forEach { assertEquals(listOf(sources, profiles), twins(it).proposed()) }
+        assertEquals(before, listOf(tv, phone).map { it.shared() })
+        assertTrue(listOf(tv, phone).all { it.waiting().isEmpty() })
+        assertFalse(twins(tv).proposed().toString().let { "fictive" in it || "example" in it })
+    }
+
+    @Test
+    fun anotherAccountIsAnotherSource() {
+        phoneAccount = SourceSecrets.Xtream("Fictive-User", "fictive-pass")
+        filled { assertEquals(listOf<Twins>(profiles), twins(tv).proposed()) }
+    }
+
+    @Test
+    fun anotherHostIsAnotherSource() {
+        phoneAddress = SourceAddress("other.example.invalid")
+        filled { assertEquals(listOf<Twins>(profiles), twins(tv).proposed()) }
+    }
+
+    @Test
+    fun anotherTypeIsAnotherSource() {
+        phoneAccount = SourceSecrets.Stalker("fictive-user", "1")
+        filled { assertEquals(listOf<Twins>(profiles), twins(tv).proposed()) }
+    }
+
+    @Test
+    fun aMacIsTheSameHoweverItIsWritten() = filled {
+        val (one, two) = listOf("00:1a:79:00:00:0a", "00:1A:79:00:00:0A").map { mac ->
+            clock.instant += 1.seconds
+            tv.registry.add("Portal", SourceAddress("portal.example.invalid"), SourceSecrets.Stalker(mac, mac))
+        }
+        assertFalse(TwinSources(one, two) in twins(tv).proposed(), "one just added may be taken back")
+        tv.sql("UPDATE source SET last_refreshed_at = 1")
+        assertTrue(TwinSources(one, two) in twins(tv).proposed())
+    }
+
+    @Test
+    fun withoutAVaultNothingIsProposed() = test {
+        phone.sql("DELETE FROM vault")
+        phone.fill("One", SourceAddress("panel.example.invalid"), SourceSecrets.Xtream("fictive-user", "a"))
+        phone.fill("Two", SourceAddress("panel.example.invalid"), SourceSecrets.Xtream("fictive-user", "a"))
+        assertEquals(emptyList(), twins(phone).proposed())
+    }
+
+    @Test
+    fun aRefusalHoldsOnEveryDevice() = filled {
+        twins(phone).refuse(sources).issued()
+        twins(phone).refuse(profiles).issued()
+        converge()
+        listOf(tv, phone).forEach {
+            assertEquals(emptyList(), twins(it).proposed())
+            assertEquals(TwinMerge.NOT_TWINS, twins(it).merge(sources))
+            assertEquals(TwinMerge.NOT_TWINS, twins(it).merge(profiles))
+        }
+        assertEquals(2, tv.registry.all().size)
+        // A third one is still to be asked about.
+        clock.instant += 1.seconds
+        val third = tv.registry.add("Again", SourceAddress("panel.example.invalid"), SourceSecrets.Xtream("fictive-user", "fictive-pass"))
+        tv.sql("UPDATE source SET last_refreshed_at = 1")
+        assertEquals(listOf<Twins>(TwinSources(tvSource, third)), twins(tv).proposed())
+    }
+
+    @Test
+    fun aMergedSourceLeavesAllThatIsOfItToTheOther() = filled {
+        fun here(key: String) = Channel(tvSource, key)
+        fun there(key: String) = Channel(phoneSource, key)
+        val editor = phone.editor.profile(phoneProfile)
+        editor.hide(Delivered(there("hidden"))).issued()
+        editor.hide(Delivered(here("hidden here"))).issued()
+        editor.addFavourite(Delivered(there("liked"))).issued()
+        editor.place(OrderContainer.Favourites, there("liked"), "V").issued()
+        editor.place(ProviderGroup(phoneSource, "g"), there("placed"), "W").issued()
+        editor.correctChannel(Delivered(there("named")), GroupCorrection.Name("From the phone"))!!.issued()
+        editor.correctChannel(Delivered(there("both")), GroupCorrection.Name("From the phone"))!!.issued()
+        val group = editor.createGroup("Mine", null, listOf(Delivered(there("member")))).group!!
+        phone.overlay.write("channel_meta/$phoneSource/named", mapOf("not/channel/$phoneSource/x" to OverlayValue.Integer(1))).issued()
+        phone.overlay.write("channel_meta/$phoneSource/named", mapOf("logo" to OverlayValue.Text("https://logo.example.invalid/fictive-token"))).issued()
+        phone.history.add(phoneProfile, there("seen"), 2.minutes)
+        phone.history.add(phoneProfile, here("seen"), 3.minutes)
+        phone.movies.write(phoneProfile, phoneSource, "m/1", 5_000, 60_000)
+        phone.movies.write(phoneProfile, phoneSource, "m/2", 5_000, 60_000)
+        val guide = phone.guides.add("https://example.invalid/fictive-guide.xml")
+        phone.guides.link(phoneSource, guide, GuideOrigin.MANUAL)
+        val engines = EngineChoiceStore(DeviceSettingStore(phone.database, clock))
+        engines.save(listOf(there("engine")), EngineChoice.LIBVLC)
+        phone.sql("INSERT INTO reminder VALUES ('r1', '$phoneProfile', '$phoneSource', 'liked', $STARTS, ${STARTS + 9}, 'Fictive', 1, 0)")
+        clock.instant += 1.seconds
+        phone.editor.profile(phoneProfile).correctChannel(Delivered(here("both")), GroupCorrection.Name("From the television"))!!.issued()
+        phone.movies.write(phoneProfile, tvSource, "m/2", 9_000, 60_000)
+        clock.instant += 1.seconds
+
+        assertEquals(TwinMerge.DONE, twins(phone).merge(sources))
+
+        listOf("phone" to phone, "television" to tv).forEach { (where, device) ->
+            if (device === tv) converge()
+            val seen = device.editor.profile(phoneProfile)
+            assertEquals(listOf(tvSource to "Living room TV"), device.registry.all().map { it.id to it.name }, where)
+            assertEquals("fictive-pass", (device.registry.open(tvSource)!!.secrets as SourceSecrets.Xtream).password, where)
+            assertEquals(setOf(here("hidden here")), seen.hidden(), "it was there twice, and is there once")
+            assertEquals(setOf(here("liked")), seen.favourites())
+            assertEquals("V", seen.positions(OrderContainer.Favourites).getValue(here("liked")).key)
+            assertEquals("W", seen.positions(ProviderGroup(tvSource, "g")).getValue(here("placed")).key)
+            assertEquals("From the phone", device.editor.household.channel(here("named")).name)
+            assertEquals("From the television", device.editor.household.channel(here("both")).name)
+            assertEquals(setOf(here("member")), seen.members(group))
+            val meta = device.overlay.read("channel_meta/$tvSource/named")
+            assertEquals(OverlayValue.Integer(1), meta["not/channel/$tvSource/x"]?.value)
+            assertEquals(OverlayValue.Text("https://logo.example.invalid/fictive-token"), meta["logo"]?.value)
+            assertEquals(listOf("$tvSource seen ${5.minutes.inWholeMilliseconds}"), device.texts("SELECT source_id || ' ' || channel_key || ' ' || watched_ms FROM history"))
+            assertEquals(listOf(5_000L, 9_000L), listOf("m/1", "m/2").map { device.movies.read(phoneProfile, tvSource, it)?.positionMs })
+            assertEquals(listOf(guide), device.guides.guidesOf(tvSource).map { it.guideId })
+            // Of the source that is gone, that it is gone alone, and where.
+            val tables = device.texts("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '%fts%'") - "outbox" - "overlay_set"
+            tables.forEach { table ->
+                val columns = device.texts("SELECT name FROM pragma_table_info('$table')").joinToString(" || '|' || ") { "quote(\"$it\")" }
+                assertEquals(emptyList(), device.texts("SELECT $columns FROM \"$table\"").filter { phoneSource in it && "source_twins/$tvSource" !in it }, "$where $table")
+            }
+            assertEquals(listOf("deleted_sources"), device.texts("SELECT record_id FROM overlay_set WHERE instr(record_id || element, '$phoneSource') > 0"))
+            assertHidden(device, "fictive-token")
+        }
+        assertEquals(mapOf(here("engine") to EngineChoice.LIBVLC), engines.all())
+        assertEquals(listOf("$tvSource $STARTS"), phone.texts("SELECT source_id || ' ' || start FROM reminder"))
+        assertEquals(TwinMerge.NOT_TWINS, twins(phone).merge(sources))
+    }
+
+    /** That one was not hidden for being there twice, and nobody shows a child what an adult hid. */
+    @Test
+    fun whatAChildDoesNotSeeStaysHiddenOnceTheSourceIsMerged() = filled {
+        val child = phone.profiles.createChild("Zoé", phone.pins.secretOf(Pin.of("1234")!!))!!
+        phone.editor.profile(child).hide(Delivered(Channel(phoneSource, "before"))).issued()
+        exchange()
+        assertEquals(TwinMerge.DONE, twins(phone).merge(sources))
+        // The television has not heard of it yet.
+        tv.editor.profile(child).hide(Delivered(Channel(phoneSource, "after"))).issued()
+        tv.editor.profile(tvProfile).hide(Delivered(Channel(phoneSource, "after"))).issued()
+        converge()
+        listOf(tv, phone).forEach { device ->
+            assertEquals(setOf("before", "after").map { Channel(tvSource, it) }.toSet(), device.editor.profile(child).hidden())
+            assertEquals(emptySet(), device.editor.profile(tvProfile).hidden())
+        }
+    }
+
+    /** Neither hears of the other before both are done. */
+    @Test
+    fun twoDevicesThatMergeTheSameKeepOne() = filled {
+        phone.editor.profile(phoneProfile).addFavourite(Delivered(Channel(phoneSource, "one"))).issued()
+        exchange()
+        listOf(phone, tv).forEach {
+            assertEquals(TwinMerge.DONE, twins(it).merge(sources))
+            assertEquals(TwinMerge.DONE, twins(it).merge(profiles))
+        }
+        converge()
+        assertEquals(listOf(tvSource), tv.registry.all().map { it.id })
+        assertEquals(listOf(tvProfile), tv.profiles.all().map { it.id })
+        assertEquals(setOf(Channel(tvSource, "one")), tv.editor.profile(tvProfile).favourites())
+    }
+
+    @Test
+    fun aMergedProfileLeavesAllThatIsItsOwnToTheOther() = filled {
+        val liked = Channel(tvSource, "liked")
+        val (kept, gone) = listOf(tvProfile, phoneProfile).map { phone.editor.profile(it) }
+        gone.addFavourite(Delivered(liked)).issued()
+        gone.hide(Delivered(Channel(tvSource, "hidden"))).issued()
+        kept.hide(Delivered(Channel(tvSource, "hidden too"))).issued()
+        gone.place(OrderContainer.Favourites, liked, "V").issued()
+        gone.setRanking(ChannelRanking.COUNTRY).issued()
+        gone.setVariantsGrouped(false).issued()
+        kept.setVariantsGrouped(true).issued()
+        val group = gone.createGroup("Mine", null, listOf(Delivered(liked))).group!!
+        phone.overlay.write("history_erasure/$phoneProfile", mapOf("erased" to OverlayValue.Integer(1))).issued()
+        phone.history.add(phoneProfile, liked, 2.minutes)
+        phone.history.add(tvProfile, Channel(tvSource, "other"), 1.minutes)
+        phone.movies.write(phoneProfile, tvSource, "m/1", 5_000, 60_000)
+        val programme = ListedProgramme(Instant.fromEpochMilliseconds(STARTS), Instant.fromEpochMilliseconds(STARTS + 9), "Fictive")
+        assertEquals(ReminderEnd.DONE, phone.reminders.add(tvProfile, liked, programme))
+        val reminder = phone.texts("SELECT id FROM reminder")
+        assertEquals(ReminderEnd.DONE, phone.reminders.add(phoneProfile, liked, programme))
+        phone.profiles.use(phoneProfile)
+        clock.instant += 1.seconds
+
+        assertEquals(TwinMerge.DONE, twins(phone).merge(profiles))
+
+        assertEquals(tvProfile, phone.profiles.current().id)
+        assertEquals(reminder, phone.texts("SELECT id FROM reminder"))
+        converge()
+        listOf(phone, tv).forEach { device ->
+            val seen = device.editor.profile(tvProfile)
+            assertEquals(listOf(tvProfile), device.profiles.all().map { it.id })
+            assertEquals(setOf(liked), seen.favourites())
+            assertEquals(setOf("hidden", "hidden too"), seen.hidden().map { (it as Channel).key }.toSet())
+            assertEquals("V", seen.positions(OrderContainer.Favourites).getValue(liked).key)
+            assertEquals(ChannelRanking.COUNTRY to true, seen.layout().let { it.ranking to it.groupsVariants })
+            assertEquals(setOf(liked), seen.members(group))
+            assertEquals(setOf("liked", "other"), device.history.latest(tvProfile).first().map { it.key }.toSet())
+            assertEquals(5_000L, device.movies.read(tvProfile, tvSource, "m/1")?.positionMs)
+            assertEquals(emptyList(), device.texts("SELECT record_id FROM overlay_field WHERE instr(record_id, '$phoneProfile') > 0"))
+        }
+    }
+
+    @Test
+    fun aProfileThatIsLockedDoesNotGoWithoutItsPin() = filled(alone = { phone.pins.create(phoneProfile, Pin.of("1234")!!) }) {
+        val before = tv.shared()
+        assertEquals(TwinMerge.LOCKED, twins(tv).merge(profiles))
+        assertEquals(TwinMerge.LOCKED, twins(tv).merge(profiles, PinPass(tvProfile)))
+        assertEquals(before, tv.shared())
+        assertEquals(TwinMerge.DONE, twins(tv).merge(profiles, tv.pass(phoneProfile)))
+    }
+
+    /** Merging enters it, where the profile that goes is in use. */
+    @Test
+    fun aProfileThatIsLockedTakesNothingWithoutItsPin() = filled(alone = { tv.pins.create(tvProfile, Pin.of("1234")!!) }) {
+        assertEquals(ProfileChange.DONE, phone.profiles.use(phoneProfile))
+        assertEquals(TwinMerge.LOCKED, twins(phone).merge(profiles))
+        assertEquals(TwinMerge.DONE, twins(tv).merge(profiles, tv.pass(tvProfile)))
+        converge()
+        assertEquals(tvProfile, phone.profiles.current().id)
+    }
+
+    @Test
+    fun aChildDoesNotMergeTheProfilesOfTheOthers() = filled {
+        val child = tv.profiles.createChild("Zoé", tv.pins.secretOf(Pin.of("1234")!!))!!
+        assertEquals(ProfileChange.DONE, tv.profiles.use(child))
+        assertEquals(TwinMerge.LOCKED, twins(tv).merge(profiles))
+        assertEquals(TwinMerge.DONE, twins(tv).merge(profiles, tv.pass(child)))
+        assertEquals(child, tv.profiles.current().id)
+    }
+
+    @Test
+    fun aChildAndAnAdultOfOneNameAreTwo() = filled {
+        tv.profiles.create("Zoé")
+        clock.instant += 1.seconds
+        val (one, two) = listOf(" zoé", "ZOÉ").map { name ->
+            clock.instant += 1.seconds
+            tv.profiles.createChild(name, tv.pins.secretOf(Pin.of("1234")!!))!!
+        }
+        assertEquals(listOf(profiles, TwinProfiles(one, two)), twins(tv).proposed().filterIsInstance<TwinProfiles>())
+    }
+
+    private suspend fun JournalBench.access(source: String) = registry.open(source)!!.run { this.source.address() to secrets!!.fields() }
+
+    /** One password may be older than the other: which one opens the account is for the user to say, and never told by the proposal. */
+    private fun otherPassword(answer: TwinAccess) {
+        phoneAccount = SourceSecrets.Xtream("fictive-user", "other-pass")
+        filled {
+            phone.editor.profile(phoneProfile).addFavourite(Delivered(Channel(phoneSource, "one"))).issued()
+            converge()
+            val before = phone.shared()
+            val expected = phone.access(if (answer == TwinAccess.OF_KEPT) tvSource else phoneSource)
+            assertEquals(listOf(sources, profiles), twins(phone).proposed())
+            assertEquals(TwinMerge.ACCESS_TO_CHOOSE, twins(phone).merge(sources))
+            assertEquals(before, phone.shared())
+            assertEquals(emptySet(), phone.waiting())
+            assertEquals(2, phone.registry.all().size)
+
+            clock.instant += 1.seconds
+            assertEquals(TwinMerge.DONE, twins(phone).merge(sources, answer))
+            assertEquals(expected, phone.access(tvSource))
+            converge()
+            listOf(tv, phone).forEach { device ->
+                assertEquals(listOf(tvSource to "Living room TV"), device.registry.all().map { it.id to it.name })
+                assertEquals(expected, device.access(tvSource))
+                assertEquals(setOf(Channel(tvSource, "one")), device.editor.profile(phoneProfile).favourites())
+                assertHidden(device, "other-pass")
+            }
+        }
+    }
+
+    @Test
+    fun thePasswordOfTheSourceThatStaysIsKeptWhenItIsChosen() = otherPassword(TwinAccess.OF_KEPT)
+
+    @Test
+    fun thePasswordOfTheSourceThatGoesIsTakenWhenItIsChosen() = otherPassword(TwinAccess.OF_GONE)
+
+    @Test
+    fun anotherSerialNumberIsAskedAboutAndAnotherWayToWriteTheMacIsNot() = filled {
+        suspend fun add(mac: String, serial: String): String {
+            clock.instant += 1.seconds
+            return tv.registry.add("Portal", SourceAddress("portal.example.invalid"), SourceSecrets.Stalker(mac, serial)).also { tv.sql("UPDATE source SET last_refreshed_at = 1") }
+        }
+        val (one, two, three) = listOf(add("00:1a:79:00:00:0a", "1"), add("00:1A:79:00:00:0A", "2"), add("00:1A:79:00:00:0A", "1"))
+        assertEquals(TwinMerge.ACCESS_TO_CHOOSE, twins(tv).merge(TwinSources(one, two)))
+        assertEquals(TwinMerge.DONE, twins(tv).merge(TwinSources(one, three)))
+    }
+
+    @Test
+    fun aWrongClockMergesAndRefusesNothing() = filled {
+        val before = tv.shared()
+        clock.instant -= 9_000.days
+        assertEquals(TwinMerge.CLOCK_REFUSED, twins(tv).merge(sources))
+        assertEquals(TwinMerge.CLOCK_REFUSED, twins(tv).merge(profiles))
+        twins(tv).refuse(sources)
+        assertEquals(before, tv.shared())
+        assertEquals(listOf(sources, profiles), twins(tv).proposed())
+    }
+
+    /** Whatever breaks half way, the source that goes is still whole, what opens it included. */
+    @Test
+    fun aMergeIsWholeOrIsNot() {
+        phoneAccount = SourceSecrets.Xtream("fictive-user", "other-pass")
+        filled { mergeThatBreaks() }
+    }
+
+    private suspend fun mergeThatBreaks() {
+        phone.editor.profile(phoneProfile).addFavourite(Delivered(Channel(phoneSource, "one"))).issued()
+        val before = phone.shared()
+        phone.sql("CREATE TRIGGER broken BEFORE DELETE ON source BEGIN SELECT RAISE(ABORT, 'broken'); END")
+        assertTrue(runCatching { twins(phone).merge(sources, TwinAccess.OF_GONE) }.isFailure)
+        phone.sql("DROP TRIGGER broken")
+        assertEquals(before, phone.shared())
+        assertEquals(listOf("fictive-pass", "other-pass"), listOf(tvSource, phoneSource).map { (phone.registry.open(it)!!.secrets as SourceSecrets.Xtream).password })
+        assertNull(phone.overlay.read(OverlayRecord.ChannelMeta(Channel(tvSource, "one")).encode())["delivered_name"])
+    }
+
+    /** What came of the source that goes while its merge was not told yet. */
+    @Test
+    fun whatIsWrittenOfItElsewhereMeanwhileDoesNotBringItBack() = filled {
+        assertEquals(TwinMerge.DONE, twins(phone).merge(sources))
+        clock.instant += 1.seconds
+        tv.registry.update(phoneSource, "Renamed", phoneAddress, null)
+        tv.editor.profile(tvProfile).addFavourite(Delivered(Channel(phoneSource, "late"))).issued()
+        tv.history.add(tvProfile, Channel(phoneSource, "late"), 2.minutes)
+        tv.movies.write(tvProfile, phoneSource, "m/late", 5_000, 60_000)
+        converge()
+        assertEquals(listOf(tvSource), tv.registry.all().map { it.id })
+        listOf(tv, phone).forEach { device ->
+            assertEquals(setOf(Channel(tvSource, "late")), device.editor.profile(tvProfile).favourites())
+            assertEquals(listOf("late"), device.history.latest(tvProfile).first().map { it.key })
+            assertEquals(5_000L, device.movies.read(tvProfile, tvSource, "m/late")?.positionMs)
+        }
+    }
+
+    /** The second merge does not know of the first one, nor of what was done after it. */
+    @Test
+    fun aMergeDoneLateUndoesNothingOfWhatWasDoneSince() = filled {
+        val (old, taken) = listOf("named", "taken").map { Channel(phoneSource, it) }
+        phone.editor.profile(phoneProfile).correctChannel(Delivered(old), GroupCorrection.Name("Before"))!!.issued()
+        phone.editor.profile(phoneProfile).addFavourite(Delivered(taken)).issued()
+        phone.movies.write(phoneProfile, phoneSource, "m/1", 5_000, 60_000)
+        exchange()
+        clock.instant += 1.minutes
+        assertEquals(TwinMerge.DONE, twins(phone).merge(sources))
+        clock.instant += 1.minutes
+        phone.editor.profile(phoneProfile).correctChannel(Delivered(Channel(tvSource, "named")), GroupCorrection.Name("Since"))!!.issued()
+        phone.editor.profile(phoneProfile).removeFavourites(listOf(Channel(tvSource, "taken"))).issued()
+        phone.movies.write(phoneProfile, tvSource, "m/1", 9_000, 60_000)
+        clock.instant += 1.minutes
+        assertEquals(TwinMerge.DONE, twins(tv).merge(sources))
+        converge()
+        listOf(tv, phone).forEach { device ->
+            assertEquals("Since", device.editor.household.channel(Channel(tvSource, "named")).name)
+            assertEquals(emptySet(), device.editor.profile(phoneProfile).favourites())
+            assertEquals(9_000L, device.movies.read(phoneProfile, tvSource, "m/1")?.positionMs)
+        }
+    }
+
+    /** What was cleared or taken out of the one that stays is as much a choice as what was given to it. */
+    @Test
+    fun whatWasUndoneOnTheOneThatStaysIsNotDoneAgain() = filled {
+        val channels = listOf(phoneSource, tvSource).map { Channel(it, "one") }
+        val editor = phone.editor.profile(phoneProfile)
+        channels.forEach {
+            editor.correctChannel(Delivered(it), GroupCorrection.Name("Mine"))!!.issued()
+            editor.hide(Delivered(it)).issued()
+            phone.movies.write(phoneProfile, it.sourceId, "m/1", 5_000, 60_000)
+        }
+        exchange()
+        clock.instant += 1.minutes
+        editor.correctChannel(Delivered(channels[1]), GroupCorrection.Name(null))!!.issued()
+        editor.show(listOf(channels[1]))!!.issued()
+        phone.movies.clear(phoneProfile, tvSource, "m/1")
+        exchange()
+        clock.instant += 1.minutes
+        assertEquals(TwinMerge.DONE, twins(phone).merge(sources))
+        converge()
+        listOf(tv, phone).forEach { device ->
+            assertNull(device.editor.household.channel(channels[1]).name)
+            assertEquals(emptySet(), device.editor.profile(phoneProfile).hidden())
+            assertNull(device.movies.read(phoneProfile, tvSource, "m/1"))
+        }
+    }
+
+    /** What reads a channel and the profile in use are never told: each device moves its own. A reminder that nobody was told of moves too. */
+    @Test
+    fun aDeviceKeepsWhatIsItsOwnWhenAnotherOneMerges() = filled {
+        val engines = EngineChoiceStore(DeviceSettingStore(tv.database, clock))
+        engines.save(listOf(Channel(phoneSource, "one")), EngineChoice.LIBVLC)
+        tv.sql("INSERT INTO reminder VALUES ('r1', '$phoneProfile', '$phoneSource', 'liked', $STARTS, ${STARTS + 9}, 'Fictive', 1, 0)")
+        assertEquals(ProfileChange.DONE, tv.profiles.use(phoneProfile))
+        listOf(twins(phone).merge(sources), twins(phone).merge(profiles)).forEach { assertEquals(TwinMerge.DONE, it) }
+        converge()
+        assertEquals(mapOf(Channel(tvSource, "one") to EngineChoice.LIBVLC), engines.all())
+        assertEquals(listOf("$tvProfile $tvSource $STARTS"), tv.texts("SELECT profile_id || ' ' || source_id || ' ' || start FROM reminder"))
+        assertEquals(tvProfile, tv.texts("SELECT value FROM device_setting WHERE key = 'profile_in_use'").single())
+    }
+
+    /** Another one that was deleted, and not merged, leaves nothing. */
+    @Test
+    fun aSourceThatIsOnlyDeletedGivesNothing() = filled {
+        phone.editor.profile(phoneProfile).addFavourite(Delivered(Channel(phoneSource, "one"))).issued()
+        exchange()
+        tv.registry.delete(phoneSource)
+        converge()
+        assertEquals(emptySet(), phone.editor.profile(phoneProfile).favourites())
+    }
+
+    @Test
+    fun aGuideChosenAmongThoseOfTheSourceThatGoesBecomesThatOfTheOther() = filled {
+        val (gone, kept) = listOf(phoneSource, tvSource).map { phone.guides.addAnnounced(it, "https://panel.example.invalid/$it.xml")!! }
+        val other = phone.guides.add("https://example.invalid/fictive-guide.xml")
+        phone.guides.link(phoneSource, other, GuideOrigin.MANUAL)
+        val editor = phone.editor.profile(phoneProfile)
+        editor.correctChannel(Delivered(Channel(phoneSource, "one")), ChannelCorrection.Guide(GuideChannel(gone, "one.be")))!!.issued()
+        editor.correctChannel(Delivered(Channel(phoneSource, "two")), ChannelCorrection.Guide(GuideChannel(other, "two.be")))!!.issued()
+        clock.instant += 1.minutes
+        assertEquals(TwinMerge.DONE, twins(phone).merge(sources))
+        converge()
+        listOf(phone, tv).forEach { device ->
+            assertEquals(GuideChannel(kept, "one.be"), device.editor.household.channel(Channel(tvSource, "one")).guide)
+            assertEquals(GuideChannel(other, "two.be"), device.editor.household.channel(Channel(tvSource, "two")).guide)
+        }
+    }
+
+    /** What a guide says of a channel is not to be asked of one that is not there. */
+    @Test
+    fun aGuideThatGoesWithItsSourceLeavesNoChoiceBehind() = filled {
+        val gone = phone.guides.addAnnounced(phoneSource, "https://panel.example.invalid/fictive.xml")!!
+        val channel = Delivered(Channel(phoneSource, "one"))
+        phone.editor.profile(phoneProfile).correctChannel(channel, ChannelCorrection.Guide(GuideChannel(gone, "one.be")), GroupCorrection.Name("Mine"))!!.issued()
+        assertEquals(TwinMerge.DONE, twins(phone).merge(sources))
+        converge()
+        listOf(phone, tv).forEach { device ->
+            assertEquals("Mine" to null, device.editor.household.channel(Channel(tvSource, "one")).let { it.name to it.guide })
+        }
+    }
+
+    @Test
+    fun twoListsAreOneWhenTheirAddressIsAndAFileNeverIs() = filled {
+        suspend fun add(name: String, secrets: SourceSecrets, address: SourceAddress?): String {
+            clock.instant += 1.seconds
+            return tv.registry.add(name, address, secrets)
+        }
+        val list = "http://list.example.invalid/get?account=fictive"
+        val ids = listOf(list, list, "$list-other").map { add("List", SourceSecrets.M3u(it), SourceAddress("list.example.invalid")) }
+        repeat(2) { add("File", SourceSecrets.M3u(list), null) }
+        tv.sql("UPDATE source SET last_refreshed_at = 1")
+        val lists = twins(tv).proposed().filterIsInstance<TwinSources>() - sources
+        assertEquals(listOf(TwinSources(ids[0], ids[1])), lists)
+    }
+
+    private suspend fun JournalBench.name(channel: Channel) = editor.household.channel(channel).name
+
+    private suspend fun JournalBench.name(channel: Channel, name: String?) =
+        editor.profile(profiles.current().id).correctChannel(Delivered(channel), GroupCorrection.Name(name))!!.issued()
+
+    /** The phone was off while the television joined, saw that they are one, and merged. It reads all of it at once. */
+    @Test
+    fun whatStaysMayBeNewToTheDeviceThatHasWhatGoes() {
+        lateinit var olderChild: String
+        lateinit var child: String
+        filled(
+            alone = {
+                olderChild = tv.profiles.createChild("Zoé", tv.pins.secretOf(Pin.of("1234")!!))!!
+                clock.instant += 1.minutes
+                child = phone.profiles.createChild("Zoé", phone.pins.secretOf(Pin.of("1234")!!))!!
+            },
+            meeting = { listOf(phone, tv).forEach { open(it) } },
+        ) {
+            assertEquals(1, phone.registry.all().size)
+            assertEquals(ProfileChange.DONE, phone.profiles.use(child))
+            phone.editor.profile(child).addFavourite(Delivered(Channel(phoneSource, "one"))).issued()
+            phone.history.add(child, Channel(phoneSource, "one"), 2.minutes)
+            phone.guides.link(phoneSource, phone.guides.add("https://example.invalid/fictive-guide.xml"), GuideOrigin.MANUAL)
+            phone.sql("INSERT INTO reminder VALUES ('r1', '$child', '$phoneSource', 'one', $STARTS, ${STARTS + 9}, 'Fictive', 1, 0)")
+            assertEquals(TwinMerge.DONE, twins(tv).merge(sources))
+            assertEquals(TwinMerge.DONE, twins(tv).merge(TwinProfiles(olderChild, child), tv.pass(child), tv.pass(olderChild)))
+            open(tv)
+            converge()
+            assertEquals(olderChild, phone.profiles.current().id)
+            assertEquals(listOf("$olderChild $tvSource"), phone.texts("SELECT profile_id || ' ' || source_id FROM reminder"))
+            listOf(tv, phone).forEach { device ->
+                assertEquals(setOf(Channel(tvSource, "one")), device.editor.profile(olderChild).favourites())
+                assertEquals(listOf("one"), device.history.latest(olderChild).first().map { it.key })
+                assertEquals(1, device.guides.guidesOf(tvSource).size)
+            }
+        }
+    }
+
+    /** The one that merges moves what it knew, older than what the other device did meanwhile. */
+    @Test
+    fun aLaterChangeOfWhatWasMovedIsTold() = filled {
+        phone.name(Channel(phoneSource, "one"), "Before")
+        exchange()
+        clock.instant += 1.minutes
+        assertEquals(TwinMerge.DONE, twins(phone).merge(sources))
+        clock.instant += 1.minutes
+        tv.name(Channel(phoneSource, "one"), "After")
+        converge()
+        listOf(tv, phone).forEach { assertEquals("After", it.name(Channel(tvSource, "one"))) }
+    }
+
+    /** The television undoes it on the one that goes, while the phone gives it to the one that stays. */
+    private fun undoneMeanwhile(isMergedByBoth: Boolean) = filled {
+        val channel = Channel(phoneSource, "one")
+        phone.name(channel, "Mine")
+        val editors = listOf(phone, tv).map { it.editor.profile(phoneProfile) }
+        editors[0].addFavourite(Delivered(channel)).issued()
+        editors[0].hide(Delivered(channel)).issued()
+        phone.movies.write(phoneProfile, phoneSource, "m/1", 5_000, 60_000)
+        exchange()
+        clock.instant += 1.minutes
+        tv.name(channel, null)
+        editors[1].removeFavourites(listOf(channel)).issued()
+        editors[1].show(listOf(channel))!!.issued()
+        tv.movies.clear(phoneProfile, phoneSource, "m/1")
+        clock.instant += 1.minutes
+        assertEquals(TwinMerge.DONE, twins(phone).merge(sources))
+        if (isMergedByBoth) assertEquals(TwinMerge.DONE, twins(tv).merge(sources))
+        converge()
+        listOf(tv, phone).forEach { device ->
+            assertNull(device.name(Channel(tvSource, "one")))
+            assertEquals(emptySet(), device.editor.profile(phoneProfile).favourites())
+            assertEquals(emptySet(), device.editor.profile(phoneProfile).hidden())
+            assertNull(device.movies.read(phoneProfile, tvSource, "m/1"))
+        }
+    }
+
+    @Test
+    fun whatWasUndoneOnTheOneThatGoesStaysUndone() = undoneMeanwhile(isMergedByBoth = false)
+
+    @Test
+    fun whatWasUndoneOnTheOneThatGoesStaysUndoneWhenBothMerge() = undoneMeanwhile(isMergedByBoth = true)
+
+    /** It was not told yet that the movie was watched to its end. */
+    @Test
+    fun aMovieWatchedToItsEndDoesNotComeBackFromTheOther() = filled {
+        listOf(phoneSource, tvSource).forEach { phone.movies.write(phoneProfile, it, "m/1", 5_000, 60_000) }
+        exchange()
+        clock.instant += 1.minutes
+        phone.movies.clear(phoneProfile, tvSource, "m/1")
+        assertEquals(TwinMerge.DONE, twins(phone).merge(sources))
+        converge()
+        listOf(tv, phone).forEach { assertNull(it.movies.read(phoneProfile, tvSource, "m/1")) }
+    }
+
+    /** Too late: the other one is gone. */
+    @Test
+    fun aRefusalOfWhatWasMergedLosesNothing() = filled {
+        phone.editor.profile(tvProfile).addFavourite(Delivered(Channel(phoneSource, "one"))).issued()
+        assertEquals(TwinMerge.DONE, twins(tv).merge(sources))
+        clock.instant += 1.minutes
+        twins(phone).refuse(sources).issued()
+        converge()
+        listOf(tv, phone).forEach { device ->
+            assertEquals(listOf(tvSource), device.registry.all().map { it.id })
+            assertEquals(setOf(Channel(tvSource, "one")), device.editor.profile(tvProfile).favourites())
+        }
+    }
+
+    /** A third source of the same account, that both devices know. */
+    private suspend fun addThird(): String {
+        clock.instant += 1.minutes
+        val third = phone.registry.add("Again", phoneAddress, phoneAccount)
+        phone.sql("UPDATE source SET last_refreshed_at = 1")
+        exchange()
+        phone.editor.profile(tvProfile).addFavourite(Delivered(Channel(third, "one"))).issued()
+        clock.instant += 1.minutes
+        return third
+    }
+
+    private suspend fun mergeInTurn(device: JournalBench, third: String) {
+        twins(device).refuse(TwinSources(tvSource, third)).issued()
+        assertEquals(TwinMerge.DONE, twins(device).merge(TwinSources(phoneSource, third)))
+        clock.instant += 1.minutes
+        assertEquals(TwinMerge.DONE, twins(device).merge(sources))
+    }
+
+    private suspend fun assertGivenByThePhone() = listOf(tv, phone).forEach { device ->
+        assertEquals(listOf(tvSource), device.registry.all().map { it.id })
+        assertEquals(setOf(Channel(tvSource, "one")), device.editor.profile(tvProfile).favourites())
+    }
+
+    @Test
+    fun whatGoesTwiceIsFollowedToTheEnd() = filled {
+        mergeInTurn(tv, addThird())
+        converge()
+        assertGivenByThePhone()
+    }
+
+    /** Neither knows of the merge of the other: what the first one gave its things to is gone. */
+    @Test
+    fun whatIsMergedIntoWhatAnotherDeviceMergesIsFollowed() = filled {
+        val third = addThird()
+        twins(tv).refuse(TwinSources(tvSource, third)).issued()
+        assertEquals(TwinMerge.DONE, twins(tv).merge(TwinSources(phoneSource, third)))
+        clock.instant += 1.minutes
+        assertEquals(TwinMerge.DONE, twins(phone).merge(sources))
+        converge()
+        assertGivenByThePhone()
+    }
+
+    /** The one that knows of both merges publishes the state of the vault before the other one comes back: the phone, whose source went twice, reads nothing else. */
+    @Test
+    fun whatGoesIntoWhatIsGoneAlreadyIsFollowedInTheStateToo() = filled {
+        val third = addThird()
+        val tablet = addTablet()
+        // The television says where the third one goes, the tablet that this one goes too.
+        twins(tv).refuse(TwinSources(tvSource, third)).issued()
+        assertEquals(TwinMerge.DONE, twins(tv).merge(TwinSources(phoneSource, third)))
+        clock.instant += 1.minutes
+        assertEquals(TwinMerge.DONE, twins(tablet).merge(sources))
+        phone.history.add(phoneProfile, Channel(third, "seen"), 2.minutes)
+        open(tv)
+        publishAndPurge(tablet)
+        open(phone)
+        assertEquals(listOf(Channel(tvSource, "seen")), phone.history.latest(phoneProfile).first())
+    }
+
+    private suspend fun addTablet(): JournalBench {
+        val tablet = JournalBench.launch(driver(), clock, io, TABLET, "Tablet")
+        tv.admit(tablet)
+        tv.database.keyringQueries.selectLatest().executeAsOne().run { phone.database.keyringQueries.insert(version, epoch, sha256, sealed_, accepted_at) }
+        storage.learnFrom(tv)
+        exchange()
+        open(tablet)
+        return tablet
+    }
+
+    /** Two devices merged the same: what the tablet says of it stands for nothing by the side of what the television said, but its deletion is all that the phone reads first. */
+    @Test
+    fun aDeletionNeverComesWithoutTheMergeThatItIsOf() = filled {
+        val tablet = addTablet()
+        phone.history.add(phoneProfile, Channel(phoneSource, "seen"), 2.minutes)
+        assertEquals(TwinMerge.DONE, twins(tablet).merge(sources))
+        clock.instant += 1.minutes
+        assertEquals(TwinMerge.DONE, twins(tv).merge(sources))
+        open(tv)
+        tablet.sql("UPDATE snapshot_read SET entry_count = 2001")
+        open(tablet)
+        storage.purged = storage.snapshots.last().position.toInt()
+        open(phone)
+        assertEquals(listOf(Channel(tvSource, "seen")), phone.history.latest(phoneProfile).first())
+    }
+
+    /** The journal of the merges is gone: the state of the vault alone tells where things went. */
+    @Test
+    fun aDeviceThatComesBackToASnapshotGivesWhatItHas() = filled {
+        mergeInTurn(tv, addThird())
+        repeat(2) { open(tv) }
+        tv.sql("UPDATE snapshot_read SET entry_count = 2001")
+        open(tv)
+        storage.purged = storage.snapshots.last().position.toInt()
+        converge()
+        assertGivenByThePhone()
+    }
+
+    private suspend fun publishAndPurge(device: JournalBench) {
+        repeat(2) { open(device) }
+        device.sql("UPDATE snapshot_read SET entry_count = 2001")
+        open(device)
+        storage.purged = storage.snapshots.last().position.toInt()
+    }
+
+    /** Known by all before the merge, it is in the state of the vault under the name of what stays: its former place was not emptied by someone. */
+    @Test
+    fun aDeviceThatComesBackToASnapshotTakesNothingAway() = filled {
+        phone.editor.profile(phoneProfile).addFavourite(Delivered(Channel(phoneSource, "one"))).issued()
+        phone.editor.profile(phoneProfile).hide(Delivered(Channel(tvSource, "two"))).issued()
+        converge()
+        clock.instant += 1.minutes
+        assertEquals(TwinMerge.DONE, twins(tv).merge(sources))
+        assertEquals(TwinMerge.DONE, twins(tv).merge(profiles))
+        publishAndPurge(tv)
+        converge()
+        assertGivenByThePhone()
+        listOf(tv, phone).forEach { assertEquals(setOf(Channel(tvSource, "two")), it.editor.profile(tvProfile).hidden()) }
+    }
+
+    /** No merge here: the guide that a source announced serves another one since, and the television reads all of it at once. */
+    @Test
+    fun aGuideOutlivesTheSourceThatAnnouncedItWhereAnotherOneUsesIt() = filled {
+        val guide = phone.guides.addAnnounced(phoneSource, "https://panel.example.invalid/fictive.xml")!!
+        phone.guides.link(tvSource, guide, GuideOrigin.MANUAL)
+        clock.instant += 1.minutes
+        phone.registry.delete(phoneSource)
+        converge()
+        listOf(phone, tv).forEach { device -> assertEquals(listOf(guide), device.guides.guidesOf(tvSource).map { it.guideId }) }
+    }
+
+    /** As [whatStaysMayBeNewToTheDeviceThatHasWhatGoes], for what the phone chose among the guides of its own source. */
+    @Test
+    fun aGuideChosenBeforeTheOtherSourceWasKnownBecomesThatOfTheOther() {
+        lateinit var gone: String
+        lateinit var kept: String
+        filled(
+            alone = {
+                gone = phone.guides.addAnnounced(phoneSource, "https://panel.example.invalid/gone.xml")!!
+                kept = tv.guides.addAnnounced(tvSource, "https://panel.example.invalid/kept.xml")!!
+            },
+            meeting = { listOf(phone, tv).forEach { open(it) } },
+        ) {
+            phone.editor.profile(phoneProfile).correctChannel(Delivered(Channel(phoneSource, "one")), ChannelCorrection.Guide(GuideChannel(gone, "one.be")))!!.issued()
+            assertEquals(TwinMerge.DONE, twins(tv).merge(sources))
+            open(tv)
+            converge()
+            listOf(phone, tv).forEach { assertEquals(GuideChannel(kept, "one.be"), it.editor.household.channel(Channel(tvSource, "one")).guide) }
+        }
+    }
+
+    /** Told already, but not to the one that merges. */
+    @Test
+    fun aGuideLinkedMeanwhileIsKept() = filled {
+        val guide = phone.guides.add("https://example.invalid/fictive-guide.xml")
+        phone.guides.link(phoneSource, guide, GuideOrigin.MANUAL)
+        open(phone)
+        assertEquals(TwinMerge.DONE, twins(tv).merge(sources))
+        converge()
+        listOf(phone, tv).forEach { device -> assertEquals(listOf(guide), device.guides.guidesOf(tvSource).map { it.guideId }) }
+    }
+
+    /** The journal no longer says what the television added, but its state does, which is read last: the merge comes before what stays. */
+    @Test
+    fun whatStaysMayBeToldOfAfterTheMerge() {
+        lateinit var olderChild: String
+        lateinit var child: String
+        filled(
+            alone = {
+                olderChild = tv.profiles.createChild("Zoé", tv.pins.secretOf(Pin.of("1234")!!))!!
+                clock.instant += 1.minutes
+                child = phone.profiles.createChild("Zoé", phone.pins.secretOf(Pin.of("1234")!!))!!
+            },
+            meeting = {
+                open(phone)
+                publishAndPurge(tv)
+            },
+        ) {
+            val channel = Channel(phoneSource, "one")
+            assertEquals(ProfileChange.DONE, phone.profiles.use(child))
+            phone.editor.profile(child).addFavourite(Delivered(channel)).issued()
+            phone.history.add(child, channel, 2.minutes)
+            phone.movies.write(child, phoneSource, "m/1", 5_000, 60_000)
+            phone.guides.link(phoneSource, phone.guides.add("https://example.invalid/fictive-guide.xml"), GuideOrigin.MANUAL)
+            phone.sql("INSERT INTO reminder VALUES ('r1', '$child', '$phoneSource', 'one', $STARTS, ${STARTS + 9}, 'Fictive', 1, 0)")
+            assertEquals(TwinMerge.DONE, twins(tv).merge(sources))
+            assertEquals(TwinMerge.DONE, twins(tv).merge(profiles))
+            assertEquals(TwinMerge.DONE, twins(tv).merge(TwinProfiles(olderChild, child), tv.pass(child), tv.pass(olderChild)))
+            open(tv)
+            converge()
+            assertEquals(olderChild, phone.profiles.current().id)
+            assertEquals(listOf("$olderChild $tvSource"), phone.texts("SELECT profile_id || ' ' || source_id FROM reminder"))
+            listOf(tv, phone).forEach { device ->
+                assertEquals(setOf(tvProfile, olderChild), device.profiles.all().map { it.id }.toSet())
+                assertEquals(setOf(Channel(tvSource, "one")), device.editor.profile(olderChild).favourites())
+                assertEquals(listOf(Channel(tvSource, "one")), device.history.latest(olderChild).first())
+                assertEquals(5_000L, device.movies.read(olderChild, tvSource, "m/1")?.positionMs)
+                assertEquals(1, device.guides.guidesOf(tvSource).size)
+            }
+        }
+    }
+
+    /** The phone reads the merge and the erasure together, with what it watched before both. */
+    @Test
+    fun whatWasForgottenAfterTheMergeStaysForgotten() = filled {
+        phone.history.add(phoneProfile, Channel(phoneSource, "seen"), 2.minutes)
+        exchange()
+        clock.instant += 1.minutes
+        assertEquals(TwinMerge.DONE, twins(tv).merge(profiles))
+        clock.instant += 1.minutes
+        tv.history.clear(tvProfile)
+        converge()
+        listOf(tv, phone).forEach { assertEquals(emptyList(), it.history.latest(tvProfile).first()) }
+    }
+
+    /** A backup made before the merge; the one it is of never comes back. */
+    @Test
+    fun whatIsReadLateOfWhatWasMergedFollowsIt() = filled {
+        val tablet = addTablet()
+        val one = Channel(phoneSource, "one")
+        val guide = phone.guides.add("https://example.invalid/fictive-guide.xml")
+        phone.guides.link(phoneSource, guide, GuideOrigin.MANUAL)
+        phone.editor.profile(phoneProfile).addFavourite(Delivered(one)).issued()
+        phone.name(one, "Mine")
+        phone.history.add(phoneProfile, one, 2.minutes)
+        phone.movies.write(phoneProfile, phoneSource, "m/1", 5_000, 60_000)
+        val former = phone.told()
+        clock.instant += 1.minutes
+        assertEquals(TwinMerge.DONE, twins(tv).merge(sources))
+        assertEquals(TwinMerge.DONE, twins(tv).merge(profiles))
+        repeat(2) { listOf(tv, tablet).forEach { open(it) } }
+        assertTrue(tv.receiver.receive(ReceivedRecords(former.fields, former.entries), isToBeTold = true))
+        repeat(2) { listOf(tv, tablet).forEach { open(it) } }
+        listOf(tv, tablet).forEach { device ->
+            assertEquals(setOf(Channel(tvSource, "one")), device.editor.profile(tvProfile).favourites())
+            assertEquals("Mine", device.name(Channel(tvSource, "one")))
+            assertEquals(listOf(Channel(tvSource, "one")), device.history.latest(tvProfile).first())
+            assertEquals(5_000L, device.movies.read(tvProfile, tvSource, "m/1")?.positionMs)
+            assertEquals(listOf(guide), device.guides.guidesOf(tvSource).map { it.guideId })
+            assertEquals(emptyList(), device.texts("SELECT record_id FROM overlay_set WHERE instr(record_id || element, '$phoneSource') > 0 AND record_id != 'deleted_sources'"))
+            assertEquals(emptyList(), device.texts("SELECT record_id FROM overlay_field WHERE instr(record_id, '$phoneSource') > 0 OR instr(record_id, '$phoneProfile') > 0"))
+        }
+        // The one it is of comes back after all.
+        repeat(2) { listOf(phone, tv, tablet).forEach { open(it) } }
+        assertSame()
+    }
+
+    @Test
+    fun whatWasAddedOfBothAtOnceIsTakenOutOfEachAlone() = filled {
+        val editor = phone.editor.profile(phoneProfile)
+        editor.addFavourites(listOf(Delivered(Channel(tvSource, "one")), Delivered(Channel(phoneSource, "one")))).issued()
+        clock.instant += 1.seconds
+        editor.removeFavourite(Channel(phoneSource, "one")).issued()
+        assertEquals(TwinMerge.DONE, twins(phone).merge(sources))
+        converge()
+        listOf(tv, phone).forEach { assertEquals(setOf(Channel(tvSource, "one")), it.editor.profile(phoneProfile).favourites()) }
+    }
+
+    /** The television never heard of it. */
+    @Test
+    fun anAnnouncedGuideGivenAnotherAddressIsTheUsers() = filled {
+        val guide = phone.guides.addAnnounced(phoneSource, "https://panel.example.invalid/fictive.xml")!!
+        phone.guides.update(guide, 0, 86_400_000, "https://example.invalid/fictive-guide.xml")
+        clock.instant += 1.minutes
+        assertEquals(TwinMerge.DONE, twins(phone).merge(sources))
+        converge()
+        listOf(phone, tv).forEach { device -> assertEquals(listOf(guide), device.guides.guidesOf(tvSource).map { it.guideId }) }
+    }
+
+    /** The one that merges reads that it was unlinked only then. */
+    @Test
+    fun aGuideUnlinkedMeanwhileStaysUnlinked() = filled {
+        val guide = phone.guides.add("https://example.invalid/fictive-guide.xml")
+        phone.guides.link(phoneSource, guide, GuideOrigin.MANUAL)
+        exchange()
+        clock.instant += 1.minutes
+        phone.guides.unlink(phoneSource, guide)
+        clock.instant += 1.minutes
+        assertEquals(TwinMerge.DONE, twins(tv).merge(sources))
+        converge()
+        listOf(phone, tv).forEach { device -> assertEquals(emptyList(), device.guides.guidesOf(tvSource)) }
+    }
+
+    @Test
+    fun aGuideFormerlyUnlinkedFromTheOneThatStaysComesWithTheOther() = filled {
+        val guide = phone.guides.add("https://example.invalid/fictive-guide.xml")
+        phone.guides.link(tvSource, guide, GuideOrigin.MANUAL)
+        exchange()
+        clock.instant += 1.minutes
+        phone.guides.unlink(tvSource, guide)
+        clock.instant += 1.minutes
+        phone.guides.link(phoneSource, guide, GuideOrigin.MANUAL)
+        open(phone)
+        clock.instant += 1.minutes
+        assertEquals(TwinMerge.DONE, twins(tv).merge(sources))
+        converge()
+        listOf(phone, tv).forEach { device -> assertEquals(listOf(guide), device.guides.guidesOf(tvSource).map { it.guideId }) }
+    }
+
+    /** Merged by both, the link is one: unlinked once, it is unlinked. */
+    @Test
+    fun aGuideOfASourceMergedTwiceIsUnlinkedAtOnce() = filled {
+        val guide = phone.guides.add("https://example.invalid/fictive-guide.xml")
+        phone.guides.link(phoneSource, guide, GuideOrigin.MANUAL)
+        exchange()
+        clock.instant += 1.minutes
+        listOf(tv, phone).forEach { assertEquals(TwinMerge.DONE, twins(it).merge(sources)) }
+        clock.instant += 1.minutes
+        tv.guides.unlink(tvSource, guide)
+        converge()
+        listOf(phone, tv).forEach { device -> assertEquals(emptyList(), device.guides.guidesOf(tvSource)) }
+    }
+
+    private companion object {
+        /** A programme that is still to come: nothing is kept of one that is long over. */
+        const val STARTS = 4_000_000_000_000
+    }
+}
