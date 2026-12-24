@@ -1,0 +1,8 @@
+--continue
+:app-tv:testGithubDebugUnitTest
+--tests
+*TestStreamsTest*
+--tests
+*LiveReconnectTest*
+--tests
+*LiveQualitySwitchTest*
