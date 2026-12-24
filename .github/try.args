@@ -1,0 +1,6 @@
+--continue
+:player:testAndroidHostTest
+--tests
+*OneConnectionOpeningTest
+--tests
+*HlsOpeningPaceTest
