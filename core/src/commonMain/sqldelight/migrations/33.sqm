@@ -1,0 +1,57 @@
+-- Version 33 to 34: what the vault of the household and its storage need. Empty: nothing writes these tables yet.
+
+-- The vault of the household on this device: one row, none until a vault is made. What is secret of it is never here: the words of the
+-- recovery code, the keys drawn from them and those of the device are in no table.
+CREATE TABLE vault (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    vault_id BLOB NOT NULL CHECK (length(vault_id) = 16),
+    -- The public halves of the two pairs of the recovery code: what is encrypted for it, and what it signs.
+    recovery_x25519 BLOB NOT NULL CHECK (length(recovery_x25519) = 32),
+    recovery_ed25519 BLOB NOT NULL CHECK (length(recovery_ed25519) = 32),
+    -- Of the last journal entry this device wrote, 0 before the first: never given twice, even when its entry was not sent.
+    last_counter INTEGER NOT NULL DEFAULT 0,
+    -- In milliseconds UTC.
+    created_at INTEGER NOT NULL
+);
+
+-- Every keyring this device accepted, as it was received. The keys of the vault are inside, sealed for each device: this one opens its
+-- own envelope to read them, and keeps none in clear.
+CREATE TABLE keyring (
+    version INTEGER NOT NULL PRIMARY KEY,
+    epoch INTEGER NOT NULL,
+    -- Of [sealed]: what the next version must name.
+    sha256 BLOB NOT NULL CHECK (length(sha256) = 32),
+    sealed BLOB NOT NULL,
+    -- In milliseconds UTC.
+    accepted_at INTEGER NOT NULL
+);
+
+-- What the storage is to receive, in the order of [id], in one of two states. A change that waits names what changed, never its value: it is read
+-- when the entry is sealed. A sealed entry is sent again as it is until the storage has it. No [id] is given twice: a change made
+-- while the former one is being sealed takes another, and so is not lost.
+CREATE TABLE outbox (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    -- A change: the field [item] of the record, or the element [item] of its set.
+    record_id TEXT,
+    item TEXT,
+    is_element INTEGER,
+    -- An entry: its number among those of this device, its identifier and its bytes, encrypted.
+    counter INTEGER UNIQUE,
+    entry_id BLOB UNIQUE,
+    sealed BLOB,
+    -- In milliseconds UTC.
+    created_at INTEGER NOT NULL,
+    UNIQUE (record_id, is_element, item),
+    CHECK (
+        (record_id IS NOT NULL AND item IS NOT NULL AND is_element IS NOT NULL AND counter IS NULL AND entry_id IS NULL AND sealed IS NULL) OR
+        (record_id IS NULL AND item IS NULL AND is_element IS NULL AND counter IS NOT NULL AND entry_id IS NOT NULL AND length(entry_id) = 16 AND sealed IS NOT NULL)
+    )
+);
+
+-- How far this device read each storage. [position] is what the storage gave, opaque; no row until something was read.
+CREATE TABLE sync_cursor (
+    storage_id TEXT NOT NULL PRIMARY KEY,
+    position TEXT NOT NULL,
+    -- In milliseconds UTC.
+    updated_at INTEGER NOT NULL
+);
