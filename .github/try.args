@@ -1,0 +1,6 @@
+--continue
+:player:testAndroidHostTest
+--tests
+*SplitAudioConnectionsTest
+--info
+:app-tv:compileGithubDebugAndroidTestKotlin
