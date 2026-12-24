@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "the default table",
+      "file": {"format": 1, "overrides": [], "global": []},
+      "cells": [
+        {"context": "live", "key": 19, "gesture": "SHORT", "action": "PREVIOUS_CHANNEL", "protected": false},
+        {"context": "live", "key": 23, "gesture": "LONG", "action": "QUALITIES", "protected": false},
+        {"context": "live", "key": 4, "gesture": "DOUBLE", "action": "EXIT", "protected": false},
+        {"context": "live", "key": 4, "gesture": "LONG", "action": "QUIT", "protected": true, "choices": []},
+        {"context": "live.overlay", "key": 4, "gesture": "LONG", "action": "QUIT", "protected": true, "choices": []},
+        {"context": "guide", "key": 4, "gesture": "LONG", "action": "BACK_TO_LIVE", "protected": true, "choices": []},
+        {"context": "guide", "key": 4, "gesture": "SHORT", "action": "GO_BACK", "protected": true, "choices": []},
+        {"context": "live.channels", "key": 4, "gesture": "SHORT", "action": "GO_BACK", "protected": true, "choices": []},
+        {"context": "browse", "key": 19, "gesture": "SHORT", "action": "NAVIGATE", "protected": true, "choices": []},
+        {"context": "browse", "key": 23, "gesture": "LONG", "action": "MENU", "protected": false, "choices": [null, "NONE", "GO_BACK", "MENU"]},
+        {"context": "vod.browse", "key": 23, "gesture": "LONG", "action": "MENU", "protected": false},
+        {"context": "settings", "key": 183, "gesture": "SHORT", "action": "NAVIGATE", "protected": true, "choices": []},
+        {"context": "live", "key": 183, "gesture": "SHORT", "action": null, "protected": false},
+        {"context": "browse", "key": 7, "gesture": "SHORT", "action": null, "protected": false},
+        {"context": "vod.player", "key": 166, "gesture": "SHORT", "action": null, "protected": false},
+        {"context": "vod.player", "key": 10, "gesture": "SHORT", "action": "SEEK_TO_PERCENT", "protected": false, "choices": [null, "NONE", "PLAY_PAUSE", "SEEK_BACK", "SEEK_FORWARD", "SHOW_PLAYBACK_BAR", "MENU", "AUDIO_TRACK", "SUBTITLES", "STOP", "SEEK_TO_PERCENT"]},
+        {"context": "vod.player", "key": 183, "gesture": "SHORT", "action": null, "protected": false, "choices": [null, "NONE", "PLAY_PAUSE", "SEEK_BACK", "SEEK_FORWARD", "SHOW_PLAYBACK_BAR", "MENU", "AUDIO_TRACK", "SUBTITLES", "STOP"]},
+        {"context": "live.timeshift", "key": 4, "gesture": "SHORT", "action": "BACK_TO_LIVE", "protected": false},
+        {"context": "live.timeshift", "key": 183, "gesture": "SHORT", "action": null, "protected": false, "choices": [null, "NONE", "BACK_TO_LIVE", "PLAY_PAUSE", "SEEK_BACK", "SEEK_FORWARD", "SHOW_PLAYBACK_BAR", "MENU", "AUDIO_TRACK", "SUBTITLES", "STOP"]},
+        {"context": null, "key": 183, "gesture": "SHORT", "action": null, "protected": false},
+        {"context": null, "key": 4, "gesture": "LONG", "action": null, "protected": true, "choices": []},
+        {"context": null, "key": 19, "gesture": "SHORT", "action": null, "protected": false}
+      ]
+    },
+    {
+      "name": "a key set for every screen is that of a screen which would make nothing of it",
+      "file": {"format": 1, "overrides": [], "global": [{"key": 183, "gesture": "SHORT", "action": "LAST_CHANNEL"}, {"key": 184, "gesture": "SHORT", "action": "BACK_TO_LIVE"}]},
+      "cells": [
+        {"context": null, "key": 183, "gesture": "SHORT", "action": "LAST_CHANNEL", "protected": false},
+        {"context": "live", "key": 183, "gesture": "SHORT", "action": "LAST_CHANNEL", "protected": false},
+        {"context": "live.overlay", "key": 183, "gesture": "SHORT", "action": "LAST_CHANNEL", "protected": false},
+        {"context": "live.channels", "key": 183, "gesture": "SHORT", "action": null, "protected": false},
+        {"context": "guide", "key": 183, "gesture": "SHORT", "action": null, "protected": false},
+        {"context": "browse", "key": 183, "gesture": "SHORT", "action": null, "protected": false},
+        {"context": "vod.player", "key": 183, "gesture": "SHORT", "action": null, "protected": false},
+        {"context": "multiview", "key": 183, "gesture": "SHORT", "action": "LAST_CHANNEL", "protected": false},
+        {"context": "guide", "key": 7, "gesture": "SHORT", "action": "NUMBER_ENTRY", "protected": false},
+        {"context": "live", "key": 184, "gesture": "SHORT", "action": null, "protected": false},
+        {"context": "guide", "key": 184, "gesture": "SHORT", "action": "BACK_TO_LIVE", "protected": false},
+        {"context": "browse", "key": 184, "gesture": "SHORT", "action": "BACK_TO_LIVE", "protected": false}
+      ]
+    },
+    {
+      "name": "a screen has the keys of the one it comes from, but for its own",
+      "file": {"format": 1, "overrides": [{"context": "live", "key": 183, "gesture": "SHORT", "action": "GUIDE"}, {"context": "live", "key": 85, "gesture": "SHORT", "action": "NONE"}, {"context": "live.overlay", "key": 166, "gesture": "SHORT", "action": "SEARCH"}], "global": []},
+      "cells": [
+        {"context": "live", "key": 183, "gesture": "SHORT", "action": "GUIDE", "protected": false},
+        {"context": "live.overlay", "key": 183, "gesture": "SHORT", "action": "GUIDE", "protected": false},
+        {"context": "live", "key": 85, "gesture": "SHORT", "action": "NONE", "protected": false},
+        {"context": "live.overlay", "key": 85, "gesture": "SHORT", "action": "NONE", "protected": false},
+        {"context": "live", "key": 166, "gesture": "SHORT", "action": "NEXT_CHANNEL", "protected": false},
+        {"context": "live.overlay", "key": 166, "gesture": "SHORT", "action": "SEARCH", "protected": false},
+        {"context": "guide", "key": 183, "gesture": "SHORT", "action": null, "protected": false}
+      ]
+    },
+    {
+      "name": "a gesture takes the place of a shorter one, or never comes",
+      "file": {"format": 1, "overrides": [{"context": "live", "key": 183, "gesture": "LONG", "action": "GUIDE"}, {"context": "live.channels", "key": 19, "gesture": "LONG", "action": "GUIDE"}, {"context": "live.channels", "key": 20, "gesture": "DOUBLE", "action": "GUIDE"}], "global": []},
+      "cells": [
+        {"context": "live", "key": 183, "gesture": "LONG", "action": "GUIDE", "protected": false},
+        {"context": "live", "key": 183, "gesture": "SHORT", "action": "NONE", "protected": false},
+        {"context": "live.channels", "key": 19, "gesture": "LONG", "action": "GUIDE", "protected": false},
+        {"context": "live.channels", "key": 19, "gesture": "SHORT", "action": "NAVIGATE", "protected": true, "choices": []},
+        {"context": "live.channels", "key": 20, "gesture": "DOUBLE", "action": "NAVIGATE", "protected": false},
+        {"context": "live.channels", "key": 20, "gesture": "SHORT", "action": "NAVIGATE", "protected": true, "choices": []}
+      ]
+    }
+  ],
+  "refused": [
+    {"context": "browse", "key": 19, "gesture": "SHORT", "action": "GUIDE"},
+    {"context": "settings", "key": 183, "gesture": "SHORT", "action": "GUIDE"},
+    {"context": "live.channels", "key": 23, "gesture": "SHORT", "action": "MENU"}
+  ]
+}
