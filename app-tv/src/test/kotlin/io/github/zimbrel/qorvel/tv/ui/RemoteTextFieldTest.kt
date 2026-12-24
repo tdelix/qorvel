@@ -1,0 +1,120 @@
+package io.github.zimbrel.qorvel.tv.ui
+
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import io.github.zimbrel.qorvel.tv.ui.theme.QorvelTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** The on-screen keyboard closed by a key of its own, or by the Back that the system keeps since Android 16: the app is told of neither. */
+@OptIn(ExperimentalTestApi::class)
+@Config(qualifiers = "fr-w960dp-h540dp")
+@RunWith(RobolectricTestRunner::class)
+class RemoteTextFieldTest {
+
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private val state = TextFieldState()
+    private var isShown = false
+    private var asked = 0
+    private var sent = 0
+
+    private val keyboard = object : SoftwareKeyboardController {
+        override fun show() {
+            asked++
+        }
+
+        override fun hide() = Unit
+    }
+
+    @Before
+    fun show() {
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().get().setContent {
+            CompositionLocalProvider(LocalShowsKeyboard provides { _: View -> isShown }, LocalSoftwareKeyboardController provides keyboard) {
+                QorvelTheme { RemoteTextField(state, "Nom", onUp = { true }, onDown = { true }, onAction = { sent++ }, KeyboardOptions.Default) }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.waitForIdle()
+    }
+
+    private fun press(key: Key) {
+        compose.onNode(isFocused()).performKeyInput { pressKey(key) }
+        compose.waitForIdle()
+    }
+
+    /** Opened by OK, used for [text], with keys that go through the app or not, then closed. */
+    private fun typeThenClose(text: String, hasKeys: Boolean) {
+        press(Key.DirectionCenter)
+        isShown = true
+        if (hasKeys) press(Key.DirectionRight) else pass()
+        compose.runOnIdle { state.setTextAndPlaceCursorAtEnd(text) }
+        isShown = false
+    }
+
+    private fun pass() {
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+    }
+
+    /** Found closed by the very key that is to open it: nothing is drawn between the two. */
+    @Test
+    fun theFirstPressOpensAgainAKeyboardFoundClosed() {
+        for (key in listOf(Key.DirectionCenter, Key.Enter)) {
+            typeThenClose("half", hasKeys = true)
+            val before = asked
+            press(key)
+            assertTrue("$key", asked > before)
+            assertEquals("$key: half typed", 0, sent)
+        }
+    }
+
+    @Test
+    fun enterSendsNothingAfterAKeyboardThatNoKeyWentThrough() {
+        typeThenClose("half", hasKeys = false)
+        pass()
+        press(Key.Enter)
+        assertEquals("half typed", 0, sent)
+        isShown = true
+        pass()
+        press(Key.Enter)
+        assertEquals("it is open again: it is its action", 1, sent)
+    }
+
+    /** What takes the focus next would be pressed by the release. */
+    @Test
+    fun enterActsAsItIsLetGo() {
+        press(Key.Enter)
+        compose.onNode(isFocused()).performKeyInput { keyDown(Key.Enter) }
+        compose.waitForIdle()
+        assertEquals(0, sent)
+        compose.onNode(isFocused()).performKeyInput { keyUp(Key.Enter) }
+        compose.waitForIdle()
+        assertEquals(1, sent)
+    }
+}
