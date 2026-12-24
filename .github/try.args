@@ -1,0 +1,10 @@
+--continue
+:app-tv:testGithubDebugUnitTest
+--tests
+*LogoLoaderTest
+--tests
+*PosterLoaderTest
+--tests
+*MoviesWallTest
+--tests
+*MovieConnectionsTest
