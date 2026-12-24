@@ -1,0 +1,8 @@
+--continue
+:player:testDebugUnitTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*Relay*
+--tests
+*.player.*
+-Pqorvel.recordScreenshots
