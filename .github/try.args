@@ -1,0 +1,6 @@
+--continue
+:app-tv:testGithubDebugUnitTest
+--tests
+*PortalHlsZapTest
+--tests
+*.SettingsTest
