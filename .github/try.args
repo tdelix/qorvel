@@ -1,0 +1,11 @@
+--continue
+:app-tv:testGithubDebugUnitTest
+--tests
+*RemindersSettingTest
+--tests
+*GroupsSettingTest
+--tests
+*HiddenItemsTest
+--tests
+*.SettingsTest
+-Pqorvel.recordScreenshots
