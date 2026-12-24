@@ -1,0 +1,259 @@
+package io.github.zimbrel.qorvel.tv.movies
+
+import io.github.zimbrel.qorvel.core.resume.ResumeRule
+import io.github.zimbrel.qorvel.core.sources.MovieEntry
+import io.github.zimbrel.qorvel.tv.player.PlaybackEngine
+import io.github.zimbrel.qorvel.tv.player.PlaybackError
+import io.github.zimbrel.qorvel.tv.player.PlaybackState
+import io.github.zimbrel.qorvel.tv.player.StreamGate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+
+/** What the screen of a movie says. */
+enum class MovieScreenState {
+    OPENING, PLAYING, PAUSED, FAILED, ENDED,
+
+    /** Its source is being refreshed: it is closed meanwhile, and goes on after. */
+    REFRESHING,
+}
+
+/**
+ * Where a movie is, as its bar says.
+ *
+ * @param canMove whether it can be moved in; null until the stream and its server have told.
+ * @param aimsForward which way the viewer is going, null when not choosing where to go.
+ */
+data class MovieProgress(val positionMs: Long = 0, val durationMs: Long? = null, val canMove: Boolean? = null, val aimsForward: Boolean? = null) {
+    /** The viewer is still choosing where to go, [positionMs] being that place: nothing has been asked of the provider yet. */
+    val isAimed: Boolean get() = aimsForward != null
+}
+
+/**
+ * Plays [movie] on [engine], from [startMs] the first time, then from where it stopped each time it is run again (the app came back in
+ * front, or the viewer asks again after a failure): the stream is then opened once, at that position, with the connection of the stream
+ * before closed first, and [source] told where it stops as it plays. Everything it does lives in [run]: cancelled, it tells what is left to
+ * tell and nothing runs after. The caller stops and releases [engine].
+ *
+ * @param announcedMs as that of [MovieResumeRecorder]; null for what [source] knows of it, if anything.
+ */
+class MoviePlayback(
+    private val engine: PlaybackEngine<*>,
+    private val source: MoviePlayerSource,
+    private val movie: MovieEntry,
+    private val startMs: Long,
+    private val time: TimeSource = TimeSource.Monotonic,
+    private val announcedMs: Long? = null,
+) {
+    private val mutableState = MutableStateFlow(MovieScreenState.OPENING)
+    private val mutableProgress = MutableStateFlow(MovieProgress(startMs))
+    private val aim = MutableStateFlow<MovieAim?>(null)
+
+    /** Where the movie was last seen, null until it played. */
+    private var seenMs: Long? = null
+
+    /** What [seenMs] was as this run began: a notice in the place of the movie leaves it so. */
+    private var seenBeforeMs: Long? = null
+
+    /** How long the movie that runs was said to be, null when unknown. */
+    private var expectedMs: Long? = null
+
+    /** Whether [source] was told anything since the movie was opened: until then, what it keeps is older than what was seen here. */
+    private var isTold = false
+
+    /** Whether it was last near its start: what [source] keeps of it is elsewhere, and is not where the viewer is. */
+    private var isHardlyBegun = false
+
+    val state: StateFlow<MovieScreenState> = mutableState
+
+    /** What stopped the movie from opening, when it could not be given an address. */
+    private var openFailure: Exception? = null
+
+    /** Whether the movie failed because of an engine that does not answer, and what the viewer is to do about it; null for any other failure. */
+    val stuck: Stuck?
+        get() = when {
+            openFailure is StreamGate.StillOpenForGoodException -> Stuck.QUIT
+            else -> when ((engine.state.value as? PlaybackState.Failed)?.error) {
+                PlaybackError.STUCK -> Stuck.CHANGE_OR_QUIT
+                PlaybackError.STUCK_FOR_GOOD -> Stuck.QUIT
+                else -> null
+            }
+        }
+
+    /** What the viewer is to do once libVLC does not answer: change, or quit and open the app again. */
+    enum class Stuck { CHANGE_OR_QUIT, QUIT }
+
+    /** Read again twice a second while it runs, and at once when the viewer moves. */
+    val progress: StateFlow<MovieProgress> = mutableProgress
+
+    /** Opens the movie and follows it until cancelled. */
+    suspend fun run() = coroutineScope {
+        mutableState.value = MovieScreenState.OPENING
+        openFailure = null
+        aim.value = null
+        val seen = seenMs
+        val from = when {
+            seen == null -> startMs
+            isTold && !isHardlyBegun -> source.resumeOf(movie)?.positionMs ?: seen
+            else -> seen
+        }
+        mutableProgress.value = MovieProgress(from)
+        val item = try {
+            source.itemOf(movie, from)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            openFailure = e
+            mutableState.value = MovieScreenState.FAILED
+            return@coroutineScope
+        }
+        seenBeforeMs = seen
+        expectedMs = announcedMs ?: source.announcedOf(movie)
+        val shown = MutableStateFlow<MovieEntry?>(null)
+        val recorder = MovieResumeRecorder(engine, shown, time,
+            write = { of, positionMs, durationMs -> source.keep(of, positionMs, durationMs); isTold = true; isHardlyBegun = false },
+            seen = { source.seen(it); isTold = true; isHardlyBegun = false },
+            hardlyBegun = { isHardlyBegun = true },
+            announcedMs = expectedMs,
+            // Glances of one opening add up: they are counted from where it was opened, not from where this run begins.
+            glancedFrom = startMs.takeIf { !isTold },
+        )
+        launch { follow() }
+        // The movie is named once its item is prepared, as the recorder wants it.
+        engine.prepare(item)
+        shown.value = movie
+        engine.play()
+        launch { aim.collectLatest { if (it != null) go(it, recorder) } }
+        try {
+            launch {
+                while (true) {
+                    see()
+                    delay(SEEN_EVERY)
+                }
+            }
+            recorder.run()
+        } finally {
+            see()
+        }
+    }
+
+    /** Closes the movie while its source is refreshed, once [run] was cancelled: run again, it goes on from where it was. */
+    fun setAside() {
+        engine.stop()
+        mutableState.value = MovieScreenState.REFRESHING
+    }
+
+    private suspend fun follow() {
+        engine.state.collect { state ->
+            mutableState.value = when (state) {
+                PlaybackState.Playing -> MovieScreenState.PLAYING
+                PlaybackState.Paused, PlaybackState.Interrupted -> MovieScreenState.PAUSED
+                is PlaybackState.Failed -> MovieScreenState.FAILED
+                PlaybackState.Idle -> if (mutableState.value == MovieScreenState.PLAYING || mutableState.value == MovieScreenState.PAUSED) MovieScreenState.ENDED else mutableState.value
+                else -> if (mutableState.value == MovieScreenState.PLAYING) MovieScreenState.OPENING else mutableState.value
+            }
+        }
+    }
+
+    private fun see() {
+        val state = engine.state.value
+        if (state == PlaybackState.Idle || state is PlaybackState.Failed) return
+        if (state != PlaybackState.Preparing) sawAt(engine.positionMs)
+        val aimed = aim.value
+        mutableProgress.value = MovieProgress(aimed?.positionMs ?: engine.positionMs, engine.durationMs, engine.isSeekable, aimed?.isForward)
+    }
+
+    /** Where a notice is tells nothing of the movie. Its length may come late: what was seen of it by then is taken back. */
+    private fun sawAt(positionMs: Long) {
+        seenMs = if (ResumeRule.isStandIn(engine.durationMs, expectedMs)) seenBeforeMs else positionMs
+    }
+
+    /** One move once the viewer stops choosing, whatever the presses that led there: each one is a request to the provider. */
+    private suspend fun go(to: MovieAim, recorder: MovieResumeRecorder<MovieEntry>) {
+        delay(SETTLED_AFTER)
+        engine.seekTo(to.positionMs)
+        sawAt(to.positionMs)
+        recorder.moved(to.positionMs)
+        if (aim.compareAndSet(to, null)) see()
+    }
+
+    /** The key of play and pause: pauses what plays, plays what is paused. */
+    fun toggle() {
+        when (engine.state.value) {
+            PlaybackState.Playing, PlaybackState.Held -> engine.pause()
+            PlaybackState.Paused, PlaybackState.Interrupted -> engine.play()
+            else -> Unit
+        }
+    }
+
+    /** The key that only plays, or only pauses. */
+    fun play(isWanted: Boolean) {
+        val plays = engine.state.value.let { it == PlaybackState.Playing || it == PlaybackState.Held }
+        if (plays != isWanted) toggle()
+    }
+
+    /** Aims further on, or further back: by steps that grow as they follow one another the same way. [isHeld] when the key repeats by itself. */
+    fun move(forward: Boolean, isHeld: Boolean = false) = move(forward, isHeld, grows = true)
+
+    /** The button that goes ten seconds further on, or further back, however many times it is pressed. */
+    fun skip(forward: Boolean) = move(forward, isHeld = false, grows = false)
+
+    private fun move(forward: Boolean, isHeld: Boolean, grows: Boolean) {
+        val length = length() ?: return
+        val before = aim.value
+        if (isHeld && before != null && before.at.elapsedNow() < HELD_EVERY) return
+        val from = before?.positionMs ?: engine.positionMs
+        val steps = if (grows && before?.isForward == forward) before.steps else 0
+        val last = lastOf(length)
+        val to = if (forward) (from + stepOf(steps)).coerceAtMost(maxOf(last, from)) else (from - stepOf(steps)).coerceAtLeast(0)
+        // At either end already.
+        if (before == null && to == from) return
+        aimAt(MovieAim(to, forward, if (grows) steps + 1 else 0, time.markNow()))
+    }
+
+    /** Aims at [tenths] tenths of the movie. */
+    fun moveTo(tenths: Int) {
+        val length = length() ?: return
+        val to = (length * tenths / 10).coerceAtMost(lastOf(length))
+        aimAt(MovieAim(to, isForward = to >= engine.positionMs, steps = 0, time.markNow()))
+    }
+
+    private fun aimAt(to: MovieAim) {
+        aim.value = to
+        see()
+    }
+
+    /** How long the movie is, null while it cannot be moved in. */
+    private fun length(): Long? = engine.durationMs?.takeIf { engine.isSeekable == true && engine.state.value.let { it != PlaybackState.Idle && it !is PlaybackState.Failed } }
+
+    /** Never so near the end that the movie would close at once. */
+    private fun lastOf(length: Long) = (length - BEFORE_THE_END_MS).coerceAtLeast(0)
+
+    /** Where the viewer is going, after so many [steps] one way: none where the place was named. */
+    private class MovieAim(val positionMs: Long, val isForward: Boolean, val steps: Int, val at: TimeMark)
+
+    internal companion object {
+        /** How long after the last press the movie goes there. */
+        val SETTLED_AFTER = 800.milliseconds
+        private val SEEN_EVERY = 500.milliseconds
+
+        /** A held key repeats some twenty times a second: this pace can be read. */
+        private val HELD_EVERY = 250.milliseconds
+        private const val BEFORE_THE_END_MS = 10_000L
+
+        /** How far the step after [steps] others goes: ten seconds at first, two minutes in the end. */
+        internal fun stepOf(steps: Int): Long = when {
+            steps < 4 -> 10_000
+            steps < 8 -> 30_000
+            steps < 14 -> 60_000
+            else -> 120_000
+        }
+    }
+}
