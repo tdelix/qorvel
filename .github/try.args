@@ -1,0 +1,10 @@
+--continue
+:app-tv:testGithubDebugUnitTest
+--tests
+*.vault.RestoreTest
+--tests
+*VaultScreenTest
+--tests
+*NewVaultTest
+--tests
+*VaultHostTest
