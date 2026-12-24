@@ -1,0 +1,3 @@
+:player:testAndroidHostTest
+--tests
+*LibVlcPlaybackEngineTest.aDirectStreamLeftWhile*
