@@ -1,0 +1,4 @@
+:app-tv:compileGithubDebugAndroidTestKotlin
+:player:testAndroidHostTest
+--tests
+*Media3PlaybackEngineContractTest*
