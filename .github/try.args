@@ -1,0 +1,15 @@
+:player:testAndroidHostTest
+:player:jvmTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*LibVlcPlaybackEngine*
+--tests
+*StreamGateTest*
+--tests
+*SwitchingEngine*
+--tests
+*QuitProcessTest*
+--tests
+*MoviePlaybackTest*
+--tests
+*PlaybackErrorTest*
