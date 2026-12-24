@@ -1,0 +1,6 @@
+--continue
+:core:jvmTest
+--tests
+*XmltvReaderTest*
+--tests
+*GuideImporterTest*
