@@ -1,0 +1,4 @@
+--continue
+:server:test
+:spec-store:test
+:sync-client:test
