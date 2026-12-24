@@ -1,0 +1,10 @@
+-- Fictitious table; both UPSERT forms need SQLite 3.24.
+CREATE TABLE sample (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL);
+
+replaceValue:
+INSERT INTO sample (key, value) VALUES (?, ?)
+ON CONFLICT (key) DO UPDATE SET value = excluded.value;
+
+keepValue:
+INSERT INTO sample (key, value) VALUES (?, ?)
+ON CONFLICT DO NOTHING;
