@@ -1,0 +1,4 @@
+--continue
+:player:testAndroidHostTest
+--tests
+*FilmOpeningBench

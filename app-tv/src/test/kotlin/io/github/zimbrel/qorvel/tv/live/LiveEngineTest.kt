@@ -1,0 +1,173 @@
+package io.github.zimbrel.qorvel.tv.live
+
+import android.database.sqlite.SQLiteDiskIOException
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
+import androidx.media3.exoplayer.RenderersFactory
+import androidx.test.core.app.ApplicationProvider
+import io.github.zimbrel.qorvel.core.db.DeviceSettingStore
+import io.github.zimbrel.qorvel.core.device.RenderLevel
+import io.github.zimbrel.qorvel.core.device.RenderLevelStore
+import io.github.zimbrel.qorvel.core.device.RenderSetting
+import io.github.zimbrel.qorvel.core.profile.ProfileStore
+import io.github.zimbrel.qorvel.tv.AppGraph
+import io.github.zimbrel.qorvel.tv.NoRefreshTasks
+import io.github.zimbrel.qorvel.tv.SecondGraphContext
+import io.github.zimbrel.qorvel.tv.player.media3.LightRenderersFactory
+import io.github.zimbrel.qorvel.tv.player.media3.RealPacePlayers
+import io.github.zimbrel.qorvel.tv.sources.SourceTestApp
+import io.github.zimbrel.qorvel.tv.ui.language.TrackLanguages
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+/** The engine of the live screen, as the app makes it for the profile in use. */
+@OptIn(UnstableApi::class)
+@Config(qualifiers = "fr-rBE")
+@RunWith(RobolectricTestRunner::class)
+class LiveEngineTest {
+
+    @get:Rule
+    val app = SourceTestApp()
+
+    @Test
+    fun withoutAChoiceTheAudioIsInTheLanguageOfTheInterfaceThenOfTheDevice() {
+        val graph = app.start()
+        runBlocking { graph.database.await() }
+        assertEquals(TrackLanguages(audio = listOf("fr-BE"), subtitles = null), graph.trackLanguages())
+
+        runBlocking { graph.chooseLanguage("nl").await() }
+        assertEquals(TrackLanguages(audio = listOf("nl", "fr-BE"), subtitles = null), graph.trackLanguages())
+
+        runBlocking { graph.chooseLanguage("fr-BE").await() }
+        assertEquals(TrackLanguages(audio = listOf("fr-BE"), subtitles = null), graph.trackLanguages())
+        graph.withPlayer { player ->
+            assertEquals(listOf("fr-be"), player.trackSelectionParameters.preferredAudioLanguages)
+            assertTrue(player.trackSelectionParameters.usePreferredTextLanguagesAndRoleFlagsFromCaptioningManager)
+        }
+    }
+
+    @Test
+    fun whatTheProfileChoseGoesBeforeAnyStreamIsPrepared() {
+        val graph = app.start()
+        runBlocking {
+            val profiles = ProfileStore(graph.database.await(), graph.clock)
+            profiles.setTrackLanguages(profiles.current().id, audio = listOf("nl", "en"), subtitles = listOf("de"))
+            graph.chooseLanguage("es").await()
+        }
+
+        assertEquals(TrackLanguages(audio = listOf("nl", "en"), subtitles = listOf("de")), graph.trackLanguages())
+        graph.withPlayer { player ->
+            assertEquals(listOf("nl", "en"), player.trackSelectionParameters.preferredAudioLanguages)
+            assertEquals(listOf("de"), player.trackSelectionParameters.preferredTextLanguages)
+            assertFalse(player.trackSelectionParameters.usePreferredTextLanguagesAndRoleFlagsFromCaptioningManager)
+        }
+    }
+
+    @Test
+    fun aProfileThatWantsNoLanguageGetsNone() {
+        val graph = app.start()
+        runBlocking {
+            val profiles = ProfileStore(graph.database.await(), graph.clock)
+            profiles.setTrackLanguages(profiles.current().id, audio = emptyList(), subtitles = emptyList())
+            graph.chooseLanguage(null).await()
+        }
+        assertEquals(TrackLanguages(audio = emptyList(), subtitles = emptyList()), graph.trackLanguages())
+    }
+
+    @Test
+    fun theLevelOfTheDeviceIsKnownToTheDecodersBeforeAnyStreamIsAskedFor() {
+        val graph = app.start()
+        val store = runBlocking { RenderLevelStore(DeviceSettingStore(graph.database.await(), graph.clock), Dispatchers.IO) }
+        val renderers = graph.renderers()
+        assertFalse(renderers.isLight())
+
+        runBlocking {
+            store.saveMeasuredLevel(RenderLevel.LIGHT)
+            graph.beforePlaying()
+        }
+        assertTrue(renderers.isLight())
+
+        // Read again by the screens, as when the user changes it.
+        runBlocking {
+            store.saveSetting(RenderSetting.RICH)
+            graph.renderLevel()
+        }
+        assertFalse(renderers.isLight())
+    }
+
+    /** The middle level then stands for the one of the device, until that one is read. */
+    @Test
+    fun aLevelThatCouldNotBeReadIsAskedForAgain() {
+        var failures = 1
+        val graph = AppGraph(
+            SecondGraphContext(), Dispatchers.IO, Clock.System, Instant.fromEpochSeconds(0), "light-level.db",
+            openDriver = { if (failures-- > 0) throw SQLiteDiskIOException("fictive") else it.createDriver() },
+            refreshTasks = { _, _ -> NoRefreshTasks },
+        )
+        runBlocking { graph.beforePlaying() }
+        assertNull(graph.lastRenderLevel)
+
+        runBlocking { graph.beforePlaying() }
+        assertEquals(RenderLevel.STANDARD, graph.lastRenderLevel)
+        graph.close()
+    }
+
+    @Test
+    fun itsPlayerStartsAsALiveChannelShould() {
+        val graph = app.start()
+        runBlocking { graph.database.await() }
+        lateinit var given: LoadControl
+        RealPacePlayers().use { players ->
+            graph.liveEngine(ApplicationProvider.getApplicationContext()) { context, _, loadControl -> players.create(context).also { given = loadControl } }.release()
+        }
+        assertTrue(given.starts(loadedMs = LIVE_START_MS))
+    }
+
+    /** The player stops the stream before without waiting: a portal asked meanwhile would count it with the next. */
+    @Test
+    fun noAddressIsAskedWhileTheStreamBeforeIsStillOpen() {
+        val graph = app.start()
+        runBlocking { graph.database.await() }
+        val before = graph.streamGate.ticket()
+        graph.streamGate.enter(before)
+        val asked = CountDownLatch(1)
+        thread {
+            runBlocking { graph.beforePlaying() }
+            asked.countDown()
+        }
+        assertFalse("asked beside an open stream", asked.await(300, TimeUnit.MILLISECONDS))
+
+        graph.streamGate.leave(before)
+        assertTrue(asked.await(5, TimeUnit.SECONDS))
+    }
+
+    /** Those the app gives its player. */
+    private fun AppGraph.renderers(): LightRenderersFactory = RealPacePlayers().use { players ->
+        lateinit var renderers: RenderersFactory
+        liveEngine(ApplicationProvider.getApplicationContext()) { context, given, _ -> players.create(context).also { renderers = given } }.release()
+        renderers as LightRenderersFactory
+    }
+
+    private fun AppGraph.withPlayer(check: (ExoPlayer) -> Unit) = RealPacePlayers().use { players ->
+        lateinit var player: ExoPlayer
+        val engine = liveEngine(ApplicationProvider.getApplicationContext()) { context, _, _ -> players.create(context).also { player = it } }
+        check(player)
+        engine.release()
+    }
+}
