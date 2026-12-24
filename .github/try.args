@@ -1,0 +1,6 @@
+--continue
+:player:testAndroidHostTest
+--tests
+*KeptOpeningMoveTest
+--tests
+*KeepingDataSourceTest
