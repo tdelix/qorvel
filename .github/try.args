@@ -1,0 +1,14 @@
+:shared:jvmTest
+:shared:jsNodeTest
+:core:jvmTest
+--tests
+*core.remote.*
+:app-tv:testGithubDebugUnitTest
+--tests
+*tv.remote.*
+--tests
+*RemoteTable*
+--tests
+*RemoteFile*
+--tests
+*Gesture*
