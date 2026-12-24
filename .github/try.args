@@ -1,0 +1,9 @@
+--continue
+:core:jvmTest
+--tests
+*XtreamSeriesReaderTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*SeriesEpisodesTest
+--tests
+*SeriesScreenTest
