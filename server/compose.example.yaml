@@ -1,0 +1,52 @@
+# `docker compose -f server/compose.example.yaml up -d` from the root of the repository, once the image is built (see server/Dockerfile).
+# The server listens on the loopback of the machine only, in clear: HTTPS is the job of the reverse proxy in front of it, which
+# forwards to 127.0.0.1:8080. A reverse proxy on another machine cannot reach it there: see server/README.md, two lines change.
+#
+# No secret here. Without a code of your own the server draws one at its first start and writes it to /data/creation-code in the volume
+# (mode 0600, readable by the server's user only); the log gives the path and never the code. Read it once:
+#   docker compose -f server/compose.example.yaml exec qorvel cat /data/creation-code
+# Only its hash is kept in the database. If the file is removed the code stays in force and cannot be read again: give another with
+# QORVEL_CREATION_CODE. To choose it yourself, either give it from your own environment (QORVEL_CREATION_CODE: ${QORVEL_CREATION_CODE}),
+# or mount a secret of Compose and point QORVEL_CREATION_CODE_FILE at it (/run/secrets/qorvel_creation_code), which keeps it out of
+# `docker inspect`. 12 characters at least. The variable comes before the file, the file before the drawn code.
+name: qorvel
+services:
+  qorvel:
+    image: qorvel-server
+    container_name: qorvel
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      QORVEL_MODULES: sync
+      # Whose word about the address of a visitor is believed: what a proxy on this machine looks like from the container, the gateway of
+      # the network below. Without it every device shares the address of the proxy, and its limits.
+      QORVEL_TRUSTED_PROXIES: 10.203.0.1
+      # What a vault may keep, and how many vaults: at most the one times the other on the disk.
+      # QORVEL_QUOTA_MIB: 1024
+      # QORVEL_MAX_VAULTS: 20
+      # Free space under which writes are refused (507) and the container is unhealthy. A volume smaller than that never takes a write: lower it.
+      # QORVEL_MIN_FREE_MIB: 512
+    volumes:
+      - qorvel-data:/data
+    # The server writes to /data and nowhere else. /tmp is in memory; SQLite unpacks its library there and loads it, hence exec.
+    read_only: true
+    tmpfs:
+      - /tmp:rw,exec,nosuid,nodev,size=32m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 256
+    # The server ends the requests under way and closes its database on SIGTERM.
+    stop_grace_period: 20s
+
+volumes:
+  qorvel-data:
+
+# A range of its own, so that the gateway is known in advance. Any free one does; the address above follows it.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.203.0.0/28
+          gateway: 10.203.0.1
