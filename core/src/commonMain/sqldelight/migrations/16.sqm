@@ -1,0 +1,9 @@
+-- Version 16 to 17: the adult channels and groups, by what the provider says and by their names. Those stored have what the provider
+-- said of them until ChannelClassifier reads their names, at the next start: it was never run with these words.
+
+ALTER TABLE channel ADD COLUMN adult_found INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE channel_import ADD COLUMN adult_found INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE provider_group ADD COLUMN adult INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE provider_group ADD COLUMN adult_found INTEGER NOT NULL DEFAULT 0;
+
+UPDATE channel SET adult_found = adult;
