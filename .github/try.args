@@ -1,0 +1,16 @@
+:player:testAndroidHostTest
+--tests
+*LibVlcPlaybackEngineTest*
+:player:jvmTest
+--tests
+*SwitchingEngineTest*
+:app-tv:testGithubDebugUnitTest
+--tests
+*QuitSignalTest*
+--tests
+*QualitySwitchTest*
+--tests
+*MoviePlayerScreenTest*
+:core:jvmTest
+--tests
+*GuideKilledMidSwapTest*
