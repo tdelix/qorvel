@@ -1,0 +1,939 @@
+{
+  "version": 1,
+  "about": "How the devices and the web merge what the user did. Written by hand, never from what an implementation answers. The batches of a merge give the same state in any order and however often. A text that holds credentials is in clear here.",
+  "clocks": {
+    "texts": [
+      {
+        "time": 1797069600000,
+        "counter": 42,
+        "device": "3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+        "text": "001797069600000:0000000042:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+      },
+      {"time": 0, "counter": 0, "device": "", "text": "000000000000000:0000000000:"},
+      {"time": 999999999999999, "counter": 2147483647, "device": "a:b", "text": "999999999999999:2147483647:a:b"}
+    ],
+    "ascending": [
+      "000000000000001:0000000009:z",
+      "000000000000002:0000000000:a",
+      "000000000000002:0000000000:b",
+      "000000000000002:0000000001:a",
+      "000000000000002:0000000001:📺",
+      "000000000000002:0000000001:Ａ",
+      "000000000000010:0000000000:a"
+    ],
+    "invalid": ["", "garbage", "12:3", "1:1:a", "00000000000000x:0000000001:a", "000000000000001:2147483648:a", "-00000000000001:0000000000:a"],
+    "steps": [
+      {"now": 10, "seen": [], "device": "me", "issued": "000000000000010:0000000000:me"},
+      {
+        "now": 10,
+        "seen": ["000000000000009:0000000005:me", "000000000000008:0000000007:other"],
+        "device": "me",
+        "issued": "000000000000010:0000000000:me"
+      },
+      {
+        "now": 10,
+        "seen": ["000000000000010:0000000002:me", "000000000000010:0000000005:other"],
+        "device": "me",
+        "issued": "000000000000010:0000000006:me"
+      },
+      {"now": 10, "seen": ["000000000000020:0000000003:other"], "device": "me", "issued": "000000000000020:0000000004:me"},
+      {"now": 10, "seen": ["000000000000010:2147483647:me"], "device": "me", "issued": "000000000000011:0000000000:me"},
+      {"now": 10, "seen": ["999999999999999:2147483647:other"], "device": "me", "issued": null}
+    ]
+  },
+  "merges": [
+    {
+      "name": "the latest write of a field stays",
+      "batches": [
+        {
+          "fields": [{"record": "channel_meta/S/one", "field": "name", "value": "old", "clock": "000000000000001:0000000009:a"}],
+          "entries": []
+        },
+        {
+          "fields": [{"record": "channel_meta/S/one", "field": "name", "value": "new", "clock": "000000000000002:0000000000:a"}],
+          "entries": []
+        }
+      ],
+      "fields": [{"record": "channel_meta/S/one", "field": "name", "value": "new", "clock": "000000000000002:0000000000:a"}],
+      "entries": [],
+      "present": {}
+    },
+    {
+      "name": "the counter tells two writes of one time",
+      "batches": [
+        {
+          "fields": [{"record": "channel_meta/S/one", "field": "name", "value": "old", "clock": "000000000000001:0000000001:b"}],
+          "entries": []
+        },
+        {
+          "fields": [{"record": "channel_meta/S/one", "field": "name", "value": "new", "clock": "000000000000001:0000000002:a"}],
+          "entries": []
+        }
+      ],
+      "fields": [{"record": "channel_meta/S/one", "field": "name", "value": "new", "clock": "000000000000001:0000000002:a"}],
+      "entries": [],
+      "present": {}
+    },
+    {
+      "name": "the device breaks a tie",
+      "batches": [
+        {
+          "fields": [{"record": "channel_meta/S/one", "field": "name", "value": "of a", "clock": "000000000000001:0000000000:a"}],
+          "entries": []
+        },
+        {
+          "fields": [{"record": "channel_meta/S/one", "field": "name", "value": "of b", "clock": "000000000000001:0000000000:b"}],
+          "entries": []
+        }
+      ],
+      "fields": [{"record": "channel_meta/S/one", "field": "name", "value": "of b", "clock": "000000000000001:0000000000:b"}],
+      "entries": [],
+      "present": {}
+    },
+    {
+      "name": "a cleared field wins over an older value, and stays written",
+      "batches": [
+        {
+          "fields": [{"record": "channel_meta/S/one", "field": "name", "value": "old", "clock": "000000000000001:0000000000:a"}],
+          "entries": []
+        },
+        {
+          "fields": [{"record": "channel_meta/S/one", "field": "name", "value": null, "clock": "000000000000002:0000000000:a"}],
+          "entries": []
+        }
+      ],
+      "fields": [{"record": "channel_meta/S/one", "field": "name", "value": null, "clock": "000000000000002:0000000000:a"}],
+      "entries": [],
+      "present": {}
+    },
+    {
+      "name": "at one clock value an integer wins over a cleared field",
+      "batches": [
+        {"fields": [{"record": "hidden/x", "field": "n", "value": null, "clock": "000000000000001:0000000000:a"}], "entries": []},
+        {"fields": [{"record": "hidden/x", "field": "n", "value": -1, "clock": "000000000000001:0000000000:a"}], "entries": []}
+      ],
+      "fields": [{"record": "hidden/x", "field": "n", "value": -1, "clock": "000000000000001:0000000000:a"}],
+      "entries": [],
+      "present": {}
+    },
+    {
+      "name": "at one clock value the greater integer wins, as numbers",
+      "batches": [
+        {"fields": [{"record": "r", "field": "n", "value": 9, "clock": "000000000000001:0000000000:a"}], "entries": []},
+        {"fields": [{"record": "r", "field": "n", "value": 10, "clock": "000000000000001:0000000000:a"}], "entries": []}
+      ],
+      "fields": [{"record": "r", "field": "n", "value": 10, "clock": "000000000000001:0000000000:a"}],
+      "entries": [],
+      "present": {}
+    },
+    {
+      "name": "at one clock value a text wins over an integer",
+      "batches": [
+        {"fields": [{"record": "r", "field": "n", "value": 7, "clock": "000000000000001:0000000000:a"}], "entries": []},
+        {"fields": [{"record": "r", "field": "n", "value": "", "clock": "000000000000001:0000000000:a"}], "entries": []}
+      ],
+      "fields": [{"record": "r", "field": "n", "value": "", "clock": "000000000000001:0000000000:a"}],
+      "entries": [],
+      "present": {}
+    },
+    {
+      "name": "at one clock value the greater text wins, by UTF-16 code units and not by code points",
+      "batches": [
+        {
+          "fields": [{"record": "channel_meta/S/one", "field": "name", "value": "📺", "clock": "000000000000001:0000000000:a"}],
+          "entries": []
+        },
+        {
+          "fields": [{"record": "channel_meta/S/one", "field": "name", "value": "Ａ", "clock": "000000000000001:0000000000:a"}],
+          "entries": []
+        }
+      ],
+      "fields": [{"record": "channel_meta/S/one", "field": "name", "value": "Ａ", "clock": "000000000000001:0000000000:a"}],
+      "entries": [],
+      "present": {}
+    },
+    {
+      "name": "the fields of a record are merged one by one",
+      "batches": [
+        {
+          "fields": [
+            {"record": "channel_meta/S/one", "field": "name", "value": "mine", "clock": "000000000000003:0000000000:a"},
+            {"record": "channel_meta/S/one", "field": "country", "value": "FR", "clock": "000000000000001:0000000000:a"}
+          ],
+          "entries": []
+        },
+        {
+          "fields": [
+            {"record": "channel_meta/S/one", "field": "name", "value": "theirs", "clock": "000000000000002:0000000000:b"},
+            {"record": "channel_meta/S/one", "field": "country", "value": "BE", "clock": "000000000000004:0000000000:b"}
+          ],
+          "entries": []
+        }
+      ],
+      "fields": [
+        {"record": "channel_meta/S/one", "field": "name", "value": "mine", "clock": "000000000000003:0000000000:a"},
+        {"record": "channel_meta/S/one", "field": "country", "value": "BE", "clock": "000000000000004:0000000000:b"}
+      ],
+      "entries": [],
+      "present": {}
+    },
+    {
+      "name": "the address of a source and what opens it are one field, of which the last one written stays whole",
+      "batches": [
+        {
+          "fields": [
+            {"record": "source/S", "field": "name", "value": "Panel", "clock": "000000000000001:0000000000:a"},
+            {"record": "source/S", "field": "access", "value": "XTREAM/http/first.invalid//first-user/first-pass", "clock": "000000000000001:0000000000:a"}
+          ],
+          "entries": []
+        },
+        {
+          "fields": [{"record": "source/S", "field": "access", "value": "XTREAM/http/second.invalid//second-user/second-pass", "clock": "000000000000002:0000000000:b"}],
+          "entries": []
+        },
+        {
+          "fields": [{"record": "source/S", "field": "access", "value": "XTREAM/http/first.invalid//first-user/later-pass", "clock": "000000000000003:0000000000:a"}],
+          "entries": []
+        }
+      ],
+      "fields": [
+        {"record": "source/S", "field": "name", "value": "Panel", "clock": "000000000000001:0000000000:a"},
+        {"record": "source/S", "field": "access", "value": "XTREAM/http/first.invalid//first-user/later-pass", "clock": "000000000000003:0000000000:a"}
+      ],
+      "entries": [],
+      "present": {}
+    },
+    {
+      "name": "a removal holds even when it comes before its addition",
+      "batches": [
+        {
+          "fields": [],
+          "entries": [{"record": "favorites/P", "element": "channel/S/one", "tag": "000000000000001:0000000000:a", "removedAt": 5}]
+        },
+        {
+          "fields": [],
+          "entries": [{"record": "favorites/P", "element": "channel/S/one", "tag": "000000000000001:0000000000:a", "removedAt": null}]
+        }
+      ],
+      "fields": [],
+      "entries": [{"record": "favorites/P", "element": "channel/S/one", "tag": "000000000000001:0000000000:a", "removedAt": 5}],
+      "present": {"favorites/P": []}
+    },
+    {
+      "name": "the later of two removals dates the tombstone",
+      "batches": [
+        {
+          "fields": [],
+          "entries": [{"record": "favorites/P", "element": "channel/S/one", "tag": "000000000000001:0000000000:a", "removedAt": 5}]
+        },
+        {
+          "fields": [],
+          "entries": [{"record": "favorites/P", "element": "channel/S/one", "tag": "000000000000001:0000000000:a", "removedAt": 9}]
+        }
+      ],
+      "fields": [],
+      "entries": [{"record": "favorites/P", "element": "channel/S/one", "tag": "000000000000001:0000000000:a", "removedAt": 9}],
+      "present": {"favorites/P": []}
+    },
+    {
+      "name": "an addition the removal had not seen keeps the element",
+      "batches": [
+        {
+          "fields": [],
+          "entries": [{"record": "favorites/P", "element": "channel/S/one", "tag": "000000000000001:0000000000:a", "removedAt": 9}]
+        },
+        {
+          "fields": [],
+          "entries": [
+            {"record": "favorites/P", "element": "channel/S/one", "tag": "000000000000001:0000000000:a", "removedAt": null},
+            {"record": "favorites/P", "element": "channel/S/one", "tag": "000000000000002:0000000000:b", "removedAt": null}
+          ]
+        }
+      ],
+      "fields": [],
+      "entries": [
+        {"record": "favorites/P", "element": "channel/S/one", "tag": "000000000000001:0000000000:a", "removedAt": 9},
+        {"record": "favorites/P", "element": "channel/S/one", "tag": "000000000000002:0000000000:b", "removedAt": null}
+      ],
+      "present": {"favorites/P": ["channel/S/one"]}
+    },
+    {
+      "name": "one element in two sets is removed from one alone",
+      "batches": [
+        {
+          "fields": [],
+          "entries": [
+            {"record": "favorites/P", "element": "channel/S/one", "tag": "000000000000001:0000000000:a", "removedAt": 3},
+            {"record": "hidden/P", "element": "channel/S/one", "tag": "000000000000001:0000000000:a", "removedAt": null}
+          ]
+        },
+        {
+          "fields": [],
+          "entries": [{"record": "favorites/P", "element": "channel/S/one", "tag": "000000000000001:0000000000:a", "removedAt": null}]
+        }
+      ],
+      "fields": [],
+      "entries": [
+        {"record": "favorites/P", "element": "channel/S/one", "tag": "000000000000001:0000000000:a", "removedAt": 3},
+        {"record": "hidden/P", "element": "channel/S/one", "tag": "000000000000001:0000000000:a", "removedAt": null}
+      ],
+      "present": {"favorites/P": [], "hidden/P": ["channel/S/one"]}
+    },
+    {
+      "name": "a deleted source takes away all that is about it, whenever it comes, and nothing else",
+      "batches": [
+        {
+          "fields": [
+            {"record": "channel_meta/S/one", "field": "name", "value": "gone", "clock": "000000000000009:0000000000:a"},
+            {"record": "channel_meta/T/S", "field": "name", "value": "kept", "clock": "000000000000001:0000000000:a"},
+            {"record": "source/S", "field": "name", "value": "gone", "clock": "000000000000009:0000000000:a"},
+            {"record": "history/P/S/one", "field": "watched_at", "value": 8, "clock": "000000000000009:0000000000:a"},
+            {"record": "resume/P/movie/S/one", "field": "position_ms", "value": 8, "clock": "000000000000009:0000000000:a"},
+            {"record": "resume/P/episode/S/K/e1", "field": "position_ms", "value": 8, "clock": "000000000000009:0000000000:a"},
+            {"record": "series_watched/P/S/K", "field": "last", "value": "8/e1", "clock": "000000000000009:0000000000:a"},
+            {"record": "episodes_seen/P/S/K", "field": "episode/e1", "value": 8, "clock": "000000000000009:0000000000:a"},
+            {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "start", "value": 8, "clock": "000000000000009:0000000000:a"},
+            {"record": "episodes_seen/P/T/S", "field": "episode/S", "value": 1, "clock": "000000000000001:0000000000:a"},
+            {"record": "profile/S", "field": "name", "value": "kept", "clock": "000000000000001:0000000000:a"},
+            {"record": "order/P/favorites", "field": "channel/S/one", "value": "V", "clock": "000000000000009:0000000000:a"},
+            {"record": "order/P/group/S/g", "field": "channel/T/x", "value": "V", "clock": "000000000000009:0000000000:a"},
+            {"record": "order/P/favorites", "field": "channel/T/S", "value": "V", "clock": "000000000000001:0000000000:a"},
+            {"record": "movie_category_meta/S/7", "field": "delivered_name", "value": "gone", "clock": "000000000000009:0000000000:a"},
+            {"record": "series_category_meta/T/S", "field": "delivered_name", "value": "kept", "clock": "000000000000001:0000000000:a"},
+            {"record": "order/P/movie_categories", "field": "movie_category/S/7", "value": "V", "clock": "000000000000009:0000000000:a"},
+            {"record": "order/P/series_categories", "field": "series_category/T/S", "value": "V", "clock": "000000000000001:0000000000:a"}
+          ],
+          "entries": []
+        },
+        {"fields": [], "entries": [{"record": "deleted_sources", "element": "S", "tag": "000000000000000:0000000000:", "removedAt": null}]},
+        {
+          "fields": [],
+          "entries": [
+            {"record": "favorites/P", "element": "channel/S/one", "tag": "000000000000009:0000000000:a", "removedAt": null},
+            {"record": "favorites/P", "element": "channel/T/S", "tag": "000000000000001:0000000000:a", "removedAt": null},
+            {"record": "playlist/P/L", "element": "channel/S/one", "tag": "000000000000009:0000000000:a", "removedAt": null},
+            {"record": "playlist/P/L", "element": "channel/T/S", "tag": "000000000000001:0000000000:a", "removedAt": null},
+            {"record": "variant/V", "element": "channel/S/one", "tag": "000000000000009:0000000000:a", "removedAt": null},
+            {"record": "variant/V", "element": "channel/T/S", "tag": "000000000000001:0000000000:a", "removedAt": 2},
+            {"record": "hidden/P", "element": "group/S/g", "tag": "000000000000001:0000000000:a", "removedAt": 2},
+            {"record": "hidden/P", "element": "country/S", "tag": "000000000000001:0000000000:a", "removedAt": null},
+            {"record": "hidden_categories/P", "element": "series_category/S/7", "tag": "000000000000009:0000000000:a", "removedAt": null},
+            {"record": "hidden_categories/P", "element": "movie_category/T/S", "tag": "000000000000001:0000000000:a", "removedAt": null}
+          ]
+        }
+      ],
+      "fields": [
+        {"record": "channel_meta/T/S", "field": "name", "value": "kept", "clock": "000000000000001:0000000000:a"},
+        {"record": "episodes_seen/P/T/S", "field": "episode/S", "value": 1, "clock": "000000000000001:0000000000:a"},
+        {"record": "profile/S", "field": "name", "value": "kept", "clock": "000000000000001:0000000000:a"},
+        {"record": "order/P/favorites", "field": "channel/T/S", "value": "V", "clock": "000000000000001:0000000000:a"},
+        {"record": "series_category_meta/T/S", "field": "delivered_name", "value": "kept", "clock": "000000000000001:0000000000:a"},
+        {"record": "order/P/series_categories", "field": "series_category/T/S", "value": "V", "clock": "000000000000001:0000000000:a"}
+      ],
+      "entries": [
+        {"record": "deleted_sources", "element": "S", "tag": "000000000000000:0000000000:", "removedAt": null},
+        {"record": "favorites/P", "element": "channel/T/S", "tag": "000000000000001:0000000000:a", "removedAt": null},
+        {"record": "playlist/P/L", "element": "channel/T/S", "tag": "000000000000001:0000000000:a", "removedAt": null},
+        {"record": "variant/V", "element": "channel/T/S", "tag": "000000000000001:0000000000:a", "removedAt": 2},
+        {"record": "hidden/P", "element": "country/S", "tag": "000000000000001:0000000000:a", "removedAt": null},
+        {"record": "hidden_categories/P", "element": "movie_category/T/S", "tag": "000000000000001:0000000000:a", "removedAt": null}
+      ],
+      "present": {"deleted_sources": ["S"], "favorites/P": ["channel/T/S"], "playlist/P/L": ["channel/T/S"], "variant/V": [], "hidden/P": ["country/S"], "hidden_categories/P": ["movie_category/T/S"]}
+    },
+    {
+      "name": "the deletion of a source is never undone",
+      "batches": [
+        {"fields": [], "entries": [{"record": "deleted_sources", "element": "S", "tag": "000000000000000:0000000000:", "removedAt": 9}]},
+        {
+          "fields": [{"record": "channel_meta/S/one", "field": "name", "value": "gone", "clock": "000000000000009:0000000000:a"}],
+          "entries": []
+        }
+      ],
+      "fields": [],
+      "entries": [{"record": "deleted_sources", "element": "S", "tag": "000000000000000:0000000000:", "removedAt": null}],
+      "present": {"deleted_sources": ["S"]}
+    },
+    {
+      "name": "a deleted profile takes away all that is its own or describes it, whenever it comes, and nothing else",
+      "batches": [
+        {
+          "fields": [
+            {"record": "profile/P", "field": "name", "value": "gone", "clock": "000000000000001:0000000000:a"},
+            {"record": "profile/Q", "field": "name", "value": "kept", "clock": "000000000000001:0000000000:a"},
+            {"record": "layout/P", "field": "ranking", "value": "country", "clock": "000000000000009:0000000000:a"},
+            {"record": "resume/P/episode/S/K/e1", "field": "position_ms", "value": 8, "clock": "000000000000009:0000000000:a"},
+            {"record": "series_watched/P/S/K", "field": "last", "value": "8/e1", "clock": "000000000000009:0000000000:a"},
+            {"record": "episodes_seen/P/S/K", "field": "episode/e1", "value": 8, "clock": "000000000000009:0000000000:a"},
+            {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "start", "value": 8, "clock": "000000000000009:0000000000:a"},
+            {"record": "episodes_seen/Q/P/K", "field": "episode/P", "value": 8, "clock": "000000000000009:0000000000:a"},
+            {"record": "history/Q/P/one", "field": "watched_at", "value": 8, "clock": "000000000000009:0000000000:a"},
+            {"record": "channel_meta/P/one", "field": "name", "value": "kept", "clock": "000000000000001:0000000000:a"}
+          ],
+          "entries": [
+            {"record": "favorites/P", "element": "channel/T/one", "tag": "000000000000009:0000000000:a", "removedAt": null},
+            {"record": "favorites/Q", "element": "channel/T/one", "tag": "000000000000009:0000000000:a", "removedAt": null}
+          ]
+        },
+        {"fields": [], "entries": [{"record": "deleted_profiles", "element": "P", "tag": "000000000000000:0000000000:", "removedAt": null}]},
+        {
+          "fields": [{"record": "profile/P", "field": "name", "value": "renamed later", "clock": "000000000000099:0000000000:b"}],
+          "entries": [{"record": "deleted_profiles", "element": "P", "tag": "000000000000000:0000000000:", "removedAt": 9}]
+        }
+      ],
+      "fields": [
+        {"record": "profile/Q", "field": "name", "value": "kept", "clock": "000000000000001:0000000000:a"},
+        {"record": "episodes_seen/Q/P/K", "field": "episode/P", "value": 8, "clock": "000000000000009:0000000000:a"},
+        {"record": "history/Q/P/one", "field": "watched_at", "value": 8, "clock": "000000000000009:0000000000:a"},
+        {"record": "channel_meta/P/one", "field": "name", "value": "kept", "clock": "000000000000001:0000000000:a"}
+      ],
+      "entries": [
+        {"record": "deleted_profiles", "element": "P", "tag": "000000000000000:0000000000:", "removedAt": null},
+        {"record": "favorites/Q", "element": "channel/T/one", "tag": "000000000000009:0000000000:a", "removedAt": null}
+      ],
+      "present": {"deleted_profiles": ["P"], "favorites/Q": ["channel/T/one"]}
+    },
+    {
+      "name": "the guides of a source are linked and unlinked one by one, and go with it",
+      "batches": [
+        {
+          "fields": [],
+          "entries": [
+            {"record": "source/S", "element": "epg_source/one", "tag": "000000000000001:0000000000:a", "removedAt": null},
+            {"record": "source/S", "element": "epg_source/two", "tag": "000000000000001:0000000000:a", "removedAt": null},
+            {"record": "source/T", "element": "epg_source/one", "tag": "000000000000001:0000000000:a", "removedAt": null}
+          ]
+        },
+        {"fields": [], "entries": [{"record": "source/S", "element": "epg_source/one", "tag": "000000000000001:0000000000:a", "removedAt": 5}]},
+        {
+          "fields": [],
+          "entries": [
+            {"record": "source/S", "element": "epg_source/three", "tag": "000000000000002:0000000000:b", "removedAt": null},
+            {"record": "deleted_sources", "element": "T", "tag": "000000000000000:0000000000:", "removedAt": null}
+          ]
+        }
+      ],
+      "fields": [],
+      "entries": [
+        {"record": "source/S", "element": "epg_source/one", "tag": "000000000000001:0000000000:a", "removedAt": 5},
+        {"record": "source/S", "element": "epg_source/two", "tag": "000000000000001:0000000000:a", "removedAt": null},
+        {"record": "source/S", "element": "epg_source/three", "tag": "000000000000002:0000000000:b", "removedAt": null},
+        {"record": "deleted_sources", "element": "T", "tag": "000000000000000:0000000000:", "removedAt": null}
+      ],
+      "present": {"source/S": ["epg_source/two", "epg_source/three"], "deleted_sources": ["T"]}
+    },
+    {
+      "name": "an episode finished on one device stays finished, whatever another stopped before without having said so",
+      "batches": [
+        {
+          "fields": [
+            {"record": "resume/P/episode/S/K/e1", "field": "position_ms", "value": 600000, "clock": "000000000000005:0000000000:b"},
+            {"record": "resume/P/episode/S/K/e1", "field": "stopped_at", "value": 5, "clock": "000000000000005:0000000000:b"}
+          ],
+          "entries": []
+        },
+        {
+          "fields": [
+            {"record": "resume/P/episode/S/K/e1", "field": "position_ms", "value": null, "clock": "000000000000009:0000000000:a"},
+            {"record": "episodes_seen/P/S/K", "field": "episode/e1", "value": 9, "clock": "000000000000009:0000000000:a"}
+          ],
+          "entries": []
+        }
+      ],
+      "fields": [
+        {"record": "resume/P/episode/S/K/e1", "field": "position_ms", "value": null, "clock": "000000000000009:0000000000:a"},
+        {"record": "resume/P/episode/S/K/e1", "field": "stopped_at", "value": 5, "clock": "000000000000005:0000000000:b"},
+        {"record": "episodes_seen/P/S/K", "field": "episode/e1", "value": 9, "clock": "000000000000009:0000000000:a"}
+      ],
+      "entries": [],
+      "present": {}
+    },
+    {
+      "name": "the last episode of a series is the one watched last, with its own date",
+      "batches": [
+        {
+          "fields": [
+            {"record": "series_watched/P/S/K", "field": "last", "value": "5/e1", "clock": "000000000000005:0000000000:a"}
+          ],
+          "entries": []
+        },
+        {
+          "fields": [
+            {"record": "series_watched/P/S/K", "field": "last", "value": "7/e2", "clock": "000000000000007:0000000000:b"}
+          ],
+          "entries": []
+        }
+      ],
+      "fields": [
+        {"record": "series_watched/P/S/K", "field": "last", "value": "7/e2", "clock": "000000000000007:0000000000:b"}
+      ],
+      "entries": [],
+      "present": {}
+    },
+    {
+      "name": "a series put back among those watched keeps its former date, and is there again",
+      "batches": [
+        {
+          "fields": [
+            {"record": "series_watched/P/S/K", "field": "last", "value": "5/e1", "clock": "000000000000005:0000000000:a"}
+          ],
+          "entries": []
+        },
+        {
+          "fields": [
+            {"record": "series_watched/P/S/K", "field": "last", "value": null, "clock": "000000000000007:0000000000:b"}
+          ],
+          "entries": []
+        },
+        {
+          "fields": [
+            {"record": "series_watched/P/S/K", "field": "last", "value": "5/e1", "clock": "000000000000008:0000000000:a"}
+          ],
+          "entries": []
+        }
+      ],
+      "fields": [
+        {"record": "series_watched/P/S/K", "field": "last", "value": "5/e1", "clock": "000000000000008:0000000000:a"}
+      ],
+      "entries": [],
+      "present": {}
+    },
+    {
+      "name": "the episodes seen on two devices are all seen",
+      "batches": [
+        {
+          "fields": [
+            {"record": "episodes_seen/P/S/K", "field": "episode/e1", "value": 5, "clock": "000000000000005:0000000000:a"},
+            {"record": "episodes_seen/P/S/K", "field": "episode/e2", "value": 6, "clock": "000000000000006:0000000000:a"}
+          ],
+          "entries": []
+        },
+        {
+          "fields": [
+            {"record": "episodes_seen/P/S/K", "field": "episode/e1", "value": 8, "clock": "000000000000008:0000000000:b"},
+            {"record": "episodes_seen/P/S/K", "field": "episode/access", "value": 7, "clock": "000000000000007:0000000000:b"}
+          ],
+          "entries": []
+        }
+      ],
+      "fields": [
+        {"record": "episodes_seen/P/S/K", "field": "episode/e2", "value": 6, "clock": "000000000000006:0000000000:a"},
+        {"record": "episodes_seen/P/S/K", "field": "episode/e1", "value": 8, "clock": "000000000000008:0000000000:b"},
+        {"record": "episodes_seen/P/S/K", "field": "episode/access", "value": 7, "clock": "000000000000007:0000000000:b"}
+      ],
+      "entries": [],
+      "present": {}
+    },
+    {
+      "name": "one programme to be told of on two devices is one reminder, and another at the same time is a second one",
+      "batches": [
+        {
+          "fields": [
+            {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "channel_key", "value": "one", "clock": "000000000000005:0000000000:a"},
+            {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "start", "value": 1797069600000, "clock": "000000000000005:0000000000:a"},
+            {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "stop", "value": 1797073200000, "clock": "000000000000005:0000000000:a"},
+            {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "title", "value": "News", "clock": "000000000000005:0000000000:a"},
+            {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "in_guide", "value": 1, "clock": "000000000000005:0000000000:a"},
+            {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "created_at", "value": 5, "clock": "000000000000005:0000000000:a"}
+          ],
+          "entries": []
+        },
+        {
+          "fields": [
+            {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "channel_key", "value": "one", "clock": "000000000000006:0000000000:b"},
+            {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "start", "value": 1797069600000, "clock": "000000000000006:0000000000:b"},
+            {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "stop", "value": 1797073200000, "clock": "000000000000006:0000000000:b"},
+            {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "title", "value": "News", "clock": "000000000000006:0000000000:b"},
+            {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "in_guide", "value": 1, "clock": "000000000000006:0000000000:b"},
+            {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "created_at", "value": 6, "clock": "000000000000006:0000000000:b"},
+            {"record": "reminder/P/S/a9e98f71d761670c5a02fa83f8a4a0a83ffa1666069621ad13e0803b9a29b749", "field": "channel_key", "value": "one", "clock": "000000000000005:0000000000:b"},
+            {"record": "reminder/P/S/a9e98f71d761670c5a02fa83f8a4a0a83ffa1666069621ad13e0803b9a29b749", "field": "start", "value": 1797069600000, "clock": "000000000000005:0000000000:b"},
+            {"record": "reminder/P/S/a9e98f71d761670c5a02fa83f8a4a0a83ffa1666069621ad13e0803b9a29b749", "field": "stop", "value": 1797073200000, "clock": "000000000000005:0000000000:b"},
+            {"record": "reminder/P/S/a9e98f71d761670c5a02fa83f8a4a0a83ffa1666069621ad13e0803b9a29b749", "field": "title", "value": "Weather", "clock": "000000000000005:0000000000:b"},
+            {"record": "reminder/P/S/a9e98f71d761670c5a02fa83f8a4a0a83ffa1666069621ad13e0803b9a29b749", "field": "in_guide", "value": 1, "clock": "000000000000005:0000000000:b"},
+            {"record": "reminder/P/S/a9e98f71d761670c5a02fa83f8a4a0a83ffa1666069621ad13e0803b9a29b749", "field": "created_at", "value": 5, "clock": "000000000000005:0000000000:b"}
+          ],
+          "entries": []
+        }
+      ],
+      "fields": [
+        {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "channel_key", "value": "one", "clock": "000000000000006:0000000000:b"},
+        {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "start", "value": 1797069600000, "clock": "000000000000006:0000000000:b"},
+        {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "stop", "value": 1797073200000, "clock": "000000000000006:0000000000:b"},
+        {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "title", "value": "News", "clock": "000000000000006:0000000000:b"},
+        {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "in_guide", "value": 1, "clock": "000000000000006:0000000000:b"},
+        {"record": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "field": "created_at", "value": 6, "clock": "000000000000006:0000000000:b"},
+        {"record": "reminder/P/S/a9e98f71d761670c5a02fa83f8a4a0a83ffa1666069621ad13e0803b9a29b749", "field": "channel_key", "value": "one", "clock": "000000000000005:0000000000:b"},
+        {"record": "reminder/P/S/a9e98f71d761670c5a02fa83f8a4a0a83ffa1666069621ad13e0803b9a29b749", "field": "start", "value": 1797069600000, "clock": "000000000000005:0000000000:b"},
+        {"record": "reminder/P/S/a9e98f71d761670c5a02fa83f8a4a0a83ffa1666069621ad13e0803b9a29b749", "field": "stop", "value": 1797073200000, "clock": "000000000000005:0000000000:b"},
+        {"record": "reminder/P/S/a9e98f71d761670c5a02fa83f8a4a0a83ffa1666069621ad13e0803b9a29b749", "field": "title", "value": "Weather", "clock": "000000000000005:0000000000:b"},
+        {"record": "reminder/P/S/a9e98f71d761670c5a02fa83f8a4a0a83ffa1666069621ad13e0803b9a29b749", "field": "in_guide", "value": 1, "clock": "000000000000005:0000000000:b"},
+        {"record": "reminder/P/S/a9e98f71d761670c5a02fa83f8a4a0a83ffa1666069621ad13e0803b9a29b749", "field": "created_at", "value": 5, "clock": "000000000000005:0000000000:b"}
+      ],
+      "entries": [],
+      "present": {}
+    },
+    {
+      "name": "what this version does not know is kept as it is",
+      "batches": [
+        {
+          "fields": [{"record": "later/S", "field": "x", "value": 1, "clock": "000000000000001:0000000000:a"}],
+          "entries": [{"record": "later/P", "element": "y", "tag": "000000000000001:0000000000:a", "removedAt": null}]
+        },
+        {"fields": [], "entries": []}
+      ],
+      "fields": [{"record": "later/S", "field": "x", "value": 1, "clock": "000000000000001:0000000000:a"}],
+      "entries": [{"record": "later/P", "element": "y", "tag": "000000000000001:0000000000:a", "removedAt": null}],
+      "present": {"later/P": ["y"]}
+    },
+    {
+      "name": "a deleted profile or source leaves the record of every device",
+      "batches": [
+        {
+          "fields": [
+            {"record": "device/11111111-2222-4333-8444-555555555555", "field": "set/idle_stop_hours", "value": 0, "clock": "000000000000005:0000000000:a"},
+            {"record": "device/11111111-2222-4333-8444-555555555555", "field": "set/engine.channel/T/one", "value": "libvlc", "clock": "000000000000005:0000000000:a"},
+            {"record": "device/11111111-2222-4333-8444-555555555555", "field": "own/layout/Q/ranking", "value": "country", "clock": "000000000000005:0000000000:a"},
+            {"record": "device/11111111-2222-4333-8444-555555555555", "field": "about/render_level", "value": "standard", "clock": "000000000000005:0000000000:a"},
+            {"record": "device/11111111-2222-4333-8444-555555555555", "field": "set/engine.channel/S/one", "value": "libvlc", "clock": "000000000000005:0000000000:a"},
+            {"record": "device/11111111-2222-4333-8444-555555555555", "field": "ack/set/engine.channel/S/one", "value": "000000000000005:0000000000:a/applied", "clock": "000000000000005:0000000000:a"},
+            {"record": "device/11111111-2222-4333-8444-555555555555", "field": "own/layout/P/ranking", "value": "country", "clock": "000000000000005:0000000000:a"},
+            {"record": "device/11111111-2222-4333-8444-555555555555", "field": "own/profile/P/accent", "value": "#102030", "clock": "000000000000005:0000000000:a"},
+            {"record": "device/11111111-2222-4333-8444-555555555555", "field": "ack/own/profile/P/accent", "value": "000000000000005:0000000000:a/refused", "clock": "000000000000005:0000000000:a"}
+          ],
+          "entries": []
+        },
+        {
+          "fields": [],
+          "entries": [
+            {"record": "deleted_profiles", "element": "P", "tag": "000000000000009:0000000000:a", "removedAt": null},
+            {"record": "deleted_sources", "element": "S", "tag": "000000000000009:0000000000:a", "removedAt": null}
+          ]
+        },
+        {
+          "fields": [
+            {"record": "device/11111111-2222-4333-8444-555555555555", "field": "set/engine.channel/S/two", "value": "media3", "clock": "000000000000012:0000000000:b"},
+            {"record": "device/11111111-2222-4333-8444-555555555555", "field": "own/profile/P/background", "value": "night", "clock": "000000000000012:0000000000:b"}
+          ],
+          "entries": []
+        }
+      ],
+      "fields": [
+        {"record": "device/11111111-2222-4333-8444-555555555555", "field": "set/idle_stop_hours", "value": 0, "clock": "000000000000005:0000000000:a"},
+        {"record": "device/11111111-2222-4333-8444-555555555555", "field": "set/engine.channel/T/one", "value": "libvlc", "clock": "000000000000005:0000000000:a"},
+        {"record": "device/11111111-2222-4333-8444-555555555555", "field": "own/layout/Q/ranking", "value": "country", "clock": "000000000000005:0000000000:a"},
+        {"record": "device/11111111-2222-4333-8444-555555555555", "field": "about/render_level", "value": "standard", "clock": "000000000000005:0000000000:a"}
+      ],
+      "entries": [
+        {"record": "deleted_profiles", "element": "P", "tag": "000000000000009:0000000000:a", "removedAt": null},
+        {"record": "deleted_sources", "element": "S", "tag": "000000000000009:0000000000:a", "removedAt": null}
+      ],
+      "present": {"deleted_profiles": ["P"], "deleted_sources": ["S"]}
+    },
+    {
+      "name": "a setting of one device is of no other, and says which write it treated",
+      "batches": [
+        {
+          "fields": [
+            {"record": "device/11111111-2222-4333-8444-555555555555", "field": "set/idle_stop_hours", "value": 2, "clock": "000000000000005:0000000000:a"},
+            {"record": "device/66666666-7777-4888-9999-aaaaaaaaaaaa", "field": "set/idle_stop_hours", "value": 8, "clock": "000000000000009:0000000000:a"}
+          ],
+          "entries": []
+        },
+        {
+          "fields": [
+            {"record": "device/11111111-2222-4333-8444-555555555555", "field": "set/idle_stop_hours", "value": 4, "clock": "000000000000006:0000000000:b"}
+          ],
+          "entries": []
+        },
+        {
+          "fields": [
+            {"record": "device/11111111-2222-4333-8444-555555555555", "field": "ack/set/idle_stop_hours", "value": "000000000000006:0000000000:b/applied", "clock": "000000000000007:0000000000:c"}
+          ],
+          "entries": []
+        }
+      ],
+      "fields": [
+        {"record": "device/11111111-2222-4333-8444-555555555555", "field": "set/idle_stop_hours", "value": 4, "clock": "000000000000006:0000000000:b"},
+        {"record": "device/11111111-2222-4333-8444-555555555555", "field": "ack/set/idle_stop_hours", "value": "000000000000006:0000000000:b/applied", "clock": "000000000000007:0000000000:c"},
+        {"record": "device/66666666-7777-4888-9999-aaaaaaaaaaaa", "field": "set/idle_stop_hours", "value": 8, "clock": "000000000000009:0000000000:a"}
+      ],
+      "entries": [],
+      "present": {}
+    }
+  ],
+  "accesses": {
+    "texts": [
+      {
+        "type": "M3U", "scheme": "https", "host": "example.invalid", "basePath": "", "secrets": {"list_url": "https://example.invalid/get?key=a%20b"},
+        "text": "M3U/https/example.invalid//https:%2F%2Fexample.invalid%2Fget?key=a%2520b"
+      },
+      {
+        "type": "M3U", "scheme": "http", "host": null, "basePath": "", "secrets": {"list_url": "file:fictive"},
+        "text": "M3U/http///file:fictive"
+      },
+      {
+        "type": "XTREAM", "scheme": "http", "host": "example.invalid:8080", "basePath": "/panel", "secrets": {"username": "fictive/user", "password": ""},
+        "text": "XTREAM/http/example.invalid:8080/%2Fpanel/fictive%2Fuser/"
+      },
+      {
+        "type": "STALKER", "scheme": "http", "host": "example.invalid", "basePath": "/c", "secrets": {"mac": "00:1A:79:00:00:00", "serial_number": "1"},
+        "text": "STALKER/http/example.invalid/%2Fc/00:1A:79:00:00:00/1"
+      }
+    ],
+    "invalid": [
+      "", "garbage", "M3U/http/example.invalid/", "M3U/http/example.invalid//", "XTREAM/http/example.invalid//user", "XTREAM/http///user/pass",
+      "XTREAM/http/example.invalid//user/pass/more", "XTREAM/http/example.invalid//user/pa%7Fss", "LATER/http/example.invalid//user/pass"
+    ]
+  },
+  "identifiers": {
+    "items": [
+      {"text": "channel/S/t:one", "type": "channel", "parts": ["S", "t:one"]},
+      {"text": "channel/S/t:a%2Fb%25", "type": "channel", "parts": ["S", "t:a/b%"]},
+      {"text": "channel/S/%252F", "type": "channel", "parts": ["S", "%2F"]},
+      {"text": "group/S/FR| SPORTS", "type": "group", "parts": ["S", "FR| SPORTS"]},
+      {"text": "group/S/", "type": "group", "parts": ["S", ""]},
+      {"text": "movie_category/S/a%2Fb", "type": "movie_category", "parts": ["S", "a/b"]},
+      {"text": "series_category/S/21", "type": "series_category", "parts": ["S", "21"]},
+      {"text": "country/BE", "type": "country", "parts": ["BE"]},
+      {"text": "country/", "type": "country", "parts": [null]},
+      {"text": "theme/sport", "type": "theme", "parts": ["sport"]},
+      {"text": "theme/", "type": "theme", "parts": [null]},
+      {"text": "country_theme/BE/sport", "type": "country_theme", "parts": ["BE", "sport"]},
+      {"text": "country_theme//sport", "type": "country_theme", "parts": [null, "sport"]}
+    ],
+    "records": [
+      {"text": "channel_meta/S/K", "profile": null},
+      {"text": "group_meta/S/a%2Fb", "profile": null},
+      {"text": "deleted_sources", "profile": null},
+      {"text": "deleted_profiles", "profile": null},
+      {"text": "layout/P", "profile": "P"},
+      {"text": "hidden/P", "profile": "P"},
+      {"text": "favorites/P", "profile": "P"},
+      {"text": "personal_group/P/G", "profile": "P"},
+      {"text": "order/P/favorites", "profile": "P"},
+      {"text": "order/P/groups", "profile": "P"},
+      {"text": "order/P/preferred_countries", "profile": "P"},
+      {"text": "order/P/personal_group/G", "profile": "P"},
+      {"text": "order/P/group/S/a%2Fb", "profile": "P"},
+      {"text": "order/P/country/BE", "profile": "P"},
+      {"text": "order/P/theme/", "profile": "P"},
+      {"text": "order/P/country_theme/BE/sport", "profile": "P"},
+      {"text": "order/P/movie_categories", "profile": "P"},
+      {"text": "order/P/series_categories", "profile": "P"},
+      {"text": "hidden_categories/P", "profile": "P"},
+      {"text": "movie_category_meta/S/a%2Fb", "profile": null},
+      {"text": "series_category_meta/S/21", "profile": null},
+      {"text": "layout/a%2Fb", "profile": "a/b"},
+      {"text": "source/S", "profile": null},
+      {"text": "epg_source/G", "profile": null},
+      {"text": "source_index/S", "profile": null},
+      {"text": "source_file/S", "profile": null},
+      {"text": "device/D", "profile": null},
+      {"text": "profile/P", "profile": null},
+      {"text": "history/P/S/a%2Fb", "profile": "P"},
+      {"text": "history_erasure/P", "profile": "P"},
+      {"text": "resume/P/movie/S/K", "profile": "P"},
+      {"text": "resume/P/replay/S/a%2Fb/1797069600000", "profile": "P"},
+      {"text": "resume/P/episode/S/a%2Fb/e%2F1", "profile": "P"},
+      {"text": "series_watched/P/S/a%2Fb", "profile": "P"},
+      {"text": "episodes_seen/P/S/a%2Fb", "profile": "P"},
+      {"text": "reminder/P/S/e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220", "profile": "P"},
+      {"text": "setting/K", "profile": null},
+      {"text": "setting/P/K", "profile": "P"},
+      {"text": "variant/V", "profile": null},
+      {"text": "playlist/P/L", "profile": "P"}
+    ],
+    "invalidItems": [
+      "",
+      "/",
+      "channel",
+      "channel/S",
+      "channel/S/K/more",
+      "favorites",
+      "unknown/S/K",
+      "country/BE/more",
+      "channel/S/50%",
+      "channel/S/%41",
+      "channel/S/%2f"
+    ],
+    "invalidRecords": [
+      "",
+      "/",
+      "record",
+      "layout",
+      "layout/P/more",
+      "source",
+      "source/S/more",
+      "device",
+      "device/D/more",
+      "history/P/S",
+      "history/P/S/K/more",
+      "resume/P/S/K",
+      "resume/P/movie/S",
+      "resume/P/replay/S/K",
+      "resume/P/replay/S/K/01",
+      "resume/P/replay/S/K/noon",
+      "resume/P/episode/S/K",
+      "resume/P/episode/S/K/e1/more",
+      "series_watched/P/S",
+      "episodes_seen/P/S/K/e1",
+      "reminder/P/S/K",
+      "reminder/P/S/E0E71AB9BB126B55DA715286E5B6A70E1A01AC7DD05238A369F931BD6B101220",
+      "setting/P/K/more",
+      "playlist/L",
+      "channel_meta/S",
+      "channel_meta/S/%",
+      "order/P",
+      "order/P/channel/S/K",
+      "order/P/groups/more",
+      "deleted_sources/S"
+    ]
+  },
+  "episodes": {
+    "last": [
+      {"watchedAt": 1797069600000, "episode": "e1", "text": "1797069600000/e1"},
+      {"watchedAt": 0, "episode": "a/b%", "text": "0/a%2Fb%25"},
+      {"watchedAt": 5, "episode": "", "text": "5/"}
+    ],
+    "invalidLast": ["", "5", "/e1", "05/e1", "-1/e1", "5.0/e1", "noon/e1", "5/e1/more", "5/50%", "99999999999999999999/e1"],
+    "seen": [
+      {"episode": "e1", "field": "episode/e1"},
+      {"episode": "access", "field": "episode/access"},
+      {"episode": "a/b%", "field": "episode/a%2Fb%25"}
+    ],
+    "invalidSeen": ["episode", "access", "episode/a/b", "episode/50%", "movie/e1"]
+  },
+  "reminders": [
+    {"source": "S", "channel": "one", "start": 1797069600000, "title": "News", "identity": "S/one/1797069600000/News", "sha256": "e0e71ab9bb126b55da715286e5b6a70e1a01ac7dd05238a369f931bd6b101220"},
+    {"source": "S", "channel": "one", "start": 1797069600000, "title": "Weather", "identity": "S/one/1797069600000/Weather", "sha256": "a9e98f71d761670c5a02fa83f8a4a0a83ffa1666069621ad13e0803b9a29b749"},
+    {"source": "S", "channel": "t:a/b", "start": 1797069600000, "title": "Télé/journal 100 %", "identity": "S/t:a%2Fb/1797069600000/Télé%2Fjournal 100 %25", "sha256": "01f0d1b2193ef105d9bf292b1c0a5bcd64e247aafba250e1478e35c658e0f967"},
+    {"source": "S", "channel": "one", "start": 1797069600000, "title": null, "identity": "S/one/1797069600000", "sha256": "852fab8f767a5cc3ab26138990e081fc9be28b6b194de430beac9f83205aa7c2"},
+    {"source": "S", "channel": "one", "start": 1797069600000, "title": "", "identity": "S/one/1797069600000/", "sha256": "262e703f2ceac24d77ddcc13cb114fd0ea48421850fd577159513cd8ec309310"}
+  ],
+  "settings": {
+    "about": "Whether a field may go from one device to another. One that may not is neither told, nor kept when it comes: a fault or a forged entry wrote it. One that this version does not know may.",
+    "fields": [
+      {"record": "setting/P/later", "field": "value", "shared": true},
+      {"record": "setting/later", "field": "value", "shared": true},
+      {"record": "setting/P/accent", "field": "later", "shared": true},
+      {"record": "setting", "field": "value", "shared": true},
+      {"record": "setting/render_level", "field": "value", "shared": false},
+      {"record": "setting/P/remote_mapping", "field": "value", "shared": false},
+      {"record": "setting/device_id", "field": "value", "shared": false},
+      {"record": "setting/last_playlist:P", "field": "value", "shared": false},
+      {"record": "setting/engine.channel%2FS%2Fone", "field": "value", "shared": false},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "set/idle_stop_hours", "shared": true},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "set/engine.channel/S/one", "shared": true},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "set/later", "shared": true},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "later/x", "shared": true},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "set/render_level", "shared": false},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "about/render_level", "shared": true},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "about/later", "shared": true},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "set/device_id", "shared": false},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "set/vault_data_key", "shared": false},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "set/vault_later_key:x", "shared": false},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "about/vault_data_key", "shared": false},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "set/accent", "shared": false},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "set/pin_hash", "shared": false},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "own/profile/P/accent", "shared": true},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "own/layout/P/ranking", "shared": true},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "own/setting/P/later/value", "shared": true},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "own/profile/P/later", "shared": true},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "own/profile/P/name", "shared": false},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "own/profile/P/is_child", "shared": false},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "own/profile/P/pin_hash", "shared": false},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "own/profile/P/pin_salt", "shared": false},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "own/profile/P/rating_cap", "shared": false},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "own/setting/P/render_level/value", "shared": false},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "own/source/S/access", "shared": false},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "own/later/x/secret%2Fy", "shared": false},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "ack/set/idle_stop_hours", "shared": true},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "ack/own/profile/P/accent", "shared": true},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "ack/set/device_id", "shared": false},
+      {"record": "device/11111111-2222-4333-8444-555555555555", "field": "ack/own/profile/P/name", "shared": false},
+      {"record": "device", "field": "set/device_id", "shared": true},
+      {"record": "later/x", "field": "set/device_id", "shared": true},
+      {"record": "channel_meta/S/K", "field": "name", "shared": true}
+    ],
+    "answers": [
+      {"clock": "001797069600000:0000000042:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3", "applied": true, "text": "001797069600000:0000000042:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3/applied"},
+      {"clock": "000000000000001:0000000000:a/b", "applied": false, "text": "000000000000001:0000000000:a%2Fb/refused"}
+    ],
+    "invalidAnswers": ["", "applied", "/applied", "001797069600000:0000000042:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3", "001797069600000:0000000042:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3/later", "001797069600000:0000000042:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3/applied/more", "000000000000001:0000000000:a/b/refused"],
+    "secret": ["access", "guide_url", "logo", "delivered_logo", "pin_hash", "pin_salt", "attachment_key", "secret/token", "secret/", "secret/a/b"],
+    "notSecret": ["secret", "secrets", "about/secret", "episode/access", "name"]
+  },
+  "positions": {
+    "between": [
+      {"before": null, "after": null, "key": "V"},
+      {"before": "V", "after": null, "key": "W"},
+      {"before": null, "after": "V", "key": "U"},
+      {"before": "z", "after": null, "key": "z1"},
+      {"before": null, "after": "1", "key": "0z"},
+      {"before": "V", "after": "W", "key": "VV"},
+      {"before": "V", "after": "VV", "key": "VG"},
+      {"before": "VV", "after": "W", "key": "Vl"},
+      {"before": "VG", "after": "VV", "key": "VO"}
+    ],
+    "invalid": ["", "V0", "é", "a-b"]
+  },
+  "list": {
+    "about": "The channels of a source come in its order, already classified: country, theme, the line their qualities make and the rank of each quality, the lowest played first. Only the groups that show a channel are listed, and those the user made.",
+    "profile": "P",
+    "sources": [
+      {
+        "id": "A",
+        "createdAt": 1000,
+        "groups": ["News", "Sport"],
+        "channels": [
+          {"key": "one", "group": "News", "country": "FR", "theme": "news", "line": null, "rank": 0, "guide": null},
+          {"key": "two", "group": "Sport", "country": "BE", "theme": "sport", "line": "match", "rank": 4, "guide": null},
+          {"key": "three", "group": "Sport", "country": "BE", "theme": "sport", "line": "match", "rank": 0, "guide": null},
+          {"key": "four", "group": null, "country": null, "theme": null, "line": null, "rank": 0, "guide": null},
+          {"key": "five", "group": "News", "country": "FR", "theme": "news", "line": null, "rank": 0, "guide": null}
+        ]
+      },
+      {
+        "id": "B",
+        "createdAt": 2000,
+        "groups": ["News"],
+        "channels": [{"key": "one", "group": "News", "country": "FR", "theme": "sport", "line": null, "rank": 0, "guide": null}]
+      }
+    ],
+    "fields": [
+      {"record": "channel_meta/A/four", "field": "country", "value": "BE", "clock": "000000000000005:0000000000:a"},
+      {"record": "channel_meta/A/four", "field": "theme", "value": "sport", "clock": "000000000000005:0000000000:a"},
+      {"record": "personal_group/P/G", "field": "name", "value": "Mine", "clock": "000000000000005:0000000000:a"},
+      {"record": "personal_group/P/G", "field": "position", "value": "V", "clock": "000000000000005:0000000000:a"},
+      {"record": "order/P/country/FR", "field": "channel/A/one", "value": "z", "clock": "000000000000006:0000000000:a"},
+      {"record": "order/P/groups", "field": "theme/sport", "value": "1", "clock": "000000000000006:0000000000:a"},
+      {"record": "order/Q/groups", "field": "country/BE", "value": "1", "clock": "000000000000009:0000000000:a"}
+    ],
+    "entries": [
+      {"record": "hidden/P", "element": "channel/A/five", "tag": "000000000000003:0000000000:a", "removedAt": null},
+      {"record": "hidden/P", "element": "channel/A/one", "tag": "000000000000003:0000000000:a", "removedAt": 4},
+      {"record": "hidden/Q", "element": "channel/A/two", "tag": "000000000000003:0000000000:a", "removedAt": null},
+      {"record": "favorites/P", "element": "channel/B/one", "tag": "000000000000010:0000000000:a", "removedAt": null},
+      {"record": "favorites/P", "element": "channel/A/two", "tag": "000000000000020:0000000000:a", "removedAt": null},
+      {"record": "favorites/P", "element": "channel/B/one", "tag": "000000000000030:0000000000:a", "removedAt": null},
+      {"record": "personal_group/P/G", "element": "channel/A/one", "tag": "000000000000007:0000000000:a", "removedAt": null}
+    ],
+    "user": [["favorites", ["channel/B/one", "channel/A/three"]], ["personal_group/G", ["channel/A/one"]]],
+    "groupings": {
+      "provider": [
+        ["group/A/News", ["channel/A/one"]],
+        ["group/A/Sport", ["channel/A/three"]],
+        ["group/A/", ["channel/A/four"]],
+        ["group/B/News", ["channel/B/one"]]
+      ],
+      "country": [["country/FR", ["channel/B/one", "channel/A/one"]], ["country/BE", ["channel/A/three", "channel/A/four"]]],
+      "theme": [["theme/sport", ["channel/A/three", "channel/A/four", "channel/B/one"]], ["theme/news", ["channel/A/one"]]],
+      "country_theme": [
+        ["country_theme/FR/news", ["channel/A/one"]],
+        ["country_theme/FR/sport", ["channel/B/one"]],
+        ["country_theme/BE/sport", ["channel/A/three", "channel/A/four"]]
+      ]
+    },
+    "qualities": {"channel/A/three": ["channel/A/three", "channel/A/two"]}
+  }
+}

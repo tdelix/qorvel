@@ -1,0 +1,12 @@
+--continue
+:core:jvmTest
+--tests
+*DeviceKeysTest
+:shared:jvmTest
+--tests
+*SettingRegistryTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*GuideRefreshWorkTest
+--tests
+*SourceRefreshWorkTest
