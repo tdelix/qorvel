@@ -1,0 +1,14 @@
+--continue
+:core:jvmTest
+--tests
+*DepositedSourcesTest
+--tests
+*ImportTurnsTest
+--tests
+*SourceFileReceptionTest
+--tests
+*SourceImporterTest
+--tests
+*ImportTimeBudgetTest
+--tests
+*OverlayAcrossRefreshesTest
