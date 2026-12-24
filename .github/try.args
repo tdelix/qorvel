@@ -1,0 +1,17 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*QuitSignalScopeTest*
+--tests
+*QuitSignalTest*
+--tests
+*WatchScreensTest*
+--tests
+*LiveScreenTest*
+--tests
+*MoviePlayerScreenTest*
+--tests
+*RailJourneysTest*
+--tests
+*RefreshBesideStreamTest*
+--tests
+*LiveGuideArrivalTest*
