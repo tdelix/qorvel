@@ -1,0 +1,7 @@
+--continue
+:app-tv:testGithubDebugUnitTest
+--tests
+*StartScreenAppTest
+:app-tv:testGithubReleaseUnitTest
+--tests
+*StartScreenAppTest
