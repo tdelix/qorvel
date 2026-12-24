@@ -1,0 +1,4 @@
+[
+{"num":1,"name":"Fictive One HD","stream_type":"live","stream_id":1001,"stream_icon":"http://logos.fictive.example/one.png","epg_channel_id":"one.fictive","added":"1767225600","is_adult":0,"category_id":"12","category_ids":[12],"custom_sid":"","tv_archive":1,"direct_source":"","tv_archive_duration":7},
+{"num":"2","name":"Fictive Two","stream_type":"live","stream_id":"1002","stream_icon":"","epg_channel_id":null,"is_adult":"1","category_id":"7","tv_archive":"0","tv_archive_duration":"0"}
+]
