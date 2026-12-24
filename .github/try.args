@@ -1,0 +1,13 @@
+--continue
+:core:jvmTest
+--tests
+*.DeviceSettingExchangeTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*.SettingsFromElsewhereTest
+--tests
+*.LiveEngineChoiceTest
+--tests
+*.EngineSwitchConnectionsTest
+--tests
+*.IdleStopAppTest
