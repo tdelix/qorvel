@@ -1,0 +1,347 @@
+package io.github.zimbrel.qorvel.tv.vault
+
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import io.github.zimbrel.qorvel.core.backup.VaultDevice
+import io.github.zimbrel.qorvel.core.backup.leavingUnlessKept
+import io.github.zimbrel.qorvel.core.vault.PutOutcome
+import io.github.zimbrel.qorvel.core.vault.ShortCodes
+import io.github.zimbrel.qorvel.core.vault.storageOriginOf
+import io.github.zimbrel.qorvel.resources.Res
+import io.github.zimbrel.qorvel.resources.vault_backup_no_vault
+import io.github.zimbrel.qorvel.resources.vault_code_differs
+import io.github.zimbrel.qorvel.resources.vault_code_forgotten
+import io.github.zimbrel.qorvel.resources.vault_storage_address_wrong
+import io.github.zimbrel.qorvel.resources.vault_storage_code_refused
+import io.github.zimbrel.qorvel.resources.vault_storage_no_answer
+import io.github.zimbrel.qorvel.resources.vault_storage_other_words
+import io.github.zimbrel.qorvel.resources.vault_words_forgotten
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.StringResource
+
+/** What a storage is asked for. */
+internal enum class StorageGoal {
+    /** To keep the vault that is on this device. */
+    CONNECT,
+
+    /** The vault of other devices, for one that has none. */
+    JOIN,
+
+    /** The same, for a device that cannot read its own any more, and leaves it. */
+    JOIN_IN_PLACE,
+
+    /** The same, for a device that reads its own and that the storage does not know any more. */
+    RETURN,
+}
+
+internal enum class StorageStep { START, ADDRESS, WORDS, CODE }
+
+/**
+ * The way to a storage: its address, the 24 words, then, to join a vault that is there, the devices that keep their place in it. A device of that vault can stand
+ * for the words: this one is given the short code that it shows, then both show the code that the user compares.
+ */
+@Stable
+internal class StorageFlow(private val scope: CoroutineScope, private val storages: Storages, private val onChanged: () -> Unit) {
+    val work = BackupWork(scope)
+    var goal by mutableStateOf(StorageGoal.JOIN)
+        private set
+    var step by mutableStateOf(StorageStep.START)
+        private set
+    val address = TextFieldState()
+    val code = TextFieldState()
+    val words = TypedWords()
+
+    /** One of the refused words was typed again since. */
+    var isCorrected by mutableStateOf(false)
+        private set
+
+    /** What was read, to look at before anything is written. */
+    var found: FoundVault? by mutableStateOf(null)
+        private set
+
+    /** What was typed of the short code of another device. */
+    var shortCode by mutableStateOf("")
+        private set
+
+    /** The device that answered to it. */
+    var met: OtherDevice? by mutableStateOf(null)
+        private set
+
+    /** The identifiers of the devices that lose their place. */
+    var without: Set<String> by mutableStateOf(emptySet())
+        private set
+
+    /** Those of a joining that failed, which the storage may refuse already: they are to be taken out by the next one as well, unless the user says otherwise. */
+    private var leaving: Set<String> = emptySet()
+
+    /** The origin of the storage that this device exchanges through since this was opened. */
+    var connected: String? by mutableStateOf(null)
+        private set
+    private var origin = ""
+
+    /** It was left meanwhile: a vault that comes afterwards is closed as it comes. */
+    private var round = 0
+
+    /** [known] is the origin of the storage there was, null when there was none. */
+    fun start(goal: StorageGoal, known: String? = null) {
+        this.goal = goal
+        if (known != null) address.setTextAndPlaceCursorAtEnd(known.removePrefix("https://"))
+        work.said = emptyList()
+        step = StorageStep.ADDRESS
+    }
+
+    /** From the address to the words. */
+    fun next() {
+        if (!readAddress()) return
+        step = StorageStep.WORDS
+        // Those that a former address did not know.
+        if (words.isComplete) attempt()
+    }
+
+    /** From the address to the short code. */
+    fun useCode() {
+        if (readAddress()) step = StorageStep.CODE
+    }
+
+    private fun readAddress(): Boolean {
+        if (work.isBusy) return false
+        val read = storageOriginOf("${address.text}")
+        val fault = when {
+            read == null -> Res.string.vault_storage_address_wrong
+            goal == StorageGoal.CONNECT && code.text.isBlank() -> Res.string.vault_storage_code_refused
+            else -> null
+        }
+        work.said = listOfNotNull(fault).map { Said(it) }
+        if (read != null) origin = read
+        return fault == null
+    }
+
+    fun type(character: Char) {
+        if (work.isBusy || shortCode.length >= ShortCodes.LENGTH) return
+        work.said = emptyList()
+        shortCode += character
+        if (shortCode.length == ShortCodes.LENGTH) meet()
+    }
+
+    fun erase() {
+        if (!work.isBusy) shortCode = shortCode.dropLast(1)
+    }
+
+    /** One code is for one attempt: whatever comes of it, another one is typed. */
+    private fun meet() {
+        val typed = shortCode
+        work.start(onFailed = { shortCode = "" }) {
+            val meeting = storages.meet(origin, typed, isInPlace = goal != StorageGoal.JOIN)
+            shortCode = ""
+            when (meeting) {
+                is Meeting.Met -> emptyList<Said>().also { met = meeting.device }
+                is Meeting.Refused -> listOf(Said(meeting.why))
+            }
+        }
+    }
+
+    /** Both devices show the same code. After a failure of the network, it can be said again. */
+    fun agree() {
+        val device = met ?: return
+        if (work.isBusy) return
+        work.start {
+            val why = try {
+                device.join()
+            } catch (e: CancellationException) {
+                // It may have been written all the same.
+                onChanged()
+                throw e
+            }
+            if (why == null) return@start done(origin)
+            forgetVault()
+            listOf(Said(why))
+        }
+    }
+
+    fun disagree() {
+        val device = met ?: return
+        if (work.isBusy) return
+        work.start {
+            forgetVault()
+            device.refuse()
+            listOf(Said(Res.string.vault_code_differs))
+        }
+    }
+
+    fun choose(word: String) {
+        if (work.isBusy) return
+        val isFirstTime = words.given.size < TypedWords.COUNT
+        words.choose(word)
+        // Once they were refused, others may have to be corrected as well.
+        if (isFirstTime && words.isComplete) attempt() else isCorrected = !isFirstTime
+    }
+
+    fun attempt() {
+        if (work.isBusy) return
+        val typed = words.given.joinToString(" ")
+        isCorrected = false
+        work.start(onFailed = { step = StorageStep.ADDRESS }) { if (goal == StorageGoal.CONNECT) connect(typed) else find(typed) }
+    }
+
+    private suspend fun connect(typed: String): List<Said> = when (storages.connect(origin, "${code.text}", typed, seen = null, without = emptySet())) {
+        PutOutcome.Done -> done(origin)
+        is PutOutcome.DevicesToSee -> emptyList()
+        // Another screen did it: what it is comes with the state of the vault.
+        PutOutcome.HasStorage -> done(null)
+        // It has this very vault, but this device no token of it.
+        PutOutcome.Exists -> find(typed)
+        is PutOutcome.WrongWords -> wrongWords()
+        PutOutcome.OtherWords -> {
+            words.clear()
+            backToAddress(Res.string.vault_storage_other_words)
+        }
+        PutOutcome.UnusableOrigin -> backToAddress(Res.string.vault_storage_address_wrong)
+        PutOutcome.CodeRefused -> backToAddress(Res.string.vault_storage_code_refused)
+        PutOutcome.NoVault -> backToAddress(Res.string.vault_backup_no_vault)
+        PutOutcome.NoAnswer -> backToAddress(Res.string.vault_storage_no_answer)
+    }
+
+    private suspend fun find(typed: String): List<Said> {
+        val at = round
+        // A vault that is read has to be closed, even with nobody left to look at it.
+        return when (val reading = withContext(NonCancellable) { storages.find(origin, typed, isInPlace = goal != StorageGoal.JOIN) }) {
+            is FoundReading.Refused -> when (val why = reading.why) {
+                Opening.WrongWords -> wrongWords()
+                is Opening.Refused -> backToAddress(why.why)
+                is Opening.Opened -> why.said
+            }
+            is FoundReading.Found -> if (at != round || !scope.isActive) {
+                reading.vault.close()
+                backToAddress(Res.string.vault_words_forgotten)
+            } else {
+                val devices = reading.vault.devices
+                without = leavingUnlessKept(devices) + devices.map { it.id }.filter(leaving::contains)
+                found = reading.vault
+                emptyList()
+            }
+        }
+    }
+
+    /** They are to be corrected, unless they were forgotten meanwhile. */
+    private fun wrongWords() = if (words.isComplete) emptyList() else backToAddress(Res.string.vault_words_forgotten)
+
+    private fun backToAddress(why: StringResource): List<Said> {
+        step = StorageStep.ADDRESS
+        return listOf(Said(why))
+    }
+
+    private fun done(origin: String?): List<Said> {
+        connected = origin
+        leave()
+        onChanged()
+        return emptyList()
+    }
+
+    fun toggle(device: VaultDevice) {
+        if (!work.isBusy) without = if (device.id in without) without - device.id else without + device.id
+    }
+
+    fun join() {
+        val vault = found ?: return
+        leaving = without
+        // Read again before another try: the vault may have changed, or taken this device in without its answer coming.
+        work.start(onFailed = ::leaveFound) {
+            val why = vault.restore(without, isInPlace = goal != StorageGoal.JOIN).asRefusalOfStorage()
+            if (why == null) return@start done(origin)
+            leaveFound()
+            listOf(Said(why))
+        }
+    }
+
+    private fun leaveFound() {
+        forgetVault()
+        step = StorageStep.ADDRESS
+    }
+
+    /** One step back; false when there is none here. */
+    fun back(): Boolean {
+        when {
+            step == StorageStep.START -> return false
+            step == StorageStep.CODE -> backFromCode()
+            work.isBusy -> Unit
+            found != null -> leaveFound()
+            step == StorageStep.WORDS -> if (!words.back()) step = StorageStep.ADDRESS
+            else -> close()
+        }
+        return true
+    }
+
+    /** Nobody but the other device can end the wait for it: this is the way out. */
+    private fun backFromCode() {
+        when {
+            work.isBusy || met != null -> stopPairing()
+            shortCode.isEmpty() -> step = StorageStep.ADDRESS
+            else -> shortCode = ""
+        }
+        work.said = emptyList()
+    }
+
+    /** The other device is told, or its user could still say yes to one that is not there any more. */
+    private fun stopPairing() {
+        val device = met
+        work.stop()
+        forgetVault()
+        // Begun at once, for the screen may be going, and its scope with it.
+        if (device != null) scope.launch(start = CoroutineStart.UNDISPATCHED) { device.refuse() }
+        shortCode = ""
+    }
+
+    /** Whoever comes back to the app may be somebody else. What is being written goes on: it is all or nothing. */
+    fun forget() {
+        if (step == StorageStep.CODE) {
+            // The storage is not asked for anything once the app is left.
+            val wasThere = work.isBusy || met != null || shortCode.isNotEmpty()
+            stopPairing()
+            if (wasThere) work.said = listOf(Said(Res.string.vault_code_forgotten))
+            return
+        }
+        if (!work.isBusy) leaving = emptySet()
+        val wereThere = found != null || words.given.isNotEmpty() || words.letters.isNotEmpty()
+        forgetVault()
+        words.clear()
+        if (work.isBusy || step == StorageStep.START) return
+        code.clearText()
+        step = StorageStep.ADDRESS
+        if (wereThere) work.said = listOf(Said(Res.string.vault_words_forgotten))
+    }
+
+    fun close() {
+        if (met != null) stopPairing()
+        leave()
+        work.said = emptyList()
+    }
+
+    private fun leave() {
+        leaving = emptySet()
+        shortCode = ""
+        forgetVault()
+        words.clear()
+        code.clearText()
+        step = StorageStep.START
+    }
+
+    private fun forgetVault() {
+        round++
+        found?.close()
+        found = null
+        met?.close()
+        met = null
+        without = emptySet()
+    }
+}

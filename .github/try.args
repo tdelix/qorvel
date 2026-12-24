@@ -1,0 +1,9 @@
+--continue
+:core:jvmTest
+--tests
+*VaultOnStorageTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*.vault.StorageScreenTest
+--tests
+*ResourcesParityTest
