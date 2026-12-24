@@ -1,0 +1,15 @@
+--continue
+:player:jvmTest
+--tests
+*StreamRelayTest
+--tests
+*LibVlcPlaybackEngineTest
+--tests
+*LibVlcPlaybackEngineContractTest
+:player:testAndroidHostTest
+--tests
+*StreamRelayTest
+--tests
+*LibVlcPlaybackEngineTest
+--tests
+*LibVlcPlaybackEngineContractTest
