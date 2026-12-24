@@ -1,0 +1,17 @@
+:player:jvmTest
+--tests
+*StreamGateTest*
+:player:testGithubDebugUnitTest
+--tests
+*LibVlcPlaybackEngineTest*
+:app-tv:testGithubDebugUnitTest
+--tests
+*StuckStreamLoopsTest*
+--tests
+*MoviePlaybackTest*
+--tests
+*PlaybackPriorityTest*
+--tests
+*MovieCataloguesTest*
+--tests
+*MoviePlayerScreenTest*
