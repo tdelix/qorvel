@@ -1,0 +1,2096 @@
+{
+    "version": 1,
+    "records": [
+        {
+            "record": "channel_meta/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1",
+            "field": "delivered_logo",
+            "value": null,
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1",
+            "field": "delivered_name",
+            "value": "Delivered b1",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b2",
+            "field": "delivered_logo",
+            "value": null,
+            "clock": "001797069600000:0000000012:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b2",
+            "field": "delivered_name",
+            "value": "Delivered b2",
+            "clock": "001797069600000:0000000012:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-hd",
+            "field": "delivered_logo",
+            "value": null,
+            "clock": "001797069600000:0000000003:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-hd",
+            "field": "delivered_name",
+            "value": "Delivered apart-hd",
+            "clock": "001797069600000:0000000003:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-hd",
+            "field": "variant_alone",
+            "value": 1,
+            "clock": "001797069600000:0000000003:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-1",
+            "field": "delivered_logo",
+            "value": null,
+            "clock": "001797069600000:0000000004:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-1",
+            "field": "delivered_name",
+            "value": "Delivered gamma-1",
+            "clock": "001797069600000:0000000004:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/hidden",
+            "field": "delivered_logo",
+            "value": null,
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/hidden",
+            "field": "delivered_name",
+            "value": "Delivered hidden",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden",
+            "field": "delivered_logo",
+            "value": null,
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden",
+            "field": "delivered_name",
+            "value": "Delivered in-hidden",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden-2",
+            "field": "delivered_logo",
+            "value": null,
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden-2",
+            "field": "delivered_name",
+            "value": "Delivered in-hidden-2",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/moved",
+            "field": "country",
+            "value": "BE",
+            "clock": "001797069600000:0000000001:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/moved",
+            "field": "delivered_logo",
+            "value": null,
+            "clock": "001797069600000:0000000020:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/moved",
+            "field": "delivered_name",
+            "value": "Delivered moved",
+            "clock": "001797069600000:0000000020:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/moved",
+            "field": "theme",
+            "value": "news",
+            "clock": "001797069600000:0000000001:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/never",
+            "field": "delivered_logo",
+            "value": null,
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/never",
+            "field": "delivered_name",
+            "value": "Delivered never",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+            "field": "delivered_logo",
+            "value": null,
+            "clock": "001797069600000:0000000026:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+            "field": "delivered_name",
+            "value": "Delivered one-fhd",
+            "clock": "001797069600000:0000000026:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-hd",
+            "field": "delivered_logo",
+            "value": null,
+            "clock": "001797069600000:0000000026:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-hd",
+            "field": "delivered_name",
+            "value": "Delivered one-hd",
+            "clock": "001797069600000:0000000026:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain",
+            "field": "delivered_logo",
+            "value": null,
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain",
+            "field": "delivered_name",
+            "value": "Delivered plain",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain",
+            "field": "logo",
+            "value": "https://example.invalid/fictive.png",
+            "clock": "001797069600000:0000000000:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain",
+            "field": "name",
+            "value": "My own",
+            "clock": "001797069600000:0000000000:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/two-fhd",
+            "field": "delivered_logo",
+            "value": null,
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/two-fhd",
+            "field": "delivered_name",
+            "value": "Delivered two-fhd",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/two-hd",
+            "field": "delivered_logo",
+            "value": null,
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/two-hd",
+            "field": "delivered_name",
+            "value": "Delivered two-hd",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/x1",
+            "field": "delivered_logo",
+            "value": null,
+            "clock": "001797069600000:0000000004:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "channel_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/x1",
+            "field": "delivered_name",
+            "value": "Delivered x1",
+            "clock": "001797069600000:0000000004:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "group_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gone",
+            "field": "delivered_name",
+            "value": "Gone",
+            "clock": "001797069600000:0000000007:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "group_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/news",
+            "field": "delivered_name",
+            "value": "News",
+            "clock": "001797069600000:0000000002:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "group_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/news",
+            "field": "name",
+            "value": "Headlines",
+            "clock": "001797069600000:0000000002:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "layout/fa711821-b666-422c-9503-dabb3bce2fd3",
+            "field": "group_variants",
+            "value": 0,
+            "clock": "001797069600000:0000000024:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "layout/fa711821-b666-422c-9503-dabb3bce2fd3",
+            "field": "simple_names",
+            "value": 0,
+            "clock": "001797069600000:0000000025:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "movie_category_meta/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/news",
+            "field": "delivered_name",
+            "value": "News",
+            "clock": "001797069600000:0000000022:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "order/03c524d6-fc46-4f45-a7f0-6bd85c257860/group/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/news",
+            "field": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-2",
+            "value": "V",
+            "clock": "001797069600000:0000000009:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "order/03c524d6-fc46-4f45-a7f0-6bd85c257860/groups",
+            "field": "group/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/mix",
+            "value": "V",
+            "clock": "001797069600000:0000000010:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "order/03c524d6-fc46-4f45-a7f0-6bd85c257860/preferred_countries",
+            "field": "country/BE",
+            "value": "V",
+            "clock": "001797069600000:0000000011:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "order/03c524d6-fc46-4f45-a7f0-6bd85c257860/series_categories",
+            "field": "series_category/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/sport",
+            "value": "V",
+            "clock": "001797069600000:0000000023:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "personal_group/03c524d6-fc46-4f45-a7f0-6bd85c257860/387170b9-b31e-4f48-90fe-43fb9bc4e3ae",
+            "field": "name",
+            "value": "Empty",
+            "clock": "001797069600000:0000000015:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "personal_group/03c524d6-fc46-4f45-a7f0-6bd85c257860/387170b9-b31e-4f48-90fe-43fb9bc4e3ae",
+            "field": "position",
+            "value": "k",
+            "clock": "001797069600000:0000000015:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "personal_group/03c524d6-fc46-4f45-a7f0-6bd85c257860/c71cd3a0-4a13-473c-b6ff-0c1592d83eed",
+            "field": "name",
+            "value": "Mine",
+            "clock": "001797069600000:0000000012:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "personal_group/03c524d6-fc46-4f45-a7f0-6bd85c257860/c71cd3a0-4a13-473c-b6ff-0c1592d83eed",
+            "field": "position",
+            "value": "V",
+            "clock": "001797069600000:0000000012:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/5f9a1757-467f-4055-89e6-4248c4d56fef",
+            "field": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/moved",
+            "value": "V",
+            "clock": "001797069600000:0000000020:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/5f9a1757-467f-4055-89e6-4248c4d56fef",
+            "field": "first_number",
+            "value": 1,
+            "clock": "001797069600000:0000000020:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/5f9a1757-467f-4055-89e6-4248c4d56fef",
+            "field": "name",
+            "value": "Before all",
+            "clock": "001797069600000:0000000020:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/5f9a1757-467f-4055-89e6-4248c4d56fef",
+            "field": "position",
+            "value": "U",
+            "clock": "001797069600000:0000000021:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "field": "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1",
+            "value": "Vl",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "field": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/hidden",
+            "value": "Ul",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "field": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden",
+            "value": "T",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "field": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden-2",
+            "value": "X",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "field": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/never",
+            "value": "UV",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "field": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+            "value": "U",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "field": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-hd",
+            "value": "W",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "field": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain",
+            "value": "Y",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "field": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/two-fhd",
+            "value": "VV",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "field": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/two-hd",
+            "value": "V",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "field": "first_number",
+            "value": 100,
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "field": "name",
+            "value": "Evening",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "field": "position",
+            "value": "V",
+            "clock": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/c6b482d8-9f8f-4ad7-85e0-63a01a639058",
+            "field": "first_number",
+            "value": 1,
+            "clock": "001797069600000:0000000019:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/c6b482d8-9f8f-4ad7-85e0-63a01a639058",
+            "field": "name",
+            "value": "Nothing",
+            "clock": "001797069600000:0000000019:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/c6b482d8-9f8f-4ad7-85e0-63a01a639058",
+            "field": "position",
+            "value": "W",
+            "clock": "001797069600000:0000000019:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/fa711821-b666-422c-9503-dabb3bce2fd3/05adbdec-3f02-4e2d-9b4f-cdb267787162",
+            "field": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+            "value": "W",
+            "clock": "001797069600000:0000000026:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/fa711821-b666-422c-9503-dabb3bce2fd3/05adbdec-3f02-4e2d-9b4f-cdb267787162",
+            "field": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-hd",
+            "value": "V",
+            "clock": "001797069600000:0000000026:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/fa711821-b666-422c-9503-dabb3bce2fd3/05adbdec-3f02-4e2d-9b4f-cdb267787162",
+            "field": "first_number",
+            "value": 1,
+            "clock": "001797069600000:0000000026:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/fa711821-b666-422c-9503-dabb3bce2fd3/05adbdec-3f02-4e2d-9b4f-cdb267787162",
+            "field": "name",
+            "value": "Theirs",
+            "clock": "001797069600000:0000000026:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "playlist/fa711821-b666-422c-9503-dabb3bce2fd3/05adbdec-3f02-4e2d-9b4f-cdb267787162",
+            "field": "position",
+            "value": "V",
+            "clock": "001797069600000:0000000026:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "field": "accent",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "field": "audio_languages",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "field": "background",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "field": "created_at",
+            "value": 1797069600000,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "field": "is_child",
+            "value": 0,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "field": "name",
+            "value": "@default",
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "field": "pin_hash",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "field": "pin_salt",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "field": "rating_cap",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "field": "subtitle_languages",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "field": "ui_language",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/fa711821-b666-422c-9503-dabb3bce2fd3",
+            "field": "accent",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/fa711821-b666-422c-9503-dabb3bce2fd3",
+            "field": "audio_languages",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/fa711821-b666-422c-9503-dabb3bce2fd3",
+            "field": "background",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/fa711821-b666-422c-9503-dabb3bce2fd3",
+            "field": "created_at",
+            "value": 1797069600000,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/fa711821-b666-422c-9503-dabb3bce2fd3",
+            "field": "is_child",
+            "value": 0,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/fa711821-b666-422c-9503-dabb3bce2fd3",
+            "field": "name",
+            "value": "Second viewer",
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/fa711821-b666-422c-9503-dabb3bce2fd3",
+            "field": "pin_hash",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/fa711821-b666-422c-9503-dabb3bce2fd3",
+            "field": "pin_salt",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/fa711821-b666-422c-9503-dabb3bce2fd3",
+            "field": "rating_cap",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/fa711821-b666-422c-9503-dabb3bce2fd3",
+            "field": "subtitle_languages",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "profile/fa711821-b666-422c-9503-dabb3bce2fd3",
+            "field": "ui_language",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "source/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d",
+            "field": "access",
+            "value": "XTREAM/http/second.example.invalid//fictive-user/fictive-pass",
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "source/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d",
+            "field": "created_at",
+            "value": 1797069600001,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "source/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d",
+            "field": "max_connections",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "source/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d",
+            "field": "name",
+            "value": "Second",
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "source/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d",
+            "field": "offset_minutes",
+            "value": 0,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "source/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d",
+            "field": "refresh_interval_ms",
+            "value": 86400000,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "source/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d",
+            "field": "stream_format",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "source/77b2e99e-0374-49e2-9fb5-f7608e84b9e3",
+            "field": "access",
+            "value": "XTREAM/http/example.invalid//fictive-user/fictive-pass",
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "source/77b2e99e-0374-49e2-9fb5-f7608e84b9e3",
+            "field": "created_at",
+            "value": 1797069600000,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "source/77b2e99e-0374-49e2-9fb5-f7608e84b9e3",
+            "field": "max_connections",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "source/77b2e99e-0374-49e2-9fb5-f7608e84b9e3",
+            "field": "name",
+            "value": "Panel",
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "source/77b2e99e-0374-49e2-9fb5-f7608e84b9e3",
+            "field": "offset_minutes",
+            "value": 0,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "source/77b2e99e-0374-49e2-9fb5-f7608e84b9e3",
+            "field": "refresh_interval_ms",
+            "value": 86400000,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "source/77b2e99e-0374-49e2-9fb5-f7608e84b9e3",
+            "field": "stream_format",
+            "value": null,
+            "clock": "001797069600000:0000000027:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3"
+        },
+        {
+            "record": "favorites/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "element": "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1",
+            "tag": "001797069600000:0000000005:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "favorites/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "element": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-1",
+            "tag": "001797069600000:0000000004:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "favorites/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "element": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden",
+            "tag": "001797069600000:0000000004:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "favorites/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "element": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-hd",
+            "tag": "001797069600000:0000000004:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "favorites/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "element": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/x1",
+            "tag": "001797069600000:0000000004:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "hidden/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "element": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/hidden",
+            "tag": "001797069600000:0000000007:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "hidden/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "element": "country/ES",
+            "tag": "001797069600000:0000000008:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "hidden/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "element": "group/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gone",
+            "tag": "001797069600000:0000000007:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "hidden_categories/03c524d6-fc46-4f45-a7f0-6bd85c257860",
+            "element": "movie_category/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/news",
+            "tag": "001797069600000:0000000022:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "personal_group/03c524d6-fc46-4f45-a7f0-6bd85c257860/c71cd3a0-4a13-473c-b6ff-0c1592d83eed",
+            "element": "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b2",
+            "tag": "001797069600000:0000000013:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "personal_group/03c524d6-fc46-4f45-a7f0-6bd85c257860/c71cd3a0-4a13-473c-b6ff-0c1592d83eed",
+            "element": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain",
+            "tag": "001797069600000:0000000012:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "personal_group/03c524d6-fc46-4f45-a7f0-6bd85c257860/c71cd3a0-4a13-473c-b6ff-0c1592d83eed",
+            "element": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/two-hd",
+            "tag": "001797069600000:0000000012:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/5f9a1757-467f-4055-89e6-4248c4d56fef",
+            "element": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/moved",
+            "tag": "001797069600000:0000000020:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "element": "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1",
+            "tag": "001797069600000:0000000017:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "element": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/hidden",
+            "tag": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "element": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden",
+            "tag": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "element": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden-2",
+            "tag": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "element": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/never",
+            "tag": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "element": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+            "tag": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "element": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-hd",
+            "tag": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "element": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain",
+            "tag": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "element": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/two-fhd",
+            "tag": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "playlist/03c524d6-fc46-4f45-a7f0-6bd85c257860/bd779d37-9525-4a78-8b23-8f35889afbcd",
+            "element": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/two-hd",
+            "tag": "001797069600000:0000000016:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "playlist/fa711821-b666-422c-9503-dabb3bce2fd3/05adbdec-3f02-4e2d-9b4f-cdb267787162",
+            "element": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+            "tag": "001797069600000:0000000026:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        },
+        {
+            "record": "playlist/fa711821-b666-422c-9503-dabb3bce2fd3/05adbdec-3f02-4e2d-9b4f-cdb267787162",
+            "element": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-hd",
+            "tag": "001797069600000:0000000026:3f0c7a52-9d1e-4b7c-8a06-5e2d41b9c7f3",
+            "removedAt": null
+        }
+    ],
+    "indexes": {
+        "77b2e99e-0374-49e2-9fb5-f7608e84b9e3": {
+            "version": 1,
+            "groups": [
+                {
+                    "key": "news",
+                    "name": "News",
+                    "order": 0
+                },
+                {
+                    "key": "sport",
+                    "name": "Sport",
+                    "order": 1
+                },
+                {
+                    "key": "gone",
+                    "name": "Gone",
+                    "order": 3
+                },
+                {
+                    "key": "x",
+                    "name": "XXX",
+                    "order": 5,
+                    "adult": true
+                }
+            ],
+            "channels": [
+                {
+                    "key": "one-hd",
+                    "order": 0,
+                    "name": "FR: FICTIVE ONE HD",
+                    "shown": "Fictive One",
+                    "group": "news",
+                    "number": 7,
+                    "country": "FR",
+                    "theme": "news",
+                    "line": "FR fictiveone",
+                    "rank": 4,
+                    "quality": "HD"
+                },
+                {
+                    "key": "one-fhd",
+                    "order": 1,
+                    "name": "FR: FICTIVE ONE FHD",
+                    "shown": "Fictive One",
+                    "group": "news",
+                    "number": 8,
+                    "country": "FR",
+                    "theme": "news",
+                    "line": "FR fictiveone",
+                    "rank": 2,
+                    "quality": "FHD"
+                },
+                {
+                    "key": "two-hd",
+                    "order": 2,
+                    "name": "FR: FICTIVE TWO HD",
+                    "shown": "Fictive Two",
+                    "group": "news",
+                    "country": "FR",
+                    "theme": "news",
+                    "line": "FR fictivetwo",
+                    "rank": 4,
+                    "quality": "HD"
+                },
+                {
+                    "key": "two-fhd",
+                    "order": 3,
+                    "name": "FR: FICTIVE TWO FHD",
+                    "shown": "Fictive Two",
+                    "group": "x",
+                    "country": "FR",
+                    "theme": "news",
+                    "adult": true,
+                    "line": "FR fictivetwo",
+                    "rank": 2,
+                    "quality": "FHD"
+                },
+                {
+                    "key": "three-fhd",
+                    "order": 4,
+                    "name": "FR: FICTIVE THREE FHD",
+                    "shown": "Fictive Three",
+                    "group": "news",
+                    "country": "FR",
+                    "theme": "news",
+                    "line": "FR fictivethree",
+                    "rank": 2,
+                    "quality": "FHD"
+                },
+                {
+                    "key": "three-hd",
+                    "order": 5,
+                    "name": "FR: FICTIVE THREE HD",
+                    "shown": "Fictive Three",
+                    "group": "x",
+                    "country": "FR",
+                    "theme": "news",
+                    "adult": true,
+                    "line": "FR fictivethree",
+                    "rank": 4,
+                    "quality": "HD"
+                },
+                {
+                    "key": "apart-hd",
+                    "order": 6,
+                    "name": "FR: FICTIVE APART HD",
+                    "shown": "Fictive apart",
+                    "group": "news",
+                    "country": "FR",
+                    "theme": "news",
+                    "line": "FR fictiveapart",
+                    "rank": 4,
+                    "quality": "HD"
+                },
+                {
+                    "key": "apart-fhd",
+                    "order": 7,
+                    "name": "FR: FICTIVE APART FHD",
+                    "shown": "Fictive apart",
+                    "group": "news",
+                    "country": "FR",
+                    "theme": "news",
+                    "line": "FR fictiveapart",
+                    "rank": 2,
+                    "quality": "FHD"
+                },
+                {
+                    "key": "gamma-1",
+                    "order": 8,
+                    "name": "FR: Gamma HD",
+                    "shown": "Gamma",
+                    "group": "news",
+                    "country": "FR",
+                    "theme": "news",
+                    "tvgId": "gamma1.fr",
+                    "line": "FR gamma",
+                    "rank": 4,
+                    "quality": "HD"
+                },
+                {
+                    "key": "gamma-2",
+                    "order": 9,
+                    "name": "FR: Gamma FHD",
+                    "shown": "Gamma",
+                    "group": "news",
+                    "country": "FR",
+                    "theme": "news",
+                    "tvgId": "gamma2.fr",
+                    "line": "FR gamma",
+                    "rank": 2,
+                    "quality": "FHD"
+                },
+                {
+                    "key": "beta-arg",
+                    "order": 10,
+                    "name": "|ARG| Beta",
+                    "shown": "Beta",
+                    "group": "sport",
+                    "country": "AR",
+                    "theme": "sport",
+                    "line": "AR beta",
+                    "rank": 6
+                },
+                {
+                    "key": "beta-fr",
+                    "order": 11,
+                    "name": "|FR| Beta",
+                    "shown": "Beta",
+                    "group": "sport",
+                    "country": "FR",
+                    "theme": "sport",
+                    "line": "FR beta",
+                    "rank": 6
+                },
+                {
+                    "key": "alike-1",
+                    "order": 12,
+                    "name": "|FR| Alike",
+                    "shown": "Alike",
+                    "group": "sport",
+                    "country": "FR",
+                    "theme": "sport",
+                    "tvgId": "a1.fr",
+                    "line": "FR alike",
+                    "rank": 6
+                },
+                {
+                    "key": "alike-2",
+                    "order": 13,
+                    "name": "|FR| ALIKE",
+                    "shown": "Alike",
+                    "group": "sport",
+                    "country": "FR",
+                    "theme": "sport",
+                    "tvgId": "a2.fr",
+                    "line": "FR alike",
+                    "rank": 6
+                },
+                {
+                    "key": "plain",
+                    "order": 14,
+                    "name": "Elsewhere",
+                    "line": " elsewhere",
+                    "rank": 6
+                },
+                {
+                    "key": "moved",
+                    "order": 15,
+                    "name": "DE: Fictive Moved",
+                    "shown": "Fictive Moved",
+                    "group": "sport",
+                    "country": "DE",
+                    "theme": "sport",
+                    "line": "DE fictivemoved",
+                    "rank": 6
+                },
+                {
+                    "key": "hidden",
+                    "order": 16,
+                    "name": "FR: Fictive Hidden",
+                    "shown": "Fictive Hidden",
+                    "group": "news",
+                    "country": "FR",
+                    "theme": "news",
+                    "line": "FR fictivehidden",
+                    "rank": 6
+                },
+                {
+                    "key": "in-hidden",
+                    "order": 17,
+                    "name": "|FR| Fictive Picked",
+                    "shown": "Fictive Picked",
+                    "group": "gone",
+                    "country": "FR",
+                    "line": "FR fictivepicked",
+                    "rank": 6
+                },
+                {
+                    "key": "in-hidden-2",
+                    "order": 18,
+                    "name": "|BE| Fictive Picked",
+                    "shown": "Fictive Picked",
+                    "group": "gone",
+                    "country": "BE",
+                    "line": "BE fictivepicked",
+                    "rank": 6
+                },
+                {
+                    "key": "in-hidden-3",
+                    "order": 19,
+                    "name": "FR: Fictive Left",
+                    "shown": "Fictive Left",
+                    "group": "gone",
+                    "country": "FR",
+                    "line": "FR fictiveleft",
+                    "rank": 6
+                },
+                {
+                    "key": "es",
+                    "order": 20,
+                    "name": "ES: Fictive Madrid",
+                    "shown": "Fictive Madrid",
+                    "group": "sport",
+                    "country": "ES",
+                    "theme": "sport",
+                    "line": "ES fictivemadrid",
+                    "rank": 6
+                },
+                {
+                    "key": "x1",
+                    "order": 21,
+                    "name": "Late",
+                    "group": "x",
+                    "adult": true,
+                    "line": " late",
+                    "rank": 6
+                },
+                {
+                    "key": "x2",
+                    "order": 22,
+                    "name": "XXX Fictive",
+                    "group": "news",
+                    "theme": "news",
+                    "adult": true,
+                    "line": " xxxfictive",
+                    "rank": 6
+                }
+            ]
+        },
+        "76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d": {
+            "version": 1,
+            "groups": [
+                {
+                    "key": "mix",
+                    "name": "Mix",
+                    "order": 0
+                }
+            ],
+            "channels": [
+                {
+                    "key": "b1",
+                    "order": 0,
+                    "name": "BE: Fictive Bee",
+                    "shown": "Fictive Bee",
+                    "group": "mix",
+                    "number": 7,
+                    "country": "BE",
+                    "line": "BE fictivebee",
+                    "rank": 6
+                },
+                {
+                    "key": "b2",
+                    "order": 1,
+                    "name": "FR: Gamma HD",
+                    "shown": "Gamma",
+                    "group": "mix",
+                    "country": "FR",
+                    "line": "FR gamma",
+                    "rank": 4,
+                    "quality": "HD"
+                },
+                {
+                    "key": "b3",
+                    "order": 2,
+                    "name": "NL: Fictive Cee SD",
+                    "shown": "Fictive Cee",
+                    "group": "mix",
+                    "country": "NL",
+                    "line": "NL fictivecee",
+                    "rank": 8,
+                    "quality": "SD"
+                }
+            ]
+        }
+    },
+    "lists": {
+        "03c524d6-fc46-4f45-a7f0-6bd85c257860": {
+            "groups": {
+                "provider": [
+                    {
+                        "id": "favorites",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1"
+                        ]
+                    },
+                    {
+                        "id": "personal_group/c71cd3a0-4a13-473c-b6ff-0c1592d83eed",
+                        "name": "Mine",
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b2"
+                        ]
+                    },
+                    {
+                        "id": "personal_group/387170b9-b31e-4f48-90fe-43fb9bc4e3ae",
+                        "name": "Empty",
+                        "channels": []
+                    },
+                    {
+                        "id": "group/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/news",
+                        "name": "Headlines",
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-hd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-2"
+                        ]
+                    },
+                    {
+                        "id": "group/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/sport",
+                        "name": "Sport",
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-arg",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-fr",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-2",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/moved"
+                        ]
+                    },
+                    {
+                        "id": "group/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain"
+                        ]
+                    },
+                    {
+                        "id": "group/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/mix",
+                        "name": "Mix",
+                        "channels": [
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b2",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b3"
+                        ]
+                    }
+                ],
+                "country": [
+                    {
+                        "id": "favorites",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1"
+                        ]
+                    },
+                    {
+                        "id": "personal_group/c71cd3a0-4a13-473c-b6ff-0c1592d83eed",
+                        "name": "Mine",
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b2"
+                        ]
+                    },
+                    {
+                        "id": "personal_group/387170b9-b31e-4f48-90fe-43fb9bc4e3ae",
+                        "name": "Empty",
+                        "channels": []
+                    },
+                    {
+                        "id": "country/BE",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/moved",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1"
+                        ]
+                    },
+                    {
+                        "id": "country/FR",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-hd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-2",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-fr",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-2",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b2"
+                        ]
+                    },
+                    {
+                        "id": "country/AR",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-arg"
+                        ]
+                    },
+                    {
+                        "id": "country/NL",
+                        "name": null,
+                        "channels": [
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b3"
+                        ]
+                    },
+                    {
+                        "id": "country/",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain"
+                        ]
+                    }
+                ],
+                "theme": [
+                    {
+                        "id": "favorites",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1"
+                        ]
+                    },
+                    {
+                        "id": "personal_group/c71cd3a0-4a13-473c-b6ff-0c1592d83eed",
+                        "name": "Mine",
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b2"
+                        ]
+                    },
+                    {
+                        "id": "personal_group/387170b9-b31e-4f48-90fe-43fb9bc4e3ae",
+                        "name": "Empty",
+                        "channels": []
+                    },
+                    {
+                        "id": "theme/news",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-hd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-2",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/moved"
+                        ]
+                    },
+                    {
+                        "id": "theme/sport",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-arg",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-fr",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-2"
+                        ]
+                    },
+                    {
+                        "id": "theme/other",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b2",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b3"
+                        ]
+                    }
+                ],
+                "country_theme": [
+                    {
+                        "id": "favorites",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1"
+                        ]
+                    },
+                    {
+                        "id": "personal_group/c71cd3a0-4a13-473c-b6ff-0c1592d83eed",
+                        "name": "Mine",
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b2"
+                        ]
+                    },
+                    {
+                        "id": "personal_group/387170b9-b31e-4f48-90fe-43fb9bc4e3ae",
+                        "name": "Empty",
+                        "channels": []
+                    },
+                    {
+                        "id": "country_theme/BE/news",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/moved"
+                        ]
+                    },
+                    {
+                        "id": "country_theme/BE/other",
+                        "name": null,
+                        "channels": [
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1"
+                        ]
+                    },
+                    {
+                        "id": "country_theme/FR/news",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-hd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-2"
+                        ]
+                    },
+                    {
+                        "id": "country_theme/FR/sport",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-fr",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-2"
+                        ]
+                    },
+                    {
+                        "id": "country_theme/FR/other",
+                        "name": null,
+                        "channels": [
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b2"
+                        ]
+                    },
+                    {
+                        "id": "country_theme/AR/sport",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-arg"
+                        ]
+                    },
+                    {
+                        "id": "country_theme/NL/other",
+                        "name": null,
+                        "channels": [
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b3"
+                        ]
+                    },
+                    {
+                        "id": "country_theme//other",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain"
+                        ]
+                    }
+                ]
+            },
+            "channels": {
+                "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1": {
+                    "name": "Fictive Bee",
+                    "number": 7,
+                    "country": "BE",
+                    "theme": "other",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b2": {
+                    "name": "Gamma",
+                    "number": 2,
+                    "country": "FR",
+                    "theme": "other",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": "HD"
+                },
+                "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b3": {
+                    "name": "Fictive Cee",
+                    "number": 3,
+                    "country": "NL",
+                    "theme": "other",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-1": {
+                    "name": "Alike",
+                    "number": 13,
+                    "country": "FR",
+                    "theme": "sport",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-2": {
+                    "name": "Alike",
+                    "number": 14,
+                    "country": "FR",
+                    "theme": "sport",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-fhd": {
+                    "name": "Fictive apart",
+                    "number": 8,
+                    "country": "FR",
+                    "theme": "news",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": "FHD"
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-hd": {
+                    "name": "Fictive apart",
+                    "number": 7,
+                    "country": "FR",
+                    "theme": "news",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": "HD"
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-arg": {
+                    "name": "Beta · ARG",
+                    "number": 11,
+                    "country": "AR",
+                    "theme": "sport",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-fr": {
+                    "name": "Beta · FR",
+                    "number": 12,
+                    "country": "FR",
+                    "theme": "sport",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-1": {
+                    "name": "Gamma",
+                    "number": 9,
+                    "country": "FR",
+                    "theme": "news",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": "HD"
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-2": {
+                    "name": "Gamma",
+                    "number": 10,
+                    "country": "FR",
+                    "theme": "news",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": "FHD"
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden": {
+                    "name": "Fictive Picked",
+                    "number": 18,
+                    "country": "FR",
+                    "theme": "other",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/moved": {
+                    "name": "Fictive Moved",
+                    "number": 16,
+                    "country": "BE",
+                    "theme": "news",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd": {
+                    "name": "Fictive One",
+                    "number": 8,
+                    "country": "FR",
+                    "theme": "news",
+                    "qualities": [
+                        "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+                        "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-hd"
+                    ],
+                    "quality": "FHD",
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain": {
+                    "name": "My own",
+                    "number": 15,
+                    "country": null,
+                    "theme": "other",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                }
+            },
+            "playlists": [
+                {
+                    "id": "5f9a1757-467f-4055-89e6-4248c4d56fef",
+                    "name": "Before all",
+                    "firstNumber": 1,
+                    "channels": [
+                        {
+                            "channel": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/moved",
+                            "number": 1,
+                            "name": "Fictive Moved",
+                            "missing": false
+                        }
+                    ]
+                },
+                {
+                    "id": "bd779d37-9525-4a78-8b23-8f35889afbcd",
+                    "name": "Evening",
+                    "firstNumber": 100,
+                    "channels": [
+                        {
+                            "channel": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden",
+                            "number": 100,
+                            "name": "Fictive Picked",
+                            "missing": false
+                        },
+                        {
+                            "channel": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+                            "number": 101,
+                            "name": "Fictive One",
+                            "missing": false
+                        },
+                        {
+                            "channel": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/never",
+                            "number": 102,
+                            "name": null,
+                            "missing": true
+                        },
+                        {
+                            "channel": "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1",
+                            "number": 105,
+                            "name": "Fictive Bee",
+                            "missing": false
+                        },
+                        {
+                            "channel": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden-2",
+                            "number": 106,
+                            "name": "Fictive Picked",
+                            "missing": false
+                        },
+                        {
+                            "channel": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain",
+                            "number": 107,
+                            "name": "My own",
+                            "missing": false
+                        }
+                    ]
+                },
+                {
+                    "id": "c6b482d8-9f8f-4ad7-85e0-63a01a639058",
+                    "name": "Nothing",
+                    "firstNumber": 1,
+                    "channels": []
+                }
+            ]
+        },
+        "fa711821-b666-422c-9503-dabb3bce2fd3": {
+            "groups": {
+                "provider": [
+                    {
+                        "id": "group/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/news",
+                        "name": "Headlines",
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-hd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/two-hd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/three-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-hd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-2",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/hidden"
+                        ]
+                    },
+                    {
+                        "id": "group/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/sport",
+                        "name": "Sport",
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-arg",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-fr",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-2",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/moved",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/es"
+                        ]
+                    },
+                    {
+                        "id": "group/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gone",
+                        "name": "Gone",
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden-2",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden-3"
+                        ]
+                    },
+                    {
+                        "id": "group/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain"
+                        ]
+                    },
+                    {
+                        "id": "group/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/mix",
+                        "name": "Mix",
+                        "channels": [
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b2",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b3"
+                        ]
+                    }
+                ],
+                "country": [
+                    {
+                        "id": "country/FR",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-hd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/two-hd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/three-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-hd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-2",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-fr",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-2",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/hidden",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden-3",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b2"
+                        ]
+                    },
+                    {
+                        "id": "country/AR",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-arg"
+                        ]
+                    },
+                    {
+                        "id": "country/BE",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/moved",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden-2",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1"
+                        ]
+                    },
+                    {
+                        "id": "country/ES",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/es"
+                        ]
+                    },
+                    {
+                        "id": "country/NL",
+                        "name": null,
+                        "channels": [
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b3"
+                        ]
+                    },
+                    {
+                        "id": "country/",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain"
+                        ]
+                    }
+                ],
+                "theme": [
+                    {
+                        "id": "theme/news",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-hd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/two-hd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/three-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-hd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-2",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/moved",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/hidden"
+                        ]
+                    },
+                    {
+                        "id": "theme/sport",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-arg",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-fr",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-2",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/es"
+                        ]
+                    },
+                    {
+                        "id": "theme/other",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden-2",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden-3",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b2",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b3"
+                        ]
+                    }
+                ],
+                "country_theme": [
+                    {
+                        "id": "country_theme/FR/news",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-hd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/two-hd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/three-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-hd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-fhd",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-2",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/hidden"
+                        ]
+                    },
+                    {
+                        "id": "country_theme/FR/sport",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-fr",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-1",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-2"
+                        ]
+                    },
+                    {
+                        "id": "country_theme/FR/other",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden",
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden-3",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b2"
+                        ]
+                    },
+                    {
+                        "id": "country_theme/AR/sport",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-arg"
+                        ]
+                    },
+                    {
+                        "id": "country_theme/BE/news",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/moved"
+                        ]
+                    },
+                    {
+                        "id": "country_theme/BE/other",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden-2",
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1"
+                        ]
+                    },
+                    {
+                        "id": "country_theme/ES/sport",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/es"
+                        ]
+                    },
+                    {
+                        "id": "country_theme/NL/other",
+                        "name": null,
+                        "channels": [
+                            "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b3"
+                        ]
+                    },
+                    {
+                        "id": "country_theme//other",
+                        "name": null,
+                        "channels": [
+                            "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain"
+                        ]
+                    }
+                ]
+            },
+            "channels": {
+                "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b1": {
+                    "name": "BE: Fictive Bee",
+                    "number": 7,
+                    "country": "BE",
+                    "theme": "other",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b2": {
+                    "name": "FR: Gamma HD",
+                    "number": 2,
+                    "country": "FR",
+                    "theme": "other",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/76cc97a0-4b8c-4d13-a0ce-23bfd79cd60d/b3": {
+                    "name": "NL: Fictive Cee SD",
+                    "number": 3,
+                    "country": "NL",
+                    "theme": "other",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-1": {
+                    "name": "|FR| Alike",
+                    "number": 13,
+                    "country": "FR",
+                    "theme": "sport",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/alike-2": {
+                    "name": "|FR| ALIKE",
+                    "number": 14,
+                    "country": "FR",
+                    "theme": "sport",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-fhd": {
+                    "name": "FR: FICTIVE APART FHD",
+                    "number": 8,
+                    "country": "FR",
+                    "theme": "news",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/apart-hd": {
+                    "name": "FR: FICTIVE APART HD",
+                    "number": 7,
+                    "country": "FR",
+                    "theme": "news",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-arg": {
+                    "name": "|ARG| Beta",
+                    "number": 11,
+                    "country": "AR",
+                    "theme": "sport",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/beta-fr": {
+                    "name": "|FR| Beta",
+                    "number": 12,
+                    "country": "FR",
+                    "theme": "sport",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/es": {
+                    "name": "ES: Fictive Madrid",
+                    "number": 21,
+                    "country": "ES",
+                    "theme": "sport",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-1": {
+                    "name": "FR: Gamma HD",
+                    "number": 9,
+                    "country": "FR",
+                    "theme": "news",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/gamma-2": {
+                    "name": "FR: Gamma FHD",
+                    "number": 10,
+                    "country": "FR",
+                    "theme": "news",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/hidden": {
+                    "name": "FR: Fictive Hidden",
+                    "number": 17,
+                    "country": "FR",
+                    "theme": "news",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden": {
+                    "name": "|FR| Fictive Picked",
+                    "number": 18,
+                    "country": "FR",
+                    "theme": "other",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden-2": {
+                    "name": "|BE| Fictive Picked",
+                    "number": 19,
+                    "country": "BE",
+                    "theme": "other",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/in-hidden-3": {
+                    "name": "FR: Fictive Left",
+                    "number": 20,
+                    "country": "FR",
+                    "theme": "other",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/moved": {
+                    "name": "DE: Fictive Moved",
+                    "number": 16,
+                    "country": "BE",
+                    "theme": "news",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd": {
+                    "name": "FR: FICTIVE ONE FHD",
+                    "number": 8,
+                    "country": "FR",
+                    "theme": "news",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-hd": {
+                    "name": "FR: FICTIVE ONE HD",
+                    "number": 7,
+                    "country": "FR",
+                    "theme": "news",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/plain": {
+                    "name": "My own",
+                    "number": 15,
+                    "country": null,
+                    "theme": "other",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/three-fhd": {
+                    "name": "FR: FICTIVE THREE FHD",
+                    "number": 5,
+                    "country": "FR",
+                    "theme": "news",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                },
+                "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/two-hd": {
+                    "name": "FR: FICTIVE TWO HD",
+                    "number": 3,
+                    "country": "FR",
+                    "theme": "news",
+                    "qualities": [],
+                    "quality": null,
+                    "mark": null
+                }
+            },
+            "playlists": [
+                {
+                    "id": "05adbdec-3f02-4e2d-9b4f-cdb267787162",
+                    "name": "Theirs",
+                    "firstNumber": 1,
+                    "channels": [
+                        {
+                            "channel": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-hd",
+                            "number": 1,
+                            "name": "FR: FICTIVE ONE HD",
+                            "missing": false
+                        },
+                        {
+                            "channel": "channel/77b2e99e-0374-49e2-9fb5-f7608e84b9e3/one-fhd",
+                            "number": 2,
+                            "name": "FR: FICTIVE ONE FHD",
+                            "missing": false
+                        }
+                    ]
+                }
+            ]
+        }
+    }
+}
