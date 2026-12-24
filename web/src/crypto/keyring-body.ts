@@ -1,0 +1,136 @@
+import { keyBytes } from './aead.ts'
+import { hex, readBase64url, type Bytes } from './bytes.ts'
+import { parseIdentifier, recoveryIdentifier, type Identifier } from './identifier.ts'
+import { RefusedBytes } from './refused.ts'
+import { asInteger, asObject, hasIntegersOnly, signedJson, type JsonObject } from './signed-json.ts'
+import { wrappedKeyBytes } from './wrapped-key.ts'
+import { isLowOrder } from './x25519.ts'
+
+/** The counters of an author that the one who revoked it had seen: from 1 to `max`, but those of the gaps. No other counts from then on. */
+export type SeenCounters = { max: number; gaps: [first: number, last: number][] }
+
+export type KeyringDevice = {
+  identifier: Identifier
+  name: string
+  platform: string
+  /** X25519. */
+  sealingKey: Bytes
+  /** Ed25519. */
+  signingKey: Bytes
+  /** `recoveryIdentifier` when the 24 words did. */
+  addedBy: Identifier
+  /** What makes it revoked, null for an active one. */
+  seen: SeenCounters | null
+  /** What another version said of it and this one does not know. Whoever writes the next keyring copies it as it is; it proves nothing. */
+  later: JsonObject
+}
+
+/** The public keys of the 24 words. */
+export type RecoveryPublicKeys = Pick<KeyringDevice, 'sealingKey' | 'signingKey'>
+
+/** The private part of a keyring. */
+export type KeyringBody = {
+  signer: Identifier
+  devices: KeyringDevice[]
+  recovery: RecoveryPublicKeys
+  /** Every earlier vault key, the latest first, each wrapped under the next one. */
+  oldKeys: Bytes[]
+  /** As that of a device, for the whole vault. */
+  later: JsonObject
+}
+
+const laterBytes = 1024
+const bodyFields = ['signer', 'devices', 'recovery', 'oldKeys']
+const deviceFields = ['id', 'name', 'platform', 'x25519', 'ed25519', 'state', 'addedBy', 'seen']
+
+/** The devices that open it, and the 24 words. */
+export const recipientsOf = ({ devices }: KeyringBody): Set<Identifier> => new Set([...devices.filter(({ seen }) => !seen).map(({ identifier }) => identifier), recoveryIdentifier])
+
+/** Refused unless `bytes` are the private part of a keyring of `epoch`, whoever wrote it. */
+export function readKeyringBody(bytes: Uint8Array, epoch: number): KeyringBody {
+  const { content, integers } = signedJson(bytes)
+  if (!hasIntegersOnly(content, integers)) refuse()
+  const { signer, devices, recovery, oldKeys } = integers
+  const listed = list(content['devices'])
+  const words = needed(asObject(recovery))
+  const wrapped = list(oldKeys).map((value) => needed(asObject(value)))
+  // From the epoch before down to 1.
+  if (wrapped.length !== epoch - 1 || wrapped.some((old, index) => asInteger(old['epoch']) !== epoch - 1 - index)) refuse()
+  const body = {
+    signer: deviceOrRecovery(signer),
+    devices: list(devices).map((value, index) => readDevice(needed(asObject(value)), needed(asObject(listed[index])))),
+    recovery: { sealingKey: binary(words['x25519'], keyBytes), signingKey: binary(words['ed25519'], keyBytes) },
+    oldKeys: wrapped.map((old) => binary(old['wrapped'], wrappedKeyBytes)),
+    later: laterOf(content, bodyFields),
+  }
+  if (!isSound(body)) refuse()
+  return body
+}
+
+/** What holds for a keyring on its own. A key to which nothing can be sealed would stop whoever writes the next one. */
+function isSound({ devices, recovery }: KeyringBody): boolean {
+  const identifiers = devices.map(({ identifier }) => identifier)
+  const keys = devices.flatMap(({ sealingKey, signingKey }) => [hex(sealingKey), hex(signingKey)])
+  const areDistinct = (values: string[]) => new Set(values).size === values.length
+  const areUsable = ![...devices, recovery].some(({ sealingKey }) => isLowOrder(sealingKey))
+  return devices.some(({ seen }) => !seen) && !identifiers.includes(recoveryIdentifier) && areDistinct(identifiers) && areDistinct(keys) && areUsable
+}
+
+function readDevice(device: JsonObject, content: JsonObject): KeyringDevice {
+  const { state, seen } = device
+  // An active device has no such field at all.
+  if (state !== 'revoked' && (state !== 'active' || seen !== undefined)) refuse()
+  return {
+    identifier: needed(parseIdentifier(device['id'])),
+    name: string(device['name']),
+    platform: string(device['platform']),
+    sealingKey: binary(device['x25519'], keyBytes),
+    signingKey: binary(device['ed25519'], keyBytes),
+    addedBy: deviceOrRecovery(device['addedBy']),
+    seen: state === 'revoked' ? readCounters(needed(asObject(seen))) : null,
+    later: laterOf(content, deviceFields),
+  }
+}
+
+/**
+ * The fields that are none of `known`, for whoever writes the next keyring. None of them when they take more than `laterBytes`: a device would otherwise
+ * fill the keyring until nobody could revoke it any more.
+ */
+function laterOf(object: JsonObject, known: string[]): JsonObject {
+  const fields = Object.fromEntries(Object.entries(object).filter(([name]) => !known.includes(name)))
+  return new TextEncoder().encode(JSON.stringify(fields)).length > laterBytes ? {} : fields
+}
+
+/** Gaps are in order and never touch, and the highest counter was seen: some counters have one text. */
+function readCounters(counters: JsonObject): SeenCounters {
+  const max = needed(asInteger(counters['max']))
+  // As if a gap ended there: 0 counts nothing, and the first gap may start at 1.
+  let last = -1
+  const gaps = list(counters['gaps']).map((value): [number, number] => {
+    const ends = list(value).map((end) => needed(asInteger(end)))
+    const [start, end] = ends as [number, number]
+    if (ends.length !== 2 || start <= last + 1 || end < start || end >= max) refuse()
+    last = end
+    return [start, end]
+  })
+  return { max, gaps }
+}
+
+function refuse(): never {
+  throw new RefusedBytes('content')
+}
+
+const needed = <Value>(value: Value | null): Value => value ?? refuse()
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : refuse())
+const string = (value: unknown): string => (typeof value === 'string' ? value : refuse())
+const binary = (value: unknown, size: number): Bytes => {
+  const bytes = needed(readBase64url(string(value)))
+  return bytes.length === size ? bytes : refuse()
+}
+
+/** 16 zero bytes are never written: the word stands for them. */
+function deviceOrRecovery(value: unknown): Identifier {
+  if (value === 'recovery') return recoveryIdentifier
+  const identifier = needed(parseIdentifier(value))
+  return identifier === recoveryIdentifier ? refuse() : identifier
+}

@@ -1,0 +1,6 @@
+--continue
+:app-tv:testGithubDebugUnitTest
+--tests
+*tv.vault.RestoreTest
+--tests
+*tv.vault.BackupFoldersTest
