@@ -1,0 +1,11 @@
+--continue
+:app-tv:testGithubReleaseUnitTest
+--tests
+*RealMenusTest
+--tests
+*StartScreenAppTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*RealMenusTest
+--tests
+*StartScreenAppTest
