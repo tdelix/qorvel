@@ -1,0 +1,14 @@
+--continue
+:app-tv:testGithubDebugUnitTest
+--tests
+*.tv.vault.*
+--tests
+*VaultSettingTest
+--tests
+*ResourcesParityTest
+--tests
+*.SettingsTest
+--tests
+*AppGraphTest
+--tests
+*AppGraphOverlayTest

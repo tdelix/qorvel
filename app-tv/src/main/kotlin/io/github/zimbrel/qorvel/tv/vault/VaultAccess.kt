@@ -1,0 +1,99 @@
+package io.github.zimbrel.qorvel.tv.vault
+
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import io.github.zimbrel.qorvel.core.backup.BackupFile
+import io.github.zimbrel.qorvel.core.db.QorvelDatabase
+import io.github.zimbrel.qorvel.core.overlay.DeviceIdentity
+import io.github.zimbrel.qorvel.core.secret.CipherSecretVault
+import io.github.zimbrel.qorvel.core.vault.DeviceDescription
+import io.github.zimbrel.qorvel.core.vault.HouseholdVault
+import io.github.zimbrel.qorvel.core.vault.ShownWords
+import io.github.zimbrel.qorvel.core.vault.VaultState
+import io.github.zimbrel.qorvel.resources.Res
+import io.github.zimbrel.qorvel.resources.vault_file_unread
+import io.github.zimbrel.qorvel.tv.Opening as LateOpening
+import kotlin.coroutines.CoroutineContext
+import kotlin.time.Clock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+
+/** Whether the settings lead to the vault. Off: nothing in the app shows it, makes one nor reads whether there is one. */
+internal const val IS_VAULT_OFFERED = false
+
+/** The vault of this device, as its screen needs it. Nothing is opened before the first call. */
+interface VaultAccess {
+    suspend fun state(): VaultState
+
+    /** The words of a new vault, of which nothing is written yet; null when none can be made. */
+    suspend fun prepare(): ShownWords?
+}
+
+/** That of [household], in which the other devices see this one as [description]. */
+private class DeviceVault(private val household: LateOpening<HouseholdVault>, private val description: () -> DeviceDescription) : VaultAccess {
+    override suspend fun state(): VaultState = household.await().state()
+
+    override suspend fun prepare(): ShownWords? = household.await().prepare(description())
+}
+
+/** [identity] is the very one that dates the records of the device. */
+internal fun deviceVault(
+    scope: CoroutineScope,
+    context: Context,
+    database: suspend () -> QorvelDatabase,
+    secrets: suspend () -> CipherSecretVault,
+    identity: suspend () -> DeviceIdentity,
+    clock: Clock,
+    ioContext: CoroutineContext,
+): VaultAccess = DeviceVault(LateOpening(scope) { HouseholdVault(database(), secrets(), identity(), clock, ioContext) }) { descriptionOf(context) }
+
+/** The name its owner gave the device, or else its model. */
+private fun descriptionOf(context: Context) = DeviceDescription(
+    Settings.Global.getString(context.contentResolver, DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL,
+    if (Build.MANUFACTURER.equals("Amazon", ignoreCase = true)) "fire-tv" else "android-tv",
+)
+
+/** `Settings.Global.DEVICE_NAME`, which Android 7.0 has no name for. */
+private const val DEVICE_NAME = "device_name"
+
+/** No vault is taken back from here yet. */
+internal object NoRestores : Restores {
+    override suspend fun read(name: String, words: String): FoundReading = FoundReading.Refused(Opening.Refused(Res.string.vault_file_unread))
+
+    override suspend fun place(): BackupPlace = BackupPlace.Own
+
+    override suspend fun choose(folder: Uri): Boolean = false
+
+    override suspend fun useOwn() = Unit
+
+    override suspend fun files(): List<BackupFile>? = null
+}
+
+/** The screen of [vault], whose state is read as it opens, then again once one is made. [onFailed]: it cannot be read; [onTop], the screen is left. */
+@Composable
+internal fun VaultHost(vault: VaultAccess, onFailed: () -> Unit, onTop: () -> Unit) {
+    val currentOnFailed by rememberUpdatedState(onFailed)
+    var state by remember(vault) { mutableStateOf<VaultState?>(null) }
+    var made by remember(vault) { mutableIntStateOf(0) }
+    LaunchedEffect(vault, made) {
+        try {
+            state = vault.state()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // What it says is not told: it is about secrets. Once one is made, the screen says so without it.
+            if (made == 0) currentOnFailed()
+        }
+    }
+    VaultScreen(state, vault::prepare, NoRestores, onMade = { made++ }, onTop = onTop)
+}
