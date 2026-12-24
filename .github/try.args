@@ -1,0 +1,12 @@
+:core:jvmTest
+--tests
+*SourceImporterTest*
+:app-tv:testGithubDebugUnitTest
+--tests
+*ChannelListBatchTest*
+--tests
+*RefreshDuringPlaybackTest*
+--tests
+*HelpLinesTest*
+--tests
+*OrganizeReducerTest*
