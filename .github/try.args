@@ -1,0 +1,4 @@
+--continue
+:app-tv:testGithubDebugUnitTest
+--tests
+*RemoteTextFieldTest
