@@ -1,0 +1,16 @@
+--continue
+:app-tv:testGithubDebugUnitTest
+--tests
+*OrganizeChangingListTest
+--tests
+*OrganizeReducerTest
+--tests
+*RecentOrganizeTest
+--tests
+*PlaylistMenuTest
+--tests
+*ChannelListBatchTest
+--tests
+*ChannelListMenuTest
+--tests
+*ChildProfileTest
