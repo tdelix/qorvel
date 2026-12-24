@@ -1,0 +1,5 @@
+--continue
+:app-tv:testGithubDebugUnitTest
+--tests
+*VaultPackageTest*
+:app-tv:assembleGithubDebugAndroidTest
