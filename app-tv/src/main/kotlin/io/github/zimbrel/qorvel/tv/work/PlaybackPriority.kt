@@ -1,0 +1,118 @@
+package io.github.zimbrel.qorvel.tv.work
+
+import io.github.zimbrel.qorvel.tv.player.StreamGate
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Keeps the connections to the providers for what the viewer watches: a screen that plays says so by
+ * [playing], a scheduled refresh runs in [unlessPlaying]. The same rule whatever the connections a provider allows.
+ *
+ * @param closed waits until no stream is open, the player stopping its own without waiting, and fails with a [StreamGate.StillOpenException]
+ * rather than let a refresh run beside one.
+ */
+class PlaybackPriority(private val closed: suspend () -> Unit = {}) {
+    private val screens = MutableStateFlow(0)
+    private val refreshes = MutableStateFlow(0)
+    private val stillOpen = MutableStateFlow(false)
+    private val stillOpenForGood = MutableStateFlow(false)
+
+    /** Whether something plays, or is about to. */
+    val isPlaying: Boolean get() = screens.value > 0
+
+    /** The same, as it changes. */
+    val plays: Flow<Boolean> = screens.map { it > 0 }.distinctUntilChanged()
+
+    /** Whether the last refresh that waited for a stream found it open still, nothing having played since. */
+    val isStillOpen: StateFlow<Boolean> = stillOpen.asStateFlow()
+
+    /**
+     * Waits for the next playback when the last wait for a stream found one that nobody will tell closed: it refuses at once, and what tries
+     * again would spin without asking anything of a provider. For what loops until its refresh ran.
+     */
+    suspend fun awaitNextPlayIfStreamStuck() {
+        if (stillOpenForGood.value) plays.first { it }
+    }
+
+    /** Something plays, or is about to, until the caller is cancelled. */
+    suspend fun playing(): Nothing {
+        screens.update { it + 1 }
+        stillOpen.value = false
+        stillOpenForGood.value = false
+        try {
+            awaitCancellation()
+        } finally {
+            screens.update { it - 1 }
+        }
+    }
+
+    /**
+     * Runs [refresh] once the last stream is closed, stopped as soon as something plays and not started when something does, nor beside a
+     * stream that stays open: false then, once it has cleaned up. A refresh that fails otherwise throws at the caller. One that
+     * [asksNothing] of a provider does not wait for the stream. [onStillOpen] is told that it is the stream that kept it from starting.
+     */
+    suspend fun unlessPlaying(asksNothing: Boolean = false, onStillOpen: () -> Unit = {}, refresh: suspend () -> Unit): Boolean {
+        var gaveWay = false
+        // Before the wait for the stream: a channel that waits for the same one would open beside a refresh that starts then.
+        refreshes.update { it + 1 }
+        try {
+            coroutineScope {
+                val watch = launch(start = CoroutineStart.UNDISPATCHED) {
+                    screens.first { it > 0 }
+                    gaveWay = true
+                    this@coroutineScope.cancel()
+                }
+                ensureActive()
+                try {
+                    if (!asksNothing) {
+                        closed()
+                        stillOpen.value = false
+                        stillOpenForGood.value = false
+                    }
+                } catch (e: StreamGate.StillOpenException) {
+                    gaveWay = true
+                    stillOpen.value = true
+                    if (e is StreamGate.StillOpenForGoodException) stillOpenForGood.value = true
+                    onStillOpen()
+                    throw e
+                }
+                refresh()
+                watch.cancel()
+            }
+        } catch (e: Exception) {
+            // The caller's own cancel goes on, whatever happened to the refresh.
+            currentCoroutineContext().ensureActive()
+            // A connection cut halfway may fail as a network that breaks: it gave way all the same.
+            if (!gaveWay) throw e
+            return false
+        } finally {
+            refreshes.update { it - 1 }
+        }
+        return true
+    }
+
+    /** Waits for the refreshes under way to let go of their connections, no longer than [LONGEST_YIELD]. */
+    suspend fun awaitYield() {
+        withTimeoutOrNull(LONGEST_YIELD) { refreshes.first { it == 0 } }
+    }
+
+    companion object {
+        /** A list being put in place goes to its end, which may be long on an old box: it downloads nothing any more. */
+        val LONGEST_YIELD = 2.seconds
+    }
+}
