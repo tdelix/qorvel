@@ -1,0 +1,844 @@
+openapi: 3.1.0
+info:
+  title: QorveL sync storage
+  version: 1.0.0
+  license:
+    name: GPL-3.0-only
+    identifier: GPL-3.0-only
+  description: |
+    The API of a vault storage: the Docker server and the Cloudflare Worker answer alike.
+
+    The storage only ever holds sealed bytes, whose formats are in `spec/crypto/format-v1.md`; it checks sizes and the few fields that are in
+    the clear, never the content. It keeps no token, only its SHA-256, and compares in constant time. No token, code, or mailbox
+    identifier goes into a log or an error.
+
+    An unknown vault answers 403, like the vault of someone else: nothing tells which vaults exist.
+
+    **Tokens and the keyring.** The storage cannot tell who belongs to the household; the keyring names those that do, by the recipients of its envelopes. A device
+    token is good for good once a keyring in force named its device, and for 24 hours until then; that of the first device of a vault does not expire. A keyring
+    put in force revokes the token of a device that a former one named and that it does not name. After `changeRecovery`, every token of a device that the new
+    keyring does not name is revoked: whoever knew the former words may hold one that no list shows. Two branches of the keyring make no exception: a device
+    they had in common keeps its token, one that only the branch set aside had let in loses it, as it loses its place (`format-v1.md` § 10, *Forks*). When the
+    recovery token sets keyrings aside, every token of a device that the new one does not name is revoked too: whoever wrote them may have had others made.
+
+    **A keyring that nobody reads.** The storage cannot check a signature. Whoever has the token of one device may so put in force a keyring that is well framed and that
+    no device takes, which shuts the others out. The 24 words get past it (`format-v1.md` § 10, *Reading*), and the storage is to leave them the way: it says from
+    which version they start, has room of its own for what they sign, and bounds what a device token can write.
+
+    HTTPS only, behind the proxy of whoever runs it. Every answer carries the `Date` header, which devices compare with their own clock.
+
+    **A full vault.** Entries and attachments over the quota of a vault answer 413 (`quota_exceeded`), and so does nothing else: a keyring, a snapshot and its state
+    have a reserve of their own (one state of the largest size, and 16 MiB). A device whose entries are refused publishes a snapshot, if there were entries since the last one,
+    so that the storage has something to delete 30 days later; and whoever leaves the household can still be shut out. What comes with the recovery token has 2 MiB
+    more, which no device token reaches, and a keyring that was set aside takes no room.
+
+    **A full storage.** `createVault`, `append` and `putBlob` answer 507 (`storage_full`) when the disk of the storage has too little left, or, for `createVault`, when it has as many
+    vaults as it takes. Nothing that a client does helps: it waits, as after a failure. `GET /health`, without a token, answers 204, or 503 when the storage cannot do its work.
+
+    **Limits by address.** Too many unknown tokens from one address (10 a minute) make the next unknown token from it answer 429; a right token
+    still goes through, since behind a proxy that address may be everybody's (at most 3 000 lookups a minute from a blocked address). IPv6 addresses count by /64. The
+    Docker server counts the address of the connection. When it runs behind a proxy, `QORVEL_TRUSTED_PROXIES` lists the addresses or ranges of that
+    proxy, separated by commas (`172.18.0.0/16, 10.1.2.3`; none by default, no name): only for a connection from one of them is the
+    `X-Forwarded-For` header read, the last address of it that is not a listed proxy counting as the visitor's. For a visitor who connects directly the header is ignored.
+    The proxy must append the address it saw to that header, not pass one that the visitor wrote.
+servers:
+  - url: /api/v1
+    description: Same origin as the web manager
+tags:
+  - name: vault
+  - name: journal
+  - name: blobs
+  - name: keyring
+  - name: devices
+  - name: pairing
+security:
+  - deviceToken: []
+
+paths:
+  /vaults:
+    post:
+      tags: [vault]
+      operationId: createVault
+      summary: Create a vault, with the creation code of this storage
+      security:
+        - creationCode: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vault, device, recoveryTokenHash, keyring]
+              properties:
+                vault: { $ref: '#/components/schemas/Id' }
+                device:
+                  description: |
+                    The first device of the vault. Not 16 zero bytes: that identifier is reserved for the recovery pair (`format-v1.md` § 2), and
+                    answers 400 (`malformed`).
+                  $ref: '#/components/schemas/Id'
+                recoveryTokenHash:
+                  description: SHA-256 of the recovery token of this storage. It is also how the vault is found again from the 24 words.
+                  $ref: '#/components/schemas/Hash'
+                keyring:
+                  description: |
+                    A version of the keyring that the 24 words signed, as nobody finds the vault again from another one: version 1, or that of a
+                    restore from a backup; on a change of storage, or when a device signed the one in force, the next version, signed for
+                    that with the 24 words. The storage takes any version here.
+                  $ref: '#/components/schemas/Bytes'
+      responses:
+        '201': { $ref: '#/components/responses/NewDeviceToken' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403':
+          description: Missing or wrong creation code (`creation_code_refused`), told alike.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '409':
+          description: This vault, or this recovery token, exists already (`vault_exists`), told alike.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /recovery:
+    get:
+      tags: [vault]
+      operationId: findVault
+      summary: The vault of a recovery token
+      description: |
+        For a device that has the 24 words and the address of the storage only. The token holds 256 bits, so there is nothing to list or to guess;
+        attempts are limited by address all the same.
+      security:
+        - recoveryToken: []
+      responses:
+        '200':
+          description: The vault. The device still checks its keyring with the words.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [vault]
+                properties:
+                  vault: { $ref: '#/components/schemas/Id' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /vaults/{vault}/recovery:
+    parameters:
+      - $ref: '#/components/parameters/Vault'
+    put:
+      tags: [vault]
+      operationId: changeRecovery
+      summary: Change the recovery code, keyring and token hash together
+      description: |
+        With the **current** recovery token only: a device token gets 403, a revoked one or the token of an earlier code 401.
+
+        One transaction: the keyring is put in force if it follows the **current** one, under the same rules as in `swapKeyring`, the new hash replaces the old one, and the old one is erased.
+        From then on the old token is unknown. A failure changes nothing. A client that got no answer calls `findVault` with the new token.
+
+        A storage whose lookup lives apart from its vaults writes the new lookup first and erases the old one last; the hash kept **with the vault**
+        is the one that decides, for every use of a recovery token, `findVault` included.
+      security:
+        - recoveryToken: []
+      parameters:
+        - $ref: '#/components/parameters/IfMatchKeyring'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [keyring, recoveryTokenHash]
+              properties:
+                keyring:
+                  description: The next keyring, signed with the current and the new code.
+                  $ref: '#/components/schemas/Bytes'
+                recoveryTokenHash:
+                  description: SHA-256 of the new recovery token.
+                  $ref: '#/components/schemas/Hash'
+      responses:
+        '204':
+          description: Changed.
+          headers: { ETag: { $ref: '#/components/headers/KeyringVersion' } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: The new hash is refused, already in use (`recovery_refused`).
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '412':
+          description: Another keyring came first (`keyring_changed`).
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '428':
+          description: No `If-Match` (`if_match_required`).
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /vaults/{vault}/entries:
+    parameters:
+      - $ref: '#/components/parameters/Vault'
+    get:
+      tags: [journal]
+      operationId: readSince
+      summary: The entries after a cursor, in the order the storage received them
+      parameters:
+        - name: after
+          in: query
+          description: |
+            Cursor of an earlier answer; the whole journal without it. Opaque to the client. It names a position **and** who wrote it: a storage put back from a copy
+            gives the same numbers again to other entries, and refuses the cursors of before that are past the copy.
+          schema: { type: string, maxLength: 64 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+      responses:
+        '200':
+          description: One page. A page holds 8 MiB of entries at most, one entry at least, whatever `limit` says; `more` tells whether another follows.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entries, cursor, more, snapshot]
+                properties:
+                  entries:
+                    type: array
+                    items: { $ref: '#/components/schemas/SealedEntry' }
+                  cursor:
+                    type: string
+                    description: To give as `after` next time, even when the page is empty.
+                  more: { type: boolean }
+                  snapshot:
+                    description: The latest snapshot, null as long as there is none.
+                    oneOf:
+                      - $ref: '#/components/schemas/SnapshotRef'
+                      - type: 'null'
+        '400':
+          description: |
+            Unknown cursor (`cursor_invalid`); the client reads again from the latest snapshot. The storage may have been put back from a copy, and lack what this
+            client sent since: once it has read everything, it publishes a snapshot if the latest one and the entries after it do not cover all it knows, its own entries included.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooMany' }
+    post:
+      tags: [journal]
+      operationId: append
+      summary: Add entries; nothing is ever rewritten
+      description: |
+        All the entries are stored, or none. An entry whose identifier is already there with the same bytes is not stored twice, so a client cut
+        off before the answer sends again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entries]
+              properties:
+                entries:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { $ref: '#/components/schemas/SealedEntry' }
+                blobs:
+                  description: |
+                    The attachments that the entries of this request name, each sent before with `for=entry` (`putBlob`). They are confirmed in the
+                    transaction that stores the entries: from then on, only a device deletes them. The storage cannot read the entries, so it knows of
+                    none that is left out here. Only those that this device sent and that no accepted entry of its own named yet: a later entry on the same
+                    file names none, for another device may have deleted it since. A client cuts its requests at 100 attachments as at 100 entries.
+                  type: array
+                  maxItems: 100
+                  items: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: Stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cursor]
+                properties:
+                  cursor:
+                    type: string
+                    description: |
+                      Position of the last entry stored. Entries of other devices may stand before it: a client goes on reading from the cursor
+                      of its last read, not from this one.
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: |
+            An identifier is already there with other bytes (`entry_exists`), or a new entry is sealed under an epoch older than that of the
+            keyring in force (`epoch_older`): its writer did not know of the change of key. Nothing of the request is stored (a batch is all or
+            none). The check is made in the transaction of the write, so a keyring put in force between the writer's last read and its request
+            is seen. An entry already stored, sent again with the same bytes, is still accepted, whatever its epoch, and is not stored twice.
+            On `epoch_older` the client reads the keyring in force (and the versions it lacks), follows the chain, seals again what it still
+            has to send under the epoch in force (same signed content, same counter, a new identifier, a fresh nonce) and sends it.
+            A client that cannot seal again (it only retries the bytes it has) sends them for ever and gets this answer each time: the rule is
+            delivered only with a client that seals again.
+
+            A new entry of an epoch later than that of the keyring in force answers `epoch_newer`, in the same transaction and with nothing stored.
+            The epoch is in clear and nobody signed it: whoever holds a token could otherwise have every device wait for a key that never comes. A device
+            that changes the key puts the keyring in force before it sends anything sealed under it, so none of the household gets this answer.
+
+            One of `blobs` is not there (`blob_missing`): it was never sent, or was deleted after 30 days without an entry. Nothing of the request is stored,
+            unless it has no new entry: such a request is answered 200 as the first time, whatever became of the attachments. On `blob_missing` the client sends
+            the attachment again, then the same request, asking nobody: it keeps the sealed file as long as the entry that names it is not accepted.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /vaults/{vault}/snapshots:
+    parameters:
+      - $ref: '#/components/parameters/Vault'
+    post:
+      tags: [journal]
+      operationId: putSnapshot
+      summary: Publish a snapshot whose attachment is already stored
+      description: |
+        The storage deletes the entries up to `covers`, and the snapshots before this one, 30 days later. It cannot tell whether the snapshot is
+        good: a device that finds it unreadable publishes another within that time.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SnapshotRef' }
+      responses:
+        '204': { description: Stored. }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: |
+            The attachment is missing (`blob_missing`), `covers` is behind that of the latest snapshot (`snapshot_older`), or the snapshot is
+            sealed under an epoch older than that of the keyring in force (`epoch_older`, as for entries: read the keyring, seal it again,
+            publish it again), or a later one (`epoch_newer`).
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /vaults/{vault}/blobs/{blob}:
+    parameters:
+      - $ref: '#/components/parameters/Vault'
+      - name: blob
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Id' }
+    get:
+      tags: [blobs]
+      operationId: getBlob
+      summary: Read an attachment
+      responses:
+        '200':
+          description: The sealed bytes.
+          content: { application/octet-stream: {} }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooMany' }
+    put:
+      tags: [blobs]
+      operationId: putBlob
+      summary: Store an attachment, once
+      parameters:
+        - name: for
+          in: query
+          description: |
+            `snapshot` for the state that a snapshot is about to name. It has room even in a vault that is full, and is deleted an hour later if no
+            snapshot names it.
+
+            `entry` for a file that an entry is about to name, in the `blobs` of `append`. It counts in the quota as any other, with no reserve. If no entry
+            named it for 30 days, it is deleted when the next attachment of the vault is sent, or when an entry lacks room. The same bytes sent again with
+            `for=entry` give it 30 days more, or change nothing once an entry named it; sent again without `for`, it stays for good.
+            Once a copy of the storage was put back, those that waited in it stay for good too: the entries that named them may be lost, and told of in a snapshot alone.
+
+            Without `for`, an attachment stays until a device deletes it: a client that does not say what its entries name must not use `entry`.
+          schema: { type: string, enum: [snapshot, entry] }
+      description: |
+        52 442 425 bytes at most: 50 MiB of padded content and what sealing adds. Nothing is visible before the last byte arrived. `Content-Length`
+        is required, and a body of another length is dropped.
+      requestBody:
+        required: true
+        content: { application/octet-stream: {} }
+      responses:
+        '201': { description: Stored. }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: The identifier is taken by other bytes (`blob_exists`). The same bytes again answer 201.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '429': { $ref: '#/components/responses/TooMany' }
+    delete:
+      tags: [blobs]
+      operationId: deleteBlob
+      summary: Delete an attachment that nothing needs any more
+      description: |
+        The storage cannot tell which entry names an attachment: whoever puts another in its place deletes the former one, once the entry that names the new one is
+        stored. A device that reads the older entry later finds nothing (404) and goes on.
+      responses:
+        '204': { description: Gone. One that was not there answers the same. }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: A snapshot names it (`blob_in_use`).
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /vaults/{vault}/keyring:
+    parameters:
+      - $ref: '#/components/parameters/Vault'
+    get:
+      tags: [keyring]
+      operationId: getKeyring
+      summary: The keyring in force
+      responses:
+        '200':
+          description: The signed keyring.
+          headers:
+            ETag: { $ref: '#/components/headers/KeyringVersion' }
+            X-QorveL-Words-Version: { $ref: '#/components/headers/WordsVersion' }
+          content: { application/octet-stream: {} }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooMany' }
+    put:
+      tags: [keyring]
+      operationId: swapKeyring
+      summary: Replace the keyring in force, if it is still the expected one
+      description: |
+        The storage checks the visible part only: format, vault, version one above that of the keyring it follows, hash of that one, the same epoch or the next
+        one, and 257 envelopes at most (256 devices and the 24 words). It cannot check the signature, whose key is encrypted: every device does.
+
+        A device token puts a keyring in force only when the device has its place in the vault, as the first one or named by a keyring in force: one that waits for
+        a keyring gets 403. Each has 20 keyrings an hour, then 429.
+
+        With the recovery token, the new keyring may follow **any** version kept, not only the current one. Otherwise a stolen token could leave a
+        well-formed keyring that every device refuses, and nothing valid could ever follow it. The versions it sets aside are no longer served.
+        It says by its hash which keyring it saw in force, whatever the version it follows: one that came meanwhile, such as the removal of a device, is
+        not to be set aside unseen. The version alone would not tell, as one that was set aside gives its number back.
+        A keyring that changes the recovery code goes through `changeRecovery`.
+      security:
+        - deviceToken: []
+        - recoveryToken: []
+      parameters:
+        - $ref: '#/components/parameters/IfMatchKeyring'
+        - $ref: '#/components/parameters/KeyringHash'
+      requestBody:
+        required: true
+        content: { application/octet-stream: {} }
+      responses:
+        '204':
+          description: In force.
+          headers: { ETag: { $ref: '#/components/headers/KeyringVersion' } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '412':
+          description: Another keyring came first (`keyring_changed`); the client reads it and starts its change again.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '428':
+          description: No `If-Match` (`if_match_required`), or no `X-QorveL-Keyring-Hash` with the recovery token (`keyring_hash_required`).
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /vaults/{vault}/keyring/{version}:
+    parameters:
+      - $ref: '#/components/parameters/Vault'
+      - name: version
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1, maximum: 4294967295 }
+    get:
+      tags: [keyring]
+      operationId: getKeyringVersion
+      summary: One version of the keyring; all are kept, for devices to check the chain
+      responses:
+        '200': { $ref: '#/components/responses/Keyring' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /vaults/{vault}/devices:
+    parameters:
+      - $ref: '#/components/parameters/Vault'
+    post:
+      tags: [devices]
+      operationId: addDeviceByRecovery
+      summary: Get a device token with the recovery token
+      security:
+        - recoveryToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device]
+              properties:
+                device: { $ref: '#/components/schemas/Id' }
+      responses:
+        '201': { $ref: '#/components/responses/NewDeviceToken' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: This device already has a token, or had one that was revoked or expired (`device_exists`).
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /vaults/{vault}/devices/{device}:
+    parameters:
+      - $ref: '#/components/parameters/Vault'
+      - name: device
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Id' }
+    delete:
+      tags: [devices]
+      operationId: revokeDeviceToken
+      summary: Revoke the token of a device, at once and for good
+      description: |
+        Goes with the keyring that revokes the device, **before** it: a token that is still good could put anything in its place. Streams the device holds open are closed, and so is its
+        mailbox. The tokens it had let others get go with it, but for those of devices that the keyring in force names. An unknown device answers 204 too.
+      responses:
+        '204': { description: Revoked. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /vaults/{vault}/changes:
+    parameters:
+      - $ref: '#/components/parameters/Vault'
+    get:
+      tags: [journal]
+      operationId: changes
+      summary: Server-sent events, one each time the vault changes
+      description: |
+        An event says that something changed, never what: `event: entries`, `event: snapshot` or `event: keyring`, with `data: {}`. A comment line
+        is sent every 25 seconds. The stream ends when the token is revoked, and when the same device opens a ninth one after it.
+      responses:
+        '200':
+          description: Open until either side closes it.
+          content: { text/event-stream: { schema: { type: string } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /vaults/{vault}/pairing:
+    parameters:
+      - $ref: '#/components/parameters/Vault'
+    post:
+      tags: [pairing]
+      operationId: openMailbox
+      summary: Open a mailbox for 5 minutes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mailbox]
+              properties:
+                mailbox: { $ref: '#/components/schemas/Id' }
+      responses:
+        '201':
+          description: Open.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [expiresIn]
+                properties:
+                  expiresIn: { type: integer, const: 300, description: Seconds. }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: This device already has a mailbox open whose new device has no token yet, or the identifier is taken (`mailbox_exists`).
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /vaults/{vault}/pairing/{mailbox}:
+    parameters:
+      - $ref: '#/components/parameters/Vault'
+      - $ref: '#/components/parameters/Mailbox'
+    delete:
+      tags: [pairing]
+      operationId: closeMailbox
+      summary: Give up a pairing
+      responses:
+        '204': { description: Gone. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /vaults/{vault}/pairing/{mailbox}/approval:
+    parameters:
+      - $ref: '#/components/parameters/Vault'
+      - $ref: '#/components/parameters/Mailbox'
+    put:
+      tags: [pairing]
+      operationId: approveMailbox
+      summary: Let the new device get its token, once the user confirmed and the keyring holds it
+      description: |
+        Only the device that opened the mailbox can approve it, and once. The same device and hash asked again are answered 204 as long as the
+        mailbox lives, even after the new device got its token: the first answer may have been lost.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device, enrolmentTokenHash]
+              properties:
+                device:
+                  description: The new device, as named in the keyring.
+                  $ref: '#/components/schemas/Id'
+                enrolmentTokenHash:
+                  description: SHA-256 of the token both devices derived. The storage sees the token itself only when the new device shows it.
+                  $ref: '#/components/schemas/Hash'
+      responses:
+        '204': { description: Approved. }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Approved already (`already_approved`), or this device has or had a token (`device_exists`).
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  /pairing/{mailbox}/{slot}:
+    description: Without a token; attempts on unknown mailboxes are limited by address. An expired mailbox answers 404, like an unknown one.
+    parameters:
+      - $ref: '#/components/parameters/Mailbox'
+      - name: slot
+        in: path
+        required: true
+        schema: { type: string, enum: [commitment, response, reveal] }
+    get:
+      tags: [pairing]
+      operationId: readSlot
+      summary: What was left in a slot
+      security: []
+      responses:
+        '200':
+          description: The message.
+          content: { application/octet-stream: {} }
+        '204': { description: The mailbox is open and the slot still empty; ask again after a second. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooMany' }
+    put:
+      tags: [pairing]
+      operationId: fillSlot
+      summary: Leave a message in a slot, once; 1 024 bytes at most
+      description: |
+        The storage takes them in order only: `response` once `commitment` is filled, `reveal` once `response` is.
+        `response` asks for the token of the device that opened the mailbox.
+      security:
+        - {}
+        - deviceToken: []
+      parameters:
+        - name: X-Close-Token-Hash
+          in: header
+          required: false
+          description: |
+            With `commitment` only: the SHA-256 of a 32-byte token that the device keeps, base64url without padding. It is the proof, for
+            `closePairing`, that whoever asks is the one that left the commitment. Another slot refuses it (`malformed`).
+          schema: { $ref: '#/components/schemas/Hash' }
+      requestBody:
+        required: true
+        content: { application/octet-stream: {} }
+      responses:
+        '204': { description: Left. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The slot is taken (`slot_taken`), or the one before is empty (`slot_out_of_order`).
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /pairing/{mailbox}:
+    parameters:
+      - $ref: '#/components/parameters/Mailbox'
+    delete:
+      tags: [pairing]
+      operationId: closePairing
+      summary: The device that left the commitment gives the pairing up (its no), which closes the mailbox
+      description: |
+        The bearer is the token whose hash was given with the commitment. Whoever only knows the identifier cannot close the mailbox. An unknown
+        or expired mailbox, one whose commitment came without a hash, and a wrong token answer 401 alike. Attempts are limited by address.
+      security:
+        - closeToken: []
+      responses:
+        '204': { description: Closed. }
+        '401':
+          description: Unknown, expired, or not this token (`token_invalid`), told alike.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /pairing/{mailbox}/enrolment:
+    parameters:
+      - $ref: '#/components/parameters/Mailbox'
+    post:
+      tags: [pairing]
+      operationId: enrol
+      summary: Exchange the enrolment token for a device token, once
+      security:
+        - enrolmentToken: []
+      responses:
+        '201': { $ref: '#/components/responses/NewDeviceToken' }
+        '401':
+          description: |
+            Unknown mailbox or token, expired or already used, or the device that approved it has not its place any more (`token_invalid`), told alike.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '202':
+          description: |
+            Mailbox open but not approved yet, whatever the token; ask again, every 5 seconds at most. Not an error status, on purpose: a browser
+            writes the address of every error answer in its console, and the address holds the mailbox identifier.
+        '429': { $ref: '#/components/responses/TooMany' }
+
+components:
+  securitySchemes:
+    deviceToken:
+      type: http
+      scheme: bearer
+      description: Token of an active device of the vault, in base64url.
+    recoveryToken:
+      type: http
+      scheme: bearer
+      description: |
+        Derived from the 24 words for this origin. Finds the vault, gives a device token to a new device, replaces the keyring, and
+        gives way to the token of a new code; nothing else.
+    enrolmentToken:
+      type: http
+      scheme: bearer
+      description: Derived by both devices from their key exchange, good for one mailbox and one exchange.
+    closeToken:
+      type: http
+      scheme: bearer
+      description: Chosen by the device that fills `commitment`, which gives its hash with it; good to close that mailbox and nothing else.
+    creationCode:
+      type: apiKey
+      in: header
+      name: X-QorveL-Creation-Code
+      description: |
+        Set by whoever runs the storage (`QORVEL_CREATION_CODE`, or `QORVEL_CREATION_CODE_FILE` for a file that holds it), or drawn at its
+        first start. A drawn code is written to `creation-code` in the data directory, readable by its owner alone, and never to the log; the
+        database keeps only its hash.
+
+  parameters:
+    Vault:
+      name: vault
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    Mailbox:
+      name: mailbox
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+
+    IfMatchKeyring:
+      name: If-Match
+      in: header
+      required: true
+      description: Version of the keyring the new one follows, in quotes.
+      schema: { type: string, pattern: '^"[1-9][0-9]{0,9}"$' }
+
+    KeyringHash:
+      name: X-QorveL-Keyring-Hash
+      in: header
+      required: false
+      description: |
+        SHA-256 of the whole keyring that the caller saw in force. Required with the recovery token. Another one in force answers 412, in the transaction of the change.
+      schema: { $ref: '#/components/schemas/Hash' }
+
+  headers:
+    WordsVersion:
+      description: |
+        The last version served that came with the recovery token, or that made the vault: where whoever has the 24 words starts from, rather than go down one version
+        after another. A hint, which the client checks as it does any keyring. Absent when the storage does not know.
+      schema: { type: string, pattern: '^[1-9][0-9]{0,9}$' }
+    KeyringVersion:
+      description: Version of the keyring, in quotes.
+      schema: { type: string }
+
+  schemas:
+    Id:
+      type: string
+      pattern: '^[0-9a-f]{32}$'
+      description: 16 bytes in lowercase hexadecimal.
+    Bytes:
+      type: string
+      pattern: '^[A-Za-z0-9_-]+$'
+      description: base64url without padding.
+    Hash:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{43}$'
+      description: 32 bytes in base64url without padding.
+    Token:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{43}$'
+      description: 32 bytes in base64url without padding.
+    SealedEntry:
+      description: |
+        A sealed journal entry, 1 MiB at most once decoded. The storage reads its identifier and epoch from the bytes.
+      $ref: '#/components/schemas/Bytes'
+    SnapshotRef:
+      type: object
+      required: [blob, header, covers]
+      properties:
+        blob:
+          description: The attachment that holds the state, also named in the header.
+          $ref: '#/components/schemas/Id'
+        header:
+          description: The sealed snapshot header.
+          $ref: '#/components/schemas/Bytes'
+        covers:
+          type: string
+          description: Cursor up to which the author had read the journal when it made the snapshot. One that is not of this journal answers 400 (`cursor_invalid`).
+    Error:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          pattern: '^[a-z_]+$'
+          description: Stable, for the client to translate. Never followed by a value taken from the request.
+
+  responses:
+    NewDeviceToken:
+      description: The device token, shown this once.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [deviceToken]
+            properties:
+              deviceToken: { $ref: '#/components/schemas/Token' }
+    Keyring:
+      description: The signed keyring.
+      headers: { ETag: { $ref: '#/components/headers/KeyringVersion' } }
+      content: { application/octet-stream: {} }
+    Error:
+      description: The request is malformed (`malformed`).
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unauthorized:
+      description: Missing, unknown or revoked token (`token_invalid`), told alike.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: A valid token, of another vault or without this right (`forbidden`).
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Nothing there (`not_found`).
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    TooLarge:
+      description: Over the size of one item (`too_large`) or the quota of the vault (`quota_exceeded`).
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    TooMany:
+      description: Over the rate, or more large requests at once than the storage can hold (`rate_limited`). Ask again after `Retry-After`.
+      headers:
+        Retry-After: { schema: { type: integer }, description: Seconds. }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
