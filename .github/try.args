@@ -1,0 +1,15 @@
+--continue
+:app-tv:testGithubDebugUnitTest
+--tests
+*.vault.*
+--tests
+*VaultSettingTest
+--tests
+*ResourcesParityTest
+--tests
+*HardcodedTextTest
+:core:jvmTest
+--tests
+*.core.vault.*
+--tests
+*.core.backup.*
