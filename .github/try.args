@@ -1,0 +1,17 @@
+--continue
+:app-tv:testGithubDebugUnitTest
+--tests
+*HeavyStreamTest
+--tests
+*LiveLoadControlTest
+--tests
+*LiveEngineTest
+--tests
+*RenderLevelSetupTest
+--tests
+*LiveLoopZappingTest
+--tests
+*LiveReconnectTest
+:core:jvmTest
+--tests
+*HardwareDiagnosticTest
