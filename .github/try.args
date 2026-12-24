@@ -1,0 +1,9 @@
+:core:jvmTest
+--tests
+*Twin*
+--tests
+*ReceivedRecords*
+--tests
+*SyncConvergence*
+--tests
+*Reminder*

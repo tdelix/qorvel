@@ -1,0 +1,14 @@
+-- Version 19 to 20: what each profile watched, and when last.
+-- qorvel:profile-scoped
+CREATE TABLE history (
+    profile_id TEXT NOT NULL REFERENCES profile(id),
+    source_id TEXT NOT NULL REFERENCES source(id),
+    channel_key TEXT NOT NULL,
+    -- When it was last watched, always after what the profile watched before, whatever the clock says.
+    watched_at INTEGER NOT NULL,
+    -- For how long in all.
+    watched_ms INTEGER NOT NULL,
+    PRIMARY KEY (profile_id, source_id, channel_key)
+) WITHOUT ROWID;
+
+CREATE INDEX history_by_date ON history(profile_id, watched_at);
