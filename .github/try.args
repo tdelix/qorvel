@@ -1,0 +1,7 @@
+:core:jvmTest
+--tests
+*core.sync.*
+--tests
+*core.device.*
+--tests
+*WatchHistory*
