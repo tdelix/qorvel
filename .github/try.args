@@ -1,0 +1,5 @@
+:player:jvmTest
+:player:testAndroidHostTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*MoviePlay*
