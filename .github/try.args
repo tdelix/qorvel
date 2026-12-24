@@ -1,0 +1,14 @@
+--continue
+:core:jvmTest
+--tests
+*SnapshotsTest
+--tests
+*JournalReceptionTest
+--tests
+*VaultOnStorageTest
+--tests
+*RevocationTest
+--tests
+*SyncEngineTest
+--tests
+*KeyringForksTest
