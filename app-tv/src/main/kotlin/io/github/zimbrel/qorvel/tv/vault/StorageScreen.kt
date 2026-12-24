@@ -1,0 +1,183 @@
+package io.github.zimbrel.qorvel.tv.vault
+
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.tv.material3.Button
+import androidx.tv.material3.Text
+import io.github.zimbrel.qorvel.core.sync.SyncState
+import io.github.zimbrel.qorvel.core.vault.VaultState
+import io.github.zimbrel.qorvel.resources.Res
+import io.github.zimbrel.qorvel.resources.vault_backup_clock
+import io.github.zimbrel.qorvel.resources.vault_keys_not_kept
+import io.github.zimbrel.qorvel.resources.vault_restore_in_place
+import io.github.zimbrel.qorvel.resources.vault_storage_about
+import io.github.zimbrel.qorvel.resources.vault_storage_address
+import io.github.zimbrel.qorvel.resources.vault_storage_at
+import io.github.zimbrel.qorvel.resources.vault_storage_behind
+import io.github.zimbrel.qorvel.resources.vault_storage_by_code
+import io.github.zimbrel.qorvel.resources.vault_storage_by_words
+import io.github.zimbrel.qorvel.resources.vault_storage_code
+import io.github.zimbrel.qorvel.resources.vault_storage_connect
+import io.github.zimbrel.qorvel.resources.vault_storage_devices_about
+import io.github.zimbrel.qorvel.resources.vault_storage_exchanging
+import io.github.zimbrel.qorvel.resources.vault_storage_go
+import io.github.zimbrel.qorvel.resources.vault_storage_in_place
+import io.github.zimbrel.qorvel.resources.vault_storage_join
+import io.github.zimbrel.qorvel.resources.vault_storage_join_about
+import io.github.zimbrel.qorvel.resources.vault_storage_next
+import io.github.zimbrel.qorvel.resources.vault_storage_stopped
+import io.github.zimbrel.qorvel.resources.vault_storage_title
+import io.github.zimbrel.qorvel.resources.vault_storage_up_to_date
+import io.github.zimbrel.qorvel.resources.vault_storage_waiting
+import io.github.zimbrel.qorvel.tv.ui.RemoteTextField
+import io.github.zimbrel.qorvel.tv.ui.theme.CadranColors
+import io.github.zimbrel.qorvel.tv.ui.theme.cadranButtonColors
+import io.github.zimbrel.qorvel.tv.ui.theme.cadranText
+import io.github.zimbrel.qorvel.tv.ui.theme.cadranTitle
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+/** The storage at [origin], which this device has a token of, and how the exchange with it goes. */
+internal data class UsedStorage(val origin: String, val exchange: SyncState)
+
+/**
+ * The storage by which the devices of the household exchange. No screen, menu, setting or gesture opens it: the encryption is to be reviewed first.
+ *
+ * A device that has a vault puts it there; one that has none, or that lost the keys of its own, joins the one that is there. The 24 words are asked for in both
+ * cases, and forgotten as the app is left.
+ *
+ * @param state null until it is known.
+ * @param used null when this device exchanges through none.
+ * @param onChanged this device has a vault or a storage from now on: [state] and [used] are to be read again.
+ * @param onTop Back, or the arrow to the start, once there is no step to go back to.
+ */
+@Composable
+internal fun StorageScreen(state: VaultState?, used: UsedStorage?, storages: Storages, onChanged: () -> Unit, onTop: () -> Unit, modifier: Modifier = Modifier) {
+    val currentOnChanged by rememberUpdatedState(onChanged)
+    val scope = rememberCoroutineScope()
+    val flow = remember(storages) { StorageFlow(scope, storages) { currentOnChanged() } }
+    DisposableEffect(flow) { onDispose(flow::close) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { flow.forget() }
+    VaultFrame({ if (!flow.back()) onTop() }, modifier) {
+        val origin = used?.origin ?: flow.connected
+        when {
+            flow.step != StorageStep.START -> StoragePane(flow)
+            origin != null -> Used(origin, used?.exchange)
+            else -> Start(state, flow::start)
+        }
+    }
+}
+
+/** The step [flow] is at, past the first one. The remote is on what goes on from there; Back and Left are the screen's. */
+@Composable
+private fun StoragePane(flow: StorageFlow) {
+    val found = flow.found
+    when {
+        flow.step == StorageStep.CODE -> ShortCodePane(flow)
+        flow.work.isBusy -> Busy()
+        found != null -> VaultDevices(found.devices, flow.without, flow.work, flow::toggle, Res.string.vault_storage_go, flow::join) {
+            when (flow.goal) {
+                StorageGoal.CONNECT -> Told(Res.string.vault_storage_in_place)
+                StorageGoal.JOIN_IN_PLACE -> Told(Res.string.vault_restore_in_place)
+                StorageGoal.JOIN -> Unit
+            }
+            Help(stringResource(Res.string.vault_storage_devices_about))
+        }
+        flow.step == StorageStep.ADDRESS -> Address(flow)
+        !flow.words.isComplete -> WordsTyping(flow.words, flow::choose)
+        else -> WordsReview(flow.words, flow.isCorrected, flow::attempt)
+    }
+}
+
+@Composable
+private fun Start(state: VaultState?, onStart: (StorageGoal) -> Unit) = Page {
+    val goal = when (state) {
+        VaultState.OPEN -> StorageGoal.CONNECT
+        VaultState.NONE -> StorageGoal.JOIN
+        VaultState.UNREADABLE -> StorageGoal.JOIN_IN_PLACE
+        VaultState.KEYS_NOT_KEPT, null -> null
+    }
+    val isToConnect = goal == StorageGoal.CONNECT
+    val text = if (goal == null) Res.string.vault_keys_not_kept else if (isToConnect) Res.string.vault_storage_about else Res.string.vault_storage_join_about
+    // Something has the remote even with nothing to choose, for Back to be heard.
+    if (state != null) Text(stringResource(text), if (goal == null) Modifier.focusedFirst().focusable() else Modifier, color = CadranColors.TextSecondary, style = cadranText(15.sp))
+    if (goal != null) {
+        Button({ onStart(goal) }, Modifier.focusedFirst(), colors = cadranButtonColors()) {
+            Text(stringResource(if (isToConnect) Res.string.vault_storage_connect else Res.string.vault_storage_join))
+        }
+    }
+}
+
+/** [exchange] is null until it is read again. */
+@Composable
+private fun Used(origin: String, exchange: SyncState?) = Page {
+    Text(stringResource(Res.string.vault_storage_at, origin.removePrefix("https://")), Modifier.said().focusedFirst().focusable(), color = CadranColors.Text, style = cadranText(15.sp))
+    when (exchange) {
+        null -> Unit
+        SyncState.STOPPED -> Going(Res.string.vault_storage_stopped)
+        SyncState.EXCHANGING -> Going(Res.string.vault_storage_exchanging)
+        SyncState.UP_TO_DATE -> Going(Res.string.vault_storage_up_to_date)
+        SyncState.WAITING -> Going(Res.string.vault_storage_waiting)
+        SyncState.WRONG_CLOCK -> Fault(stringResource(Res.string.vault_backup_clock))
+        SyncState.KEYRING_BEHIND -> Fault(stringResource(Res.string.vault_storage_behind))
+    }
+}
+
+@Composable
+private fun Address(flow: StorageFlow) = Page {
+    val focus = LocalFocusManager.current
+    val hasCode = flow.goal == StorageGoal.CONNECT
+    val down = { focus.moveFocus(FocusDirection.Next) }
+    WhatIsSaid(flow.work)
+    RemoteTextField(
+        flow.address, stringResource(Res.string.vault_storage_address), onUp = { true }, onDown = down, onAction = { down() },
+        keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+        modifier = Modifier.focusedFirst(),
+    )
+    if (hasCode) {
+        RemoteTextField(
+            flow.code, stringResource(Res.string.vault_storage_code), onUp = { focus.moveFocus(FocusDirection.Previous) }, onDown = down, onAction = flow::next,
+            // The keyboard neither suggests nor learns what a password field holds, here a readable one.
+            keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.PasswordVisible, imeAction = ImeAction.Go),
+            hidesOnceLeft = true,
+        )
+    }
+    if (hasCode) {
+        Button(flow::next, colors = cadranButtonColors()) { Text(stringResource(Res.string.vault_storage_next)) }
+    } else {
+        Buttons {
+            Button(flow::next, colors = cadranButtonColors()) { Text(stringResource(Res.string.vault_storage_by_words)) }
+            Button(flow::useCode, colors = cadranButtonColors()) { Text(stringResource(Res.string.vault_storage_by_code)) }
+        }
+    }
+}
+
+@Composable
+internal fun Page(content: @Composable ColumnScope.() -> Unit) = Lines(Modifier.padding(start = 235.dp, top = 90.dp).widthIn(max = 520.dp)) {
+    Text(stringResource(Res.string.vault_storage_title), color = CadranColors.Text, style = cadranTitle(30.sp))
+    content()
+}
+
+@Composable
+internal fun Told(text: StringResource) = Text(stringResource(text), color = CadranColors.Text, style = cadranText(15.sp))
+
+@Composable
+private fun Going(text: StringResource) = Text(stringResource(text), Modifier.said(), color = CadranColors.TextSecondary, style = cadranText(15.sp))
