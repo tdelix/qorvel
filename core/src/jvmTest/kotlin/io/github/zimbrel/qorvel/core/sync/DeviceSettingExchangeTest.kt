@@ -1,0 +1,254 @@
+package io.github.zimbrel.qorvel.core.sync
+
+import io.github.zimbrel.qorvel.core.device.EngineChoice
+import io.github.zimbrel.qorvel.core.device.EngineChoiceStore
+import io.github.zimbrel.qorvel.core.device.IdleStopStore
+import io.github.zimbrel.qorvel.core.device.ScreenMarginStore
+import io.github.zimbrel.qorvel.core.device.StartScreen
+import io.github.zimbrel.qorvel.core.device.StartScreenStore
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.core.overlay.DeviceAnswer
+import io.github.zimbrel.qorvel.core.overlay.DeviceIdentity
+import io.github.zimbrel.qorvel.core.overlay.OverlayValue
+import io.github.zimbrel.qorvel.core.remote.Gesture
+import io.github.zimbrel.qorvel.core.remote.KeyPress
+import io.github.zimbrel.qorvel.core.remote.RemoteAction
+import io.github.zimbrel.qorvel.core.remote.RemoteMapping
+import io.github.zimbrel.qorvel.core.remote.RemoteMappingFile
+import io.github.zimbrel.qorvel.core.remote.RemoteStore
+import io.github.zimbrel.qorvel.core.settings.DeviceCard
+import io.github.zimbrel.qorvel.core.settings.DeviceSettingForm
+import io.github.zimbrel.qorvel.core.settings.SettingRegistry
+import io.github.zimbrel.qorvel.core.settings.SettingTarget
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+/** The settings of a television, changed there or written from the phone in the record of the television. Fictive values only. */
+class DeviceSettingExchangeTest : SyncBench() {
+    private fun text(value: String) = OverlayValue.Text(value)
+
+    private fun number(value: Long) = OverlayValue.Integer(value)
+
+    private val record get() = "device/${tv.id}"
+
+    private fun card(version: String = "0.1") = DeviceCard("Fictive TV", version, DeviceSettingForm.OF_A_TV)
+
+    private fun settling(body: suspend () -> Unit) = test {
+        tv.card = card()
+        body()
+    }
+
+    /** What [this] holds of the record of the television. */
+    private suspend fun JournalBench.told(field: String): OverlayValue? = overlay.read(record)[field]?.value
+
+    private suspend fun write(field: String, value: OverlayValue) {
+        phone.overlay.write(record, mapOf(field to value))
+    }
+
+    /** Whether the television applied the last write that it answered; null without an answer. */
+    private suspend fun answer(field: String): Boolean? = (phone.told("ack/$field") as? OverlayValue.Text)?.let { DeviceAnswer.decode(it.value)!!.isApplied }
+
+    @Test
+    fun whatIsChangedOnADeviceIsToldInItsRecordAlone() = settling {
+        ScreenMarginStore(tv.settings).save(3)
+        IdleStopStore(tv.settings).save(null)
+        EngineChoiceStore(tv.settings).save(listOf(Channel("S", "one")), EngineChoice.LIBVLC)
+        exchange()
+
+        assertEquals(number(3), phone.told("set/screen_margin"))
+        assertEquals(number(0), phone.told("set/idle_stop_hours"))
+        assertEquals(text("libvlc"), phone.told("set/engine.channel/S/one"))
+        // The phone keeps it, and does not use it.
+        assertNull(phone.settings.get(ScreenMarginStore.SETTING_KEY))
+
+        EngineChoiceStore(tv.settings).save(listOf(Channel("S", "one")), EngineChoice.AUTOMATIC)
+        exchange()
+        assertEquals(OverlayValue.Cleared, phone.told("set/engine.channel/S/one"))
+    }
+
+    @Test
+    fun whatIsWrittenForADeviceIsAppliedAndAnsweredThenNobodySaysMore() = settling {
+        exchange()
+        write("set/start_screen", text("guide"))
+        write("set/idle_stop_hours", number(0))
+        exchange()
+
+        assertEquals(StartScreen.GUIDE, StartScreenStore(tv.settings).load())
+        assertEquals("", tv.settings.get(IdleStopStore.SETTING_KEY))
+        assertEquals(true, answer("set/start_screen"))
+        assertEquals(true, answer("set/idle_stop_hours"))
+        val said = storage.entries.size
+        repeat(3) { exchange() }
+        assertEquals(said, storage.entries.size)
+        assertSame()
+    }
+
+    @Test
+    fun aValueThatADeviceCannotHaveChangesNothingAndIsRefused() = settling {
+        val mapping = RemoteMappingFile.encode(RemoteMapping(global = mapOf(KeyPress(183, Gesture.SHORT) to RemoteAction.GUIDE)))
+        tv.settings.put(RemoteStore.MAPPING_KEY, mapping)
+        StartScreenStore(tv.settings).save(StartScreen.LIST)
+        exchange()
+        write("set/start_screen", text("cinema"))
+        write("set/small_window", number(1))
+        write("set/remote_mapping", text(mapping.replace("GUIDE", "LATER")))
+        exchange()
+
+        assertEquals(StartScreen.LIST, StartScreenStore(tv.settings).load())
+        assertEquals(mapping, tv.settings.get(RemoteStore.MAPPING_KEY))
+        assertNull(tv.settings.get("small_window"))
+        for (field in listOf("set/start_screen", "set/small_window", "set/remote_mapping")) assertEquals(false, answer(field), field)
+        // What it has is told again, in the place of what it refused.
+        assertEquals(text("list"), phone.told("set/start_screen"))
+        assertEquals(OverlayValue.Cleared, phone.told("set/small_window"))
+        assertEquals(text(mapping), phone.told("set/remote_mapping"))
+    }
+
+    @Test
+    fun whatIsBroughtBackWithinItsBoundsIsToldAsItIsKept() = settling {
+        write("set/double_press_millis", number(900))
+        exchange()
+
+        assertEquals(600, RemoteStore(tv.settings).doublePressMillis())
+        assertEquals(true, answer("set/double_press_millis"))
+        assertEquals(number(600), phone.told("set/double_press_millis"))
+    }
+
+    /** Neither hears of the other before both have changed it. */
+    @Test
+    fun theLaterOfTwoChangesStaysOnBothSides() = settling {
+        exchange()
+        ScreenMarginStore(tv.settings).save(1)
+        clock.instant += 1.minutes
+        write("set/screen_margin", number(2))
+        clock.instant += 1.minutes
+        exchange()
+        assertEquals(2, ScreenMarginStore(tv.settings).load())
+        assertEquals(number(2), phone.told("set/screen_margin"))
+
+        write("set/screen_margin", number(3))
+        clock.instant += 1.minutes
+        ScreenMarginStore(tv.settings).save(4)
+        clock.instant += 1.minutes
+        exchange()
+        assertEquals(4, ScreenMarginStore(tv.settings).load())
+        assertEquals(number(4), phone.told("set/screen_margin"))
+    }
+
+    /** The television told its change late: the phone wrote after the change, and before it was told. */
+    @Test
+    fun aChangeIsDatedFromWhenItWasMade() = settling {
+        exchange()
+        ScreenMarginStore(tv.settings).save(1)
+        clock.instant += 1.minutes
+        write("set/screen_margin", number(2))
+        clock.instant += 1.minutes
+        // Before the phone is heard.
+        open(tv)
+        exchange()
+        assertEquals(2, ScreenMarginStore(tv.settings).load())
+    }
+
+    /** The first write is applied long after it was made: the second one, made before that, is no older for it. */
+    @Test
+    fun aWriteMadeBeforeAFormerOneWasAppliedIsAppliedToo() = settling {
+        exchange()
+        write("set/screen_margin", number(2))
+        open(phone)
+        clock.instant += 1.minutes
+        write("set/screen_margin", number(3))
+        clock.instant += 1.minutes
+        open(tv)
+        assertEquals(2, ScreenMarginStore(tv.settings).load())
+        exchange()
+        assertEquals(3, ScreenMarginStore(tv.settings).load())
+    }
+
+    @Test
+    fun aDeviceSaysWhatItIsAndAgainOnlyWhenThatChanges() = settling {
+        exchange()
+        assertEquals(text("Fictive TV"), phone.told("about/model"))
+        val before = phone.overlay.read(record)
+        clock.instant += 1.minutes
+        exchange()
+        assertEquals(before, phone.overlay.read(record))
+
+        tv.card = card("0.2")
+        tv.settings.put("render_level", "rich")
+        exchange()
+        val after = phone.overlay.read(record)
+        assertEquals(setOf("about/app_version", "about/render_level"), after.keys.filterTo(HashSet()) { after[it] != before[it] })
+        assertEquals(text("rich"), after["about/render_level"]?.value)
+    }
+
+    @Test
+    fun nothingOfTheAppAloneIsTold() = settling {
+        // Those that the exchange itself reads are there already, or would stop it.
+        SettingRegistry.DEVICE_STATE.filterNot { it.startsWith("vault_") || it.startsWith("hlc_") || it == "clock_skew_ms" }.forEach { tv.settings.put(it, "1") }
+        ScreenMarginStore(tv.settings).save(1)
+        exchange()
+        assertEquals(setOf("set/screen_margin", "about/model", "about/app_version", "about/settings"), phone.overlay.read(record).keys)
+    }
+
+    @Test
+    fun aValueOfItsOwnGoesBothWays() = settling {
+        tv.profiles.ensureDefault()
+        val profile = tv.profiles.current().id
+        val accent = SettingTarget(assertNotNull(SettingRegistry.ALL.find("accent")), profile)
+        val field = "own/profile/$profile/accent"
+        tv.ownSettings.keep(accent, shared = null)
+        exchange()
+        assertEquals(text(""), phone.told(field), "the default, whatever the others share")
+
+        write(field, text("#102030"))
+        exchange()
+        assertEquals(text("#102030"), tv.ownSettings.valueOf(accent, shared = null))
+        write(field, number(3))
+        exchange()
+        assertEquals(false, answer(field))
+        assertEquals(text("#102030"), tv.ownSettings.valueOf(accent, shared = null))
+        write(field, OverlayValue.Cleared)
+        exchange()
+        assertEquals(false, tv.ownSettings.isOwn(accent))
+
+        // Its profile may be on its way.
+        write("own/profile/later/accent", text("#102030"))
+        exchange()
+        assertNull(answer("own/profile/later/accent"))
+    }
+
+    @Test
+    fun aDeviceThatTookAnotherPlaceTellsAllAndTakesNothingOfTheFormerRecord() = settling {
+        ScreenMarginStore(tv.settings).save(1)
+        exchange()
+        write("set/screen_margin", number(4))
+        open(phone)
+        // It hears of it, and does nothing about it.
+        tv.card = null
+        open(tv)
+        assertEquals(number(4), tv.told("set/screen_margin"))
+        val other = "5c0f7a52-9d1e-4b7c-8a06-5e2d41b9c7f4"
+        tv.exchangeOf(card(), DeviceIdentity(other)).settle()
+
+        assertEquals(1, ScreenMarginStore(tv.settings).load())
+        assertEquals(number(1), tv.overlay.read("device/${other.replace("-", "")}")["set/screen_margin"]?.value)
+    }
+
+    @Test
+    fun aChangeLeavesAtOnceWhileTheAppIsOpen() = settling {
+        val app = scope.launch { tv.engine(storage).run() }
+        delay(5.seconds)
+        ScreenMarginStore(tv.settings).save(2)
+        delay(5.seconds)
+        app.cancelAndJoin()
+        open(phone)
+        assertEquals(number(2), phone.told("set/screen_margin"))
+    }
+}
