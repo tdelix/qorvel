@@ -1,0 +1,219 @@
+package io.github.zimbrel.qorvel.syncclient
+
+import io.github.zimbrel.qorvel.core.crypto.isStorageOrigin
+import io.github.zimbrel.qorvel.spec.store.Cursor
+import io.github.zimbrel.qorvel.spec.store.Limits
+import io.github.zimbrel.qorvel.spec.store.Page
+import io.github.zimbrel.qorvel.spec.store.SnapshotRef
+import io.github.zimbrel.qorvel.spec.store.StoreError
+import io.github.zimbrel.qorvel.spec.store.StoreException
+import io.github.zimbrel.qorvel.spec.store.SyncStore
+import io.github.zimbrel.qorvel.spec.store.Versioned
+import io.ktor.client.HttpClient
+import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsBytes
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.http.encodeURLParameter
+import io.ktor.http.fromHttpToGmtDate
+import kotlin.time.Instant
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+/** The storage answered with something the contract has no name for: a refusal of the token, the rate, the quota, or a server fault. */
+class SyncHttpException(val status: Int, val code: String?, val retryAfterSeconds: Long? = null) : Exception("HTTP $status ${code.orEmpty()}")
+
+/**
+ * The [SyncStore] of one vault on a Docker storage, over HTTP (`spec/api/sync-v1.yaml`). The [client] is given, with its engine; the
+ * [deviceToken] is the bearer of every request and is never written anywhere by this class. Nothing here starts by itself: a call is a
+ * request, and [changes] is a flow that runs only while someone collects it.
+ *
+ * @param baseUrl the origin of the storage. In clear it is refused, but for this very device.
+ */
+class HttpSyncStore(
+    internal val client: HttpClient,
+    baseUrl: String,
+    private val vault: String,
+    internal val deviceToken: String,
+    /** How long a change stream may stay silent, heartbeat included, before it is taken for cut. */
+    internal val idleTimeoutMillis: Long = 70_000,
+    /** The wait before the first reconnection; doubled each time, up to [maxReconnectMillis]. */
+    internal val reconnectMillis: Long = 2_000,
+    internal val maxReconnectMillis: Long = 120_000,
+    /** Told the `Date` of each answer, at the moment it arrives: what a clock guard measures the device clock against. */
+    private val onServerDate: (Instant) -> Unit = {},
+) : SyncStore {
+    init {
+        require(isStorageOrigin(baseUrl.trimEnd('/'))) { "not the origin of a storage" }
+    }
+
+    internal val base = baseUrl.trimEnd('/') + "/api/v1/vaults/" + vault
+
+    @Volatile
+    internal var lastDate: Instant? = null
+
+    /** The `Date` of the latest answer of the storage, for the device to compare with its own clock; null before any answer. */
+    val serverDate: Instant? get() = lastDate
+
+    internal suspend fun send(
+        method: HttpMethod,
+        path: String,
+        block: HttpRequestBuilder.() -> Unit = {},
+    ): HttpResponse {
+        val response = client.request(base + path) {
+            this.method = method
+            header(HttpHeaders.Authorization, "Bearer $deviceToken")
+            block()
+        }
+        noteDate(response)
+        return response
+    }
+
+    internal fun noteDate(response: HttpResponse) {
+        // Not java.time, which Android 7 does not have.
+        val date = response.headers[HttpHeaders.Date]?.let { text -> runCatching { Instant.fromEpochMilliseconds(text.fromHttpToGmtDate().timestamp) }.getOrNull() } ?: return
+        lastDate = date
+        onServerDate(date)
+    }
+
+    private suspend fun HttpResponse.code(): String? = runCatching { Json.parseToJsonElement(bodyAsText()).jsonObject["code"]?.jsonPrimitive?.content }.getOrNull()
+
+    /** The error of a refusal: one the contract names, or a [SyncHttpException]. */
+    private suspend fun HttpResponse.refusal(): Nothing {
+        val code = code()
+        val named = when (code) {
+            "malformed" -> StoreError.Malformed
+            "too_large" -> StoreError.TooLarge
+            "entry_exists" -> StoreError.EntryExists
+            "blob_exists" -> StoreError.BlobExists
+            "blob_missing" -> StoreError.BlobMissing
+            "snapshot_older" -> StoreError.SnapshotOlder
+            "cursor_invalid" -> StoreError.CursorInvalid
+            "epoch_older" -> StoreError.EpochOlder
+            "epoch_newer" -> StoreError.EpochNewer
+            else -> null
+        }
+        if (named != null) throw StoreException(named)
+        throw SyncHttpException(status.value, code, headers[HttpHeaders.RetryAfter]?.toLongOrNull())
+    }
+
+    private suspend fun HttpResponse.require(vararg ok: HttpStatusCode): HttpResponse {
+        if (status !in ok) refusal()
+        return this
+    }
+
+    override suspend fun append(entries: List<ByteArray>): Cursor {
+        val body = buildJsonObject { put("entries", buildJsonArray { entries.forEach { add(kotlinx.serialization.json.JsonPrimitive(base64Url.encode(it))) } }) }
+        val response = send(HttpMethod.Post, "/entries") {
+            contentType(ContentType.Application.Json)
+            setBody(body.toString())
+        }.require(HttpStatusCode.OK)
+        return Cursor(Json.parseToJsonElement(response.bodyAsText()).jsonObject["cursor"]!!.jsonPrimitive.content)
+    }
+
+    override suspend fun readSince(after: Cursor?, limit: Int): Page {
+        val query = buildString {
+            append("?limit=").append(limit)
+            // A cursor is the storage's own text; it is sent encoded, whatever it holds.
+            if (after != null) append("&after=").append(after.value.encodeURLParameter())
+        }
+        val json = Json.parseToJsonElement(send(HttpMethod.Get, "/entries$query").require(HttpStatusCode.OK).bodyAsText()).jsonObject
+        val snapshot = (json["snapshot"] as? JsonObject)?.let {
+            SnapshotRef(
+                it["blob"]!!.jsonPrimitive.content,
+                base64Url.decode(it["header"]!!.jsonPrimitive.content),
+                Cursor(it["covers"]!!.jsonPrimitive.content),
+            )
+        }
+        return Page(
+            json["entries"]!!.jsonArray.map { base64Url.decode(it.jsonPrimitive.content) },
+            Cursor(json["cursor"]!!.jsonPrimitive.content),
+            json["more"]!!.jsonPrimitive.boolean,
+            snapshot,
+        )
+    }
+
+    override suspend fun putSnapshot(snapshot: SnapshotRef) {
+        val body = buildJsonObject {
+            put("blob", snapshot.blob)
+            put("header", base64Url.encode(snapshot.header))
+            put("covers", snapshot.covers.value)
+        }
+        send(HttpMethod.Post, "/snapshots") {
+            contentType(ContentType.Application.Json)
+            setBody(body.toString())
+        }.require(HttpStatusCode.NoContent)
+    }
+
+    override suspend fun putBlob(id: String, size: Long, chunks: Sequence<ByteArray>) = sendBlob("/blobs/$id", size, chunks)
+
+    /** Stores the state that a snapshot is about to name: a vault that is full still has room for it. */
+    suspend fun putState(id: String, bytes: ByteArray) = sendBlob("/blobs/$id?for=snapshot", bytes.size.toLong(), sequenceOf(bytes))
+
+    private suspend fun sendBlob(path: String, size: Long, chunks: Sequence<ByteArray>) {
+        // Refused without reading the source when it is over the limit.
+        if (size > Limits.BLOB_BYTES) throw StoreException(StoreError.TooLarge)
+        // The whole body is read before the first byte leaves: a source that fails leaves the storage untouched, and a body of another
+        // length than announced is never sent.
+        val bytes = java.io.ByteArrayOutputStream(size.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()).also { out -> chunks.forEach { out.write(it) } }.toByteArray()
+        if (bytes.size.toLong() != size) throw StoreException(StoreError.Malformed)
+        send(HttpMethod.Put, path) {
+            contentType(ContentType.Application.OctetStream)
+            setBody(bytes)
+        }.require(HttpStatusCode.Created)
+    }
+
+    override suspend fun getBlob(id: String): ByteArray? {
+        val response = send(HttpMethod.Get, "/blobs/$id")
+        if (response.status == HttpStatusCode.NotFound) return null
+        return response.require(HttpStatusCode.OK).bodyAsBytes()
+    }
+
+    override suspend fun keyring(): Versioned<ByteArray> {
+        val response = send(HttpMethod.Get, "/keyring").require(HttpStatusCode.OK)
+        val version = response.headers[HttpHeaders.ETag]?.trim('"')?.toLongOrNull() ?: throw SyncHttpException(response.status.value, "no_version")
+        return Versioned(version, response.bodyAsBytes())
+    }
+
+    override suspend fun keyringVersion(version: Long): ByteArray? {
+        val response = send(HttpMethod.Get, "/keyring/$version")
+        if (response.status == HttpStatusCode.NotFound) return null
+        return response.require(HttpStatusCode.OK).bodyAsBytes()
+    }
+
+    /** One keyring per version on this storage: its swap is conditional, so a fork cannot be written. */
+    override suspend fun keyringBranches(version: Long): List<ByteArray> = listOfNotNull(keyringVersion(version))
+
+    override suspend fun swapKeyring(expected: Long, next: ByteArray): Boolean {
+        val response = send(HttpMethod.Put, "/keyring") {
+            header(HttpHeaders.IfMatch, "\"$expected\"")
+            contentType(ContentType.Application.OctetStream)
+            setBody(next)
+        }
+        return when (response.status) {
+            HttpStatusCode.NoContent -> true
+            HttpStatusCode.PreconditionFailed -> false
+            else -> response.refusal()
+        }
+    }
+
+    /** Revokes the token of [device]: it is not of [SyncStore], as a storage made of files has none. */
+    suspend fun dropDevice(device: String) {
+        send(HttpMethod.Delete, "/devices/$device").require(HttpStatusCode.NoContent)
+    }
+}

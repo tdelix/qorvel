@@ -1,0 +1,14 @@
+--continue
+:sync-client:test
+:core:jvmTest
+--tests
+*JoinByWordsTest*
+--tests
+*VaultOnStorageTest*
+--tests
+*SourceIndexOnServerTest*
+:app-tv:testGithubDebugUnitTest
+--tests
+*VaultPackageTest*
+:app-tv:assembleGithubDebugAndroidTest
+:server:serverJars
