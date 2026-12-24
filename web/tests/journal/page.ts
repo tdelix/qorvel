@@ -1,0 +1,1054 @@
+import { hex, type Bytes } from '../../src/crypto/bytes.ts'
+import { ed25519PublicKey, signerOf } from '../../src/crypto/ed25519.ts'
+import { entryBody, entryEpoch, entryIdentifier, openEntry, sealEntry } from '../../src/crypto/journal-entry.ts'
+import { Keyring } from '../../src/crypto/keyring.ts'
+import { sealAttachment } from '../../src/crypto/attachment.ts'
+import { base64url } from '../../src/crypto/bytes.ts'
+import { sealSigned } from '../../src/crypto/signed.ts'
+import { Secret } from '../../src/crypto/secret.ts'
+import { RecoveryKeys } from '../../src/crypto/recovery-keys.ts'
+import { wrapFileKey } from '../../src/crypto/wrapped-key.ts'
+import type { SeenCounters } from '../../src/crypto/keyring-body.ts'
+import { sha256 } from '../../src/crypto/hash.ts'
+import { identifierOf, type Identifier } from '../../src/crypto/identifier.ts'
+import { randomBytes } from '../../src/crypto/bytes.ts'
+import { x25519PublicKey } from '../../src/crypto/x25519.ts'
+import { done, inTransaction, storeNames } from '../../src/database.ts'
+import { enrolDeviceKeys, keepKeyring, openKeptKeyring, openOwnDevice, readDeviceKeys, type KeptKeyrings } from '../../src/device-store.ts'
+import { checkWriting, journalPosition, leaveVault, readState, receivePage, sharedState, unsentChanges, writeChanges } from '../../src/journal-store.ts'
+import type { Change as Gesture } from '../../src/changes.ts'
+import { makeGesture } from '../../src/list/gesture.ts'
+import { findByWords, WordsVault } from '../../src/sync/join-by-words.ts'
+import type { RecoveryStorage } from '../../src/sync/recovery-storage.ts'
+import { recoveryWords } from '../../src/crypto/recovery-code.ts'
+import { indexesOnDisk } from '../../src/list/kept-indexes.ts'
+import { emptyOverlay, IndexPlace, type Overlay } from '../../src/shared/shared.mjs'
+import { readRecords } from '../../src/sync/records.ts'
+import { exchange, type ExchangeStorage } from '../../src/sync/exchange.ts'
+import { StorageRefusal } from '../../src/sync/storage.ts'
+import { VaultStorage, type HeldKeyring, type JournalPage } from '../../src/sync/vault-storage.ts'
+import { asDeviceKey, bytes, secret } from '../crypto/assert.ts'
+import { readerOf, sealedKeyrings, vaultOfCases, type LaterKeyCase } from '../crypto/later-key.ts'
+import { firstKeyring, keyringAfter, member, start, vault, words, type Change, type Member } from '../crypto/household.ts'
+
+const [here, phone] = [member('1'), member('2')]
+const code = words('1')
+
+/** Where the next cut falls, if any. Everything fails from there on, as it does for a page that is gone, until `revive`. */
+const cut = { at: Infinity, steps: 0, isDead: false }
+class Cut extends Error {}
+function step(): void {
+  if (cut.isDead || ++cut.steps === cut.at) {
+    cut.isDead = true
+    throw new Cut('cut')
+  }
+}
+function revive(at = Infinity): void {
+  Object.assign(cut, { at, steps: 0, isDead: false })
+}
+
+// Every write of the site is a step, before it is made and once it is: the transaction is given up then.
+for (const name of ['put', 'add', 'delete', 'clear'] as const) {
+  const write = IDBObjectStore.prototype[name] as (...given: unknown[]) => IDBRequest
+  IDBObjectStore.prototype[name] = function (this: IDBObjectStore, ...given: unknown[]) {
+    step()
+    return write.apply(this, given)
+  } as never
+}
+// So is the start of a transaction, when the one before is on the disk and nothing followed.
+const transactionOf = IDBDatabase.prototype.transaction
+IDBDatabase.prototype.transaction = function (this: IDBDatabase, ...given: Parameters<typeof transactionOf>) {
+  step()
+  return transactionOf.apply(this, given)
+}
+
+/** Holds what the server holds, and refuses what it does. */
+class Storage implements ExchangeStorage {
+  keyrings: Bytes[] = []
+  entries: Bytes[] = []
+  skewMillis: number | null = null
+  snapshot: JournalPage['snapshot'] = null
+  attachments = new Map<Identifier, Bytes>()
+  /** How many times an attachment was asked for. */
+  downloads = 0
+  /** How many entries were deleted, the oldest first: the positions stay. */
+  purged = 0
+  appended = 0
+  /** Entries sent though they were there. */
+  repeated = 0
+  /** Runs before each batch is looked at. */
+  arriving = async () => {}
+
+  async #answering<Answer>(act: () => Answer): Promise<Answer> {
+    step()
+    const answer = act()
+    step()
+    return answer
+  }
+
+  keyring = () => this.#answering(() => this.keyrings.at(-1)!.slice())
+  keyringVersion = (version: number) => this.#answering(() => this.keyrings[version - 1]?.slice() ?? null)
+
+  readSince = (held: HeldKeyring, cursor: string | null, { limit = 3, isKeyringLast = false } = {}) =>
+    this.#answering((): JournalPage | null => {
+      const from = Math.max(Number(cursor ?? 0), this.purged)
+      const entries = this.entries.slice(from, from + limit)
+      if (!isKeyringLast && [...entries, ...(this.snapshot ? [this.snapshot.header] : [])].some((entry) => entryEpoch(entry) > held.epoch)) return null
+      return { entries, cursor: String(from + entries.length), hasMore: from + entries.length < this.entries.length, snapshot: this.snapshot }
+    })
+
+  attachment = (identifier: Identifier) =>
+    this.#answering(() => {
+      this.downloads++
+      return this.attachments.get(identifier) ?? null
+    })
+
+  append = async (held: HeldKeyring, entries: Bytes[], { isAgain = false } = {}) => {
+    if (!isAgain && hex(await this.keyring()) !== hex(held.bytes)) return false
+    await this.arriving()
+    return this.#answering(() => {
+      const known = new Set(this.entries.map(entryIdentifier))
+      const isChanged = entries.some((entry) => this.entries.some((there) => entryIdentifier(there) === entryIdentifier(entry) && hex(there) !== hex(entry)))
+      if (isChanged) throw new StorageRefusal(409, 'entry_exists')
+      const fresh = entries.filter((entry) => !known.has(entryIdentifier(entry)))
+      if (fresh.some((entry) => entryEpoch(entry) < this.epoch)) return false
+      this.entries.push(...fresh)
+      this.appended += fresh.length
+      this.repeated += entries.length - fresh.length
+      return true
+    })
+  }
+
+  get epoch(): number {
+    return new DataView(this.keyrings.at(-1)!.buffer).getUint32(21)
+  }
+}
+
+/** The storage for whoever has the words `itsWords`: what it is asked, in order, and the devices that it has. */
+function forWords(itsWords = code) {
+  const asked: string[] = []
+  const known = new Set<Identifier>([here.id, phone.id])
+  const recovery: RecoveryStorage = {
+    findVault: async (token) => {
+      asked.push('find')
+      const keys = new RecoveryKeys(secret(itsWords))
+      return keys.storeToken(origin).read(hex) === token.read(hex) ? vault : null
+    },
+    addDevice: async (_, device) => {
+      asked.push('add')
+      known.add(device)
+      return new Secret(randomBytes(32))
+    },
+    open: () => ({
+      keyring: async () => (asked.push('keyring'), storage.keyring()),
+      keyringVersion: async (version) => (asked.push(`keyring ${version}`), storage.keyringVersion(version)),
+      readSince: async (...given) => (asked.push('read'), storage.readSince(...given)),
+      dropDevice: async (device) => (asked.push(`drop ${known.has(device) ? 'known' : 'unknown'}`), void known.delete(device)),
+    }),
+  }
+  return { asked, recovery }
+}
+const origin = 'https://vault.example.org'
+const typed = (itsWords = code) => recoveryWords(secret(itsWords)).join(' ')
+/** A browser that is of no vault yet, before the storage of a household that lived: a device wrote, and the key changed twice. */
+async function beforeJoining(): Promise<void> {
+  await enrol('a1'.repeat(32), here.signingSeed)
+  first = await firstKeyring([here, phone], code)
+  common = await start(first, code)
+  storage = new Storage()
+  const second = await after({ by: phone, newKey: true })
+  const next = (await common.openNext(second, phone.reader))!
+  storage.keyrings = [first, second, await keyringAfter(next, { by: here, newKey: true })]
+  storage.entries = [await ofPhone(1, []), await ofPhone(1, [], common, here), await ofPhone(2, [], next), await ofPhone(4, [], next), await ofPhone(9, [], (await next.openNext(storage.keyrings[2]!, phone.reader))!)]
+}
+
+let storage: Storage
+let first: Bytes
+/** The keyrings that `laterFor` keeps from this device. */
+let later: Bytes[]
+let common: Keyring
+
+const record = (counter: number) => ({ record: `r${counter}`, field: 'name', value: 'here' })
+/** What a page that is read under the last keyring is given with. */
+const last = { isKeyringLast: true, warn: () => {} }
+
+/** An empty browser that enrolled with these private keys. */
+async function enrol(sealingKey: string, signingSeed: string): Promise<void> {
+  revive()
+  await new Promise((resolve, reject) => Object.assign(indexedDB.deleteDatabase('qorvel'), { onsuccess: resolve, onerror: reject }))
+  const pairs = {
+    X25519: await asDeviceKey('X25519', bytes(sealingKey), x25519PublicKey(secret(sealingKey)).slice()),
+    Ed25519: await asDeviceKey('Ed25519', bytes(signingSeed), ed25519PublicKey(secret(signingSeed)).slice()),
+  }
+  const generate = crypto.subtle.generateKey
+  crypto.subtle.generateKey = (async ({ name }: { name: keyof typeof pairs }) => pairs[name]) as never
+  await enrolDeviceKeys()
+  crypto.subtle.generateKey = generate
+}
+
+/** An empty browser, as the device `here` of a new vault that `phone` is of too. */
+async function begin(): Promise<void> {
+  await enrol('a1'.repeat(32), here.signingSeed)
+  first = await firstKeyring([here, phone], code)
+  common = await start(first, code)
+  storage = new Storage()
+  storage.keyrings = [first]
+  await keepKeyring(here.id, common)
+}
+
+const after = (change: Change) => keyringAfter(common, change)
+
+/** Has the exchange send, and hear nothing of it. */
+async function loseAnswer(): Promise<void> {
+  const append = storage.append
+  storage.append = async (...given) => {
+    await append(...given)
+    throw new Cut('the answer is lost')
+  }
+  await exchange(storage).catch(() => {})
+  storage.append = append
+}
+
+/** The storage had an entry when the key changed, and this device does not know it. */
+async function answerLost(): Promise<void> {
+  await writeChanges([record(1)])
+  await loseAnswer()
+  await writeChanges([record(2)])
+  storage.keyrings.push(await after({ by: phone, newKey: true }))
+}
+
+/** What waited when the key changed: the request that carried the first one was lost. */
+async function keyChanged(): Promise<void> {
+  await writeChanges([record(1)])
+  await exchange(storage)
+  await writeChanges([record(2)])
+  storage.arriving = () => Promise.reject(new Cut('the request is lost'))
+  await exchange(storage).catch(() => {})
+  storage.arriving = async () => {}
+  revive()
+  await writeChanges([record(3)])
+  storage.keyrings.push(await after({ by: phone, newKey: true }))
+}
+
+/** This device followed a branch that lost: one entry is of before it, one was sent there, the answer to another was lost, and one waits. */
+async function branchLost(): Promise<void> {
+  await writeChanges([record(1)])
+  await exchange(storage)
+  storage.keyrings.push(await after({ by: phone, newKey: true }))
+  await writeChanges([record(2)])
+  await exchange(storage)
+  await writeChanges([record(3)])
+  await loseAnswer()
+  await writeChanges([record(4)])
+  storage.keyrings = [first, await after({ by: code, newKey: true })]
+}
+
+/** As `branchLost`, and the branch that won loses in its turn. */
+async function branchLostAgain(): Promise<void> {
+  await branchLost()
+  await exchange(storage)
+  const last = hex(sha256(storage.keyrings.at(-1)!))
+  let next: Bytes
+  // Between two of the words, the smaller hash wins.
+  do next = await after({ by: code, newKey: true })
+  while (hex(sha256(next)) > last)
+  storage.keyrings = [first, next]
+}
+
+/** An entry was sent on a branch that went further than the one that won; that one goes as far, then loses its last keyring. */
+async function furtherBranchLost(): Promise<void> {
+  const next = async (previous: Keyring, by: Change['by']) => (await previous.openNext(await keyringAfter(previous, { by, newKey: true }), phone.reader))!
+  const ours = await next(common, phone)
+  const won = await next(common, code)
+  storage.keyrings = [first, ours.bytes, (await next(ours, phone)).bytes]
+  await exchange(storage)
+  await writeChanges([record(1)])
+  await exchange(storage)
+  storage.keyrings = [first, won.bytes]
+  await exchange(storage)
+  storage.keyrings = [first, won.bytes, (await next(won, phone)).bytes]
+  await exchange(storage)
+  await writeChanges([record(2)])
+  await exchange(storage)
+  storage.keyrings = [first, won.bytes, (await next(won, code)).bytes]
+}
+
+/** An entry of the other device, unless it is `by` another. */
+const ofPhone = (counter: number, records: unknown[], under = common, by = phone) =>
+  sealEntry(entryBody(by.id, counter, records), { vault, identifier: identifierOf(randomBytes(16)), epoch: under.epoch }, under.vaultKey, signerOf(secret(by.signingSeed)))
+
+type Published = { by?: Member; under?: Keyring; covered: Record<string, SeenCounters>; state: unknown[]; covers: number }
+
+/** Puts a snapshot in the storage, as another device does: the site writes none. */
+async function publish({ by = phone, under = common, covered, state, covers }: Published): Promise<void> {
+  const place = { vault, identifier: identifierOf(randomBytes(16)), epoch: under.epoch }
+  const fileKey = new Secret(randomBytes(32))
+  const { sealed, facts } = await sealAttachment(new TextEncoder().encode(JSON.stringify(state)), 'snapshot', place, fileKey)
+  const attachment = { id: place.identifier, key: base64url(wrapFileKey(fileKey, under.vaultKey, place, under.epoch)), sha256: base64url(facts.sha256), size: facts.size, rawSize: facts.rawSize }
+  const body = new TextEncoder().encode(JSON.stringify({ author: by.id, covered, attachment }))
+  const header = await sealSigned(body, 'qorvel/v1/snapshot', place, under.vaultKey, signerOf(secret(by.signingSeed)))
+  storage.attachments.set(place.identifier, sealed)
+  storage.snapshot = { attachment: place.identifier, header, covers: String(covers) }
+}
+
+const upTo = (max: number): SeenCounters => ({ max, gaps: [] })
+const favourite = (key: string, removedAt: number | null = null, device = 'phone') => ({ record: 'favorites/P', element: `channel/S/${key}`, tag: `000000000000001:0000000000:${device}`, removedAt })
+/** An exchange, what it warned of, and what is known after it. */
+async function exchangeAndTell() {
+  const downloads = storage.downloads
+  const { issue, warnings } = await exchange(storage)
+  const { fields, entries } = await inState()
+  const standing = entries.filter(({ removedAt }) => removedAt === null).map(({ element }) => element.split('/').at(-1))
+  return { issue, warnings: [...warnings], names: fields.map(({ value }) => value).sort(), standing: standing.sort(), downloads: storage.downloads - downloads, position: await journalPosition() }
+}
+
+const nameAt = (time: number, value: string, name = 'one') => ({ record: `channel_meta/S/${name}`, field: 'name', value, clock: `${String(time).padStart(15, '0')}:0000000000:phone` })
+
+/** The state as the cases of the merge write it. */
+async function inState() {
+  const { writes, additions } = await sharedState()
+  return {
+    fields: writes.map(({ record, field, value, clock }) => ({ record, field, value: value ?? null, clock })),
+    entries: additions.map(({ record, element, tag, removedAt }) => ({ record, element, tag, removedAt: removedAt ?? null })),
+  }
+}
+
+/** What `records`, each those of an entry, make together. */
+function merged(records: unknown[][]): Overlay {
+  const { fields, entries } = readRecords(records.flat())
+  return emptyOverlay().mergedWith(fields, entries)
+}
+const areSame = ({ writes, additions }: Overlay, { fields, entries }: Awaited<ReturnType<typeof inState>>): boolean => {
+  const said = [writes.map(({ value, clock }) => `${value} ${clock}`), additions.map(({ tag, element, removedAt }) => `${element} ${tag} ${removedAt ?? null}`)]
+  const kept = [fields.map(({ value, clock }) => `${value} ${clock}`), entries.map(({ tag, element, removedAt }) => `${element} ${tag} ${removedAt}`)]
+  return JSON.stringify(said.map((each) => each.sort())) === JSON.stringify(kept.map((each) => each.sort()))
+}
+
+/** A new device, that has something to tell, finds a snapshot in the place of the first entry. */
+async function snapshotThere(): Promise<void> {
+  const said = (name: string) => ({ ...nameAt(1, 'theirs'), record: name })
+  storage.entries = [await ofPhone(1, [said('r1')]), await ofPhone(2, [said('r2')])]
+  storage.purged = 1
+  await publish({ covered: { [phone.id]: upTo(1) }, state: [said('r1')], covers: 1 })
+  await writeChanges([record(3)])
+}
+
+const scenes = { snapshotThere, answerLost, keyChanged, branchLost, branchLostAgain, furtherBranchLost }
+
+/** What the other devices read of the storage, and what this one keeps. */
+async function outcome() {
+  let inForce = common
+  for (const sealed of storage.keyrings.slice(1)) inForce = (await inForce.openNext(sealed, phone.reader))!
+  const read = storage.entries.flatMap((entry) => {
+    const key = inForce.vaultKeyOf(entryEpoch(entry))
+    try {
+      const { counter, records } = openEntry(entry, vault, key!, (name) => inForce.signingKeyOf(name))
+      return [[counter, (records[0] as { record: string }).record]]
+    } catch {
+      return []
+    }
+  })
+  const kept = await openKeptKeyring()
+  const inState = (await sharedState()).writes.map(({ record }) => record)
+  return {
+    read: read.sort(([one], [other]) => Number(one) - Number(other)),
+    isKeyringKept: hex(kept!.bytes) === hex(storage.keyrings.at(-1)!),
+    waiting: (await unsentChanges()).counters.length,
+    repeated: storage.repeated,
+    /** The state has what the others read, and nothing else. */
+    isStateWhole: String(inState.sort()) === String([...new Set(read.map(([, name]) => name))].sort()),
+  }
+}
+
+const another = identifierOf(new Uint8Array(16).fill(7))
+const keepIndex = (source: string, content: string, its = vault) =>
+  indexesOnDisk.keep(its, source, { place: new IndexPlace('ab'.repeat(16), 'a key', 'a hash', 8, 9, 'a digest', 1), sealed: new TextEncoder().encode(content) })
+
+const actions = {
+  /** Plays `scene`, then an exchange cut at the step `at` and another one that is not. Whether the cut fell in it, and how things are in the end. */
+  cutAt: async (scene: keyof typeof scenes, at: number) => {
+    await begin()
+    await scenes[scene]()
+    revive(at)
+    const isCut = await exchange(storage).then(() => false, (error) => error instanceof Cut || cut.isDead || Promise.reject(error))
+    revive()
+    const { issue } = await exchange(storage)
+    const appended = storage.appended
+    // There is nothing left to do.
+    await exchange(storage)
+    return { isCut, issue, isDone: storage.appended === appended, ...(await outcome()) }
+  },
+  /** Several tabs write and exchange at once, while the branch changes. */
+  allAtOnce: async () => {
+    await begin()
+    await branchLost()
+    const failed: string[] = []
+    const settle = (each: Promise<unknown>) => each.catch((error: Error) => failed.push(error.name))
+    await Promise.all([...[5, 6, 7, 8].map(() => settle(writeChanges([{ ...record(0), record: 'more' }]))), settle(exchange(storage)), settle(exchange(storage)), settle(exchange(storage))])
+    await exchange(storage)
+    return { failed, ...(await outcome()) }
+  },
+  /** Another tab writes while this one seals again what the branch that lost had. */
+  writtenMeanwhile: async () => {
+    await begin()
+    await branchLost()
+    const sign = crypto.subtle.sign
+    let written: Promise<void> | undefined
+    crypto.subtle.sign = async function (this: SubtleCrypto, ...given: Parameters<typeof sign>) {
+      crypto.subtle.sign = sign
+      written = writeChanges([record(5)])
+      return sign.apply(crypto.subtle, given)
+    } as never
+    await exchange(storage)
+    await written
+    await exchange(storage)
+    return outcome()
+  },
+  /** A page that comes late: read from a position, then under a keyring, that are not those kept any more. */
+  latePages: async () => {
+    await begin()
+    await writeChanges([record(1)])
+    await exchange(storage)
+    const [position, own] = [await journalPosition(), (await openOwnDevice())!]
+    const page = { entries: [], cursor: 'late' }
+    const kept = await receivePage(own, own.keyring, 'another', page, last)
+    storage.keyrings.push(await after({ by: phone, newKey: true }))
+    await exchange(storage)
+    const refusal = await receivePage(own, own.keyring, await journalPosition(), page, last).then(() => 'kept', (error: Error) => error.name)
+    return { kept, refusal, isPositionKept: position !== 'late' && (await journalPosition()) !== 'late' }
+  },
+  /** A vault with a journal and two entries that wait: all there is to erase. */
+  fill: async () => {
+    await begin()
+    await writeChanges([record(1)])
+    await exchange(storage)
+    const own = (await openOwnDevice())!
+    await receivePage(own, own.keyring, await journalPosition(), { entries: [], cursor: '1' }, last)
+    own.keyring.close()
+    await writeChanges([record(2)])
+    await writeChanges([record(3)])
+    await keepIndex('main', 'an index')
+  },
+  keepIndex: (source: string, content: string) => keepIndex(source, content),
+  /** The vault is left, by another tab, while an index is being sealed. */
+  keepIndexWhileLeaving: async (source: string) => {
+    const encrypt = crypto.subtle.encrypt
+    crypto.subtle.encrypt = async (...given) => {
+      crypto.subtle.encrypt = encrypt
+      const sealed = await crypto.subtle.encrypt(...given)
+      await leaveVault(await unsentChanges())
+      return sealed
+    }
+    await keepIndex(source, 'an index')
+  },
+  /** What is kept of `source`: its bytes as text, then what the record said of them. */
+  readIndex: async (source: string) => {
+    const kept = await indexesOnDisk.read(source)
+    return kept && [new TextDecoder().decode(kept.sealed), kept.place.attachment, kept.place.digest, kept.place.rawSize]
+  },
+  keepOnlyIndexes: (sources: string[]) => indexesOnDisk.keepOnly(vault, new Set(sources)),
+  /** As a page that opened another vault, which this browser left since for this one. */
+  indexesOfAnother: async (source: string) => {
+    await keepIndex(source, 'of another', another)
+    await indexesOnDisk.keepOnly(another, new Set())
+  },
+  /** Puts what is kept of one source under the name of another, as nothing of the site does. */
+  moveIndex: (from: string, to: string) => inTransaction('readwrite', ['indexes'], async (store) => void (await done(store('indexes').put(await done(store('indexes').get(from)), to)))),
+  /** The browser has no room left, or does not answer. */
+  refuseIndexes: () => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (...given) {
+      if (this.name === 'indexes') throw new DOMException('no room', 'QuotaExceededError')
+      return put.apply(this, given)
+    }
+  },
+  /** The base as a former version of the site left it. */
+  asBefore: async () => {
+    const all = await inTransaction('readonly', ['device', 'sent', 'waiting', 'seen'], async (store) => {
+      const stores = []
+      for (const name of ['device', 'sent', 'waiting', 'seen'] as const) stores.push({ name, keys: await done(store(name).getAllKeys()), values: await done(store(name).getAll()) })
+      return stores
+    })
+    await done(indexedDB.deleteDatabase('qorvel'))
+    const request = indexedDB.open('qorvel', 1)
+    request.onupgradeneeded = () => {
+      for (const { name, keys, values } of all) {
+        const isNamed = name === 'sent' || name === 'waiting'
+        const store = request.result.createObjectStore(name, isNamed ? { keyPath: 'counter' } : {})
+        values.forEach((value, at) => void (isNamed ? store.put(value) : store.put(value, keys[at])))
+      }
+    }
+    ;(await done(request)).close()
+  },
+  start: () => begin(),
+  /** As many gestures at once as moving a list about makes. How many of them were not kept. */
+  writeMany: async (from: number, count: number) => {
+    const ends = await Promise.allSettled(Array.from({ length: count }, (_, index) => writeChanges([record(from + index)])))
+    return ends.filter(({ status }) => status === 'rejected').length
+  },
+  /** Another tab takes the next keyring while an exchange starts here. */
+  keyringMoved: async () => {
+    await begin()
+    await writeChanges([record(1)])
+    storage.keyrings.push(await after({ by: phone, newKey: true }))
+    const reopen = Keyring.reopen
+    Keyring.reopen = async (...given) => {
+      const held = await reopen.apply(Keyring, given)
+      Keyring.reopen = reopen
+      await exchange(storage)
+      return held
+    }
+    await exchange(storage)
+    return outcome()
+  },
+  /** The storage, or whoever writes to it, puts other bytes under the name of an entry whose answer was lost. */
+  altered: async () => {
+    await begin()
+    await writeChanges([record(1)])
+    await loseAnswer()
+    storage.entries[0] = storage.entries[0]!.map((byte, index) => (index === 60 ? byte ^ 1 : byte))
+    await exchange(storage)
+    storage.keyrings = [first, await after({ by: code, newKey: true })]
+    await exchange(storage)
+    return outcome()
+  },
+  unsent: () => unsentChanges(),
+  /** What the state becomes of `batches`, each an entry of the other device, then once all of them are there a second time under other names. */
+  merge: async (batches: { fields: unknown[]; entries: unknown[] }[]) => {
+    await begin()
+    const sealed = () => Promise.all(batches.map(({ fields, entries }, index) => ofPhone(index + 1, [...fields, ...entries])))
+    storage.entries = await sealed()
+    const warnings = [...(await exchange(storage)).warnings]
+    const once = await inState()
+    storage.entries.push(...(await sealed()))
+    warnings.push(...(await exchange(storage)).warnings)
+    return { warnings, once, twice: await inState() }
+  },
+  /** Reads entries of the other device, by their numbers and what they say. */
+  read: async (entries: [counter: number, records: unknown[]][]) => {
+    await begin()
+    for (const [counter, records] of entries) storage.entries.push(await ofPhone(counter, records))
+    return { warnings: [...(await exchange(storage)).warnings], ...(await inState()) }
+  },
+  inState,
+  exchangeAndTell,
+  /** Two entries of the other device, that its snapshot stands for and that are gone, and a third one that follows. */
+  snapshotFirst: async () => {
+    await begin()
+    storage.entries = [await ofPhone(1, []), await ofPhone(2, []), await ofPhone(3, [nameAt(9, 'after', 'two')])]
+    storage.purged = 2
+    await publish({ covered: { [phone.id]: upTo(2) }, state: [nameAt(1, 'from the snapshot'), favourite('one')], covers: 2 })
+    return exchangeAndTell()
+  },
+  /** A snapshot that says less than the journal read here: one element is gone, two of this device may be on their way there. */
+  snapshotAfter: async (isWhole: boolean) => {
+    await begin()
+    storage.entries = [await ofPhone(1, [favourite('gone'), favourite('kept')]), await ofPhone(2, [nameAt(1, 'read')])]
+    await writeChanges([{ record: 'favorites/P', element: 'channel/S/sent', isIn: true }])
+    await exchange(storage)
+    await writeChanges([{ record: 'favorites/P', element: 'channel/S/waits', isIn: true }])
+    await publish({ covered: { [phone.id]: upTo(isWhole ? 3 : 1) }, state: [favourite('kept'), nameAt(2, 'later')], covers: 2 })
+    return exchangeAndTell()
+  },
+  /** As `snapshotAfter`, once the author of the snapshot read all that this device wrote. */
+  snapshotOfOwn: async () => {
+    await begin()
+    await writeChanges([{ record: 'favorites/P', element: 'channel/S/own', isIn: true }])
+    await exchange(storage)
+    await publish({ covered: { [phone.id]: upTo(1), [here.id]: upTo(1) }, state: [nameAt(1, 'theirs')], covers: 1 })
+    return exchangeAndTell()
+  },
+  /** A snapshot that nobody should take, then the next one, that all take. */
+  snapshotRefused: async (fault: 'changed' | 'revoked' | 'missing' | 'stranger' | 'attachment') => {
+    await begin()
+    storage.entries = [await ofPhone(1, [nameAt(1, 'read')])]
+    const given = { covered: { [phone.id]: upTo(5) }, state: [nameAt(2, 'theirs')], covers: 0 }
+    await publish({ ...given, ...(fault === 'stranger' && { by: member('3') }) })
+    const { attachment, header } = storage.snapshot!
+    if (fault === 'changed') header[70]! ^= 1
+    if (fault === 'missing') storage.attachments.clear()
+    if (fault === 'attachment') storage.attachments.get(attachment)![100]! ^= 1
+    if (fault === 'revoked') storage.keyrings.push(await after({ by: here, revoke: [phone], seen: upTo(5) }))
+    const refused = await exchangeAndTell()
+    const again = await exchangeAndTell()
+    const next = storage.keyrings.length === 1 ? common : (await common.openNext(storage.keyrings.at(-1)!, here.reader))!
+    await publish({ ...given, by: fault === 'revoked' ? here : phone, under: next })
+    return { refused, again, next: await exchangeAndTell() }
+  },
+  /** Nothing was read for `days`, and meanwhile an element went, whose removal nobody remembers. */
+  snapshotAway: async (days: number) => {
+    await begin()
+    storage.entries = [await ofPhone(1, [favourite('gone'), favourite('kept')])]
+    await exchange(storage)
+    storage.entries.push(await ofPhone(2, []), await ofPhone(3, []), await ofPhone(4, [nameAt(1, 'after')]))
+    storage.purged = 3
+    await publish({ covered: { [phone.id]: upTo(3) }, state: [favourite('kept')], covers: 3 })
+    const now = Date.now
+    Date.now = () => now() + days * 86_400_000
+    return exchangeAndTell().finally(() => (Date.now = now))
+  },
+  /**
+   * As `snapshotAway`, once 181 days went by, with an entry of a later vault key right after what the snapshot stands for, then one of this key. `isSnapshotLater`: the snapshot is of that key too.
+   * Before the keyring has it, then after.
+   */
+  snapshotAwayLater: async (isSnapshotLater: boolean) => {
+    await begin()
+    storage.entries = [await ofPhone(1, [favourite('gone'), favourite('kept')])]
+    await exchange(storage)
+    const next = (await common.openNext(await after({ by: phone, newKey: true }), phone.reader))!
+    storage.entries.push(await ofPhone(2, []), await ofPhone(3, []), await ofPhone(4, [nameAt(1, 'later')], next), await ofPhone(5, [nameAt(1, 'after', 'two'), favourite('new')]))
+    storage.purged = 3
+    await publish({ under: isSnapshotLater ? next : common, covered: { [phone.id]: upTo(3) }, state: [favourite('kept')], covers: 3 })
+    const now = Date.now
+    Date.now = () => now() + 181 * 86_400_000
+    try {
+      const before = [await exchangeAndTell(), await exchangeAndTell()]
+      storage.keyrings.push(next.bytes)
+      return [...before, await exchangeAndTell(), await exchangeAndTell()]
+    } finally {
+      Date.now = now
+    }
+  },
+  /** How many days after the first reading the last one is said to be, when something of a later vault key waits and it is read again after so many. */
+  daysRead: async (days: number) => {
+    await begin()
+    const next = (await common.openNext(await after({ by: phone, newKey: true }), phone.reader))!
+    storage.entries = [await ofPhone(1, [], next)]
+    const readAt = async () => (await inTransaction('readonly', ['device'], readState)).readAt!
+    await exchange(storage)
+    const [first, now] = [await readAt(), Date.now]
+    Date.now = () => now() + days * 86_400_000
+    await exchange(storage).finally(() => (Date.now = now))
+    return Math.round((await readAt() - first) / 86_400_000)
+  },
+  /** What was removed `days` ago, in a snapshot. */
+  snapshotOfRemoval: async (days: number) => {
+    await begin()
+    await publish({ covered: { [phone.id]: upTo(1) }, state: [favourite('one', Date.now() - days * 86_400_000)], covers: 0 })
+    await exchange(storage)
+    return (await inState()).entries.length
+  },
+  /** Another tab reads the journal while this one waits for the attachment. */
+  snapshotOvertaken: async () => {
+    await begin()
+    storage.entries = [await ofPhone(1, [favourite('one')])]
+    await exchange(storage)
+    storage.entries.push(await ofPhone(2, [favourite('two')]))
+    await publish({ covered: { [phone.id]: upTo(1), [here.id]: upTo(1) }, state: [], covers: 1 })
+    const attachment = storage.attachment
+    storage.attachment = async (...given) => {
+      const own = (await openOwnDevice())!
+      const position = (await journalPosition())!
+      const page = (await storage.readSince(own.keyring, position))!
+      await receivePage(own, own.keyring, position, page, last)
+      own.keyring.close()
+      return attachment(...given)
+    }
+    return exchangeAndTell()
+  },
+  /** Plays a case of the vectors, an exchange for each of its steps: what each asked first, read and left, as the case tells it. */
+  laterCase: async (case_: LaterKeyCase) => {
+    await enrol(case_.x25519Private, here.signingSeed)
+    const [reader, sealed] = [readerOf(case_), sealedKeyrings()]
+    storage = new Storage()
+    const asked: (string | null)[] = []
+    storage.readSince = async (_, cursor) => {
+      asked.push(cursor)
+      const page = Number(cursor)
+      return { entries: (case_.pages[page] ?? []).map(bytes), cursor: String(Math.min(page + 1, case_.pages.length)), hasMore: page + 1 < case_.pages.length, snapshot: null }
+    }
+    const steps = []
+    let before: string[] = []
+    for (const { held } of case_.steps) {
+      storage.keyrings = sealed.slice(0, held)
+      if (steps.length === 0) await keepKeyring(reader.identifier, await Keyring.reopen(sealed[held - 1]!, sha256(sealed[held - 1]!), vaultOfCases(), reader))
+      asked.length = 0
+      const { warnings } = await exchange(storage)
+      const seen = await inTransaction('readonly', ['seen'], async (store) => ((await done(store('seen').getAllKeys())) as [string, number][]).map(([author, counter]) => `${author} ${counter}`))
+      const { laterKey } = await inTransaction('readonly', ['device'], readState)
+      steps.push({
+        from: Number(asked[0]),
+        read: seen.filter((name) => !before.includes(name)).sort(),
+        refused: warnings.has('refusedEntry'),
+        waits: laterKey && { page: Number(laterKey.position), epoch: laterKey.epoch },
+        isSaid: warnings.has('laterKey'),
+      })
+      before = seen
+    }
+    return steps
+  },
+  /** An entry is there before the keyring that has its key, or before this device hears of it: `comes` tells when that is. */
+  laterEntry: async (comes: 'afterwards' | 'duringTheReading') => {
+    await begin()
+    const next = (await common.openNext(await after({ by: phone, newKey: true }), phone.reader))!
+    storage.entries = [await ofPhone(1, [nameAt(1, 'before', 'zero')]), await ofPhone(2, [nameAt(1, 'under the later key')], next), await ofPhone(3, [nameAt(1, 'after', 'two')])]
+    await writeChanges([record(1)])
+    if (comes === 'duringTheReading') {
+      const readSince = storage.readSince
+      storage.readSince = async (...given) => {
+        if (storage.keyrings.length === 1) storage.keyrings.push(next.bytes)
+        return readSince(...given)
+      }
+      return [await exchangeAndTell()]
+    }
+    const waiting = [await exchangeAndTell(), await exchangeAndTell()]
+    storage.keyrings.push(next.bytes)
+    return [...waiting, await exchangeAndTell()]
+  },
+  /** The latest snapshot is under a key whose keyring the storage does not give yet. What it stands for is gone from the journal. */
+  laterSnapshot: async () => {
+    await begin()
+    const next = (await common.openNext(await after({ by: phone, newKey: true }), phone.reader))!
+    storage.entries = [await ofPhone(1, []), await ofPhone(2, [nameAt(1, 'after', 'two')])]
+    storage.purged = 1
+    await publish({ under: next, covered: { [phone.id]: upTo(1) }, state: [nameAt(1, 'from the snapshot')], covers: 1 })
+    await writeChanges([record(1)])
+    const waiting = await exchangeAndTell()
+    storage.keyrings.push(next.bytes)
+    return [waiting, await exchangeAndTell()]
+  },
+  /** Exchanges so many days after something of a later vault key came, another entry of an epoch between the two being there from the second one on. */
+  laterFor: async (kind: 'entry' | 'snapshot', days: number[]) => {
+    await begin()
+    const second = (await common.openNext(await after({ by: phone, newKey: true }), phone.reader))!
+    const third = (await second.openNext(await keyringAfter(second, { by: phone, newKey: true }), phone.reader))!
+    later = [second.bytes, third.bytes]
+    const said = [nameAt(1, 'later')]
+    if (kind === 'entry') storage.entries = [await ofPhone(1, said, third)]
+    else await publish({ under: third, covered: { [phone.id]: upTo(1) }, state: said, covers: 0 })
+    const now = Date.now
+    const told = []
+    for (const [index, day] of days.entries()) {
+      if (index === 1 && kind === 'entry') storage.entries.push(await ofPhone(2, [], second))
+      Date.now = () => now() + day * 86_400_000
+      told.push(await exchangeAndTell().finally(() => (Date.now = now)))
+    }
+    return told
+  },
+  laterComes: () => {
+    storage.keyrings.push(...later)
+    return exchangeAndTell()
+  },
+  /** The storage knows no position any more, or another branch won, while something waits: whether it is waited for still, before the journal is read again. */
+  laterForgotten: async (by: 'cursor' | 'branch') => {
+    await begin()
+    const next = (await common.openNext(await after({ by: phone, newKey: true }), phone.reader))!
+    storage.keyrings.push(next.bytes)
+    const latest = (await next.openNext(await keyringAfter(next, { by: phone, newKey: true }), phone.reader))!
+    storage.entries = [await ofPhone(1, []), await ofPhone(2, [], latest)]
+    await exchange(storage)
+    const waiting = () => inTransaction('readonly', ['device'], async (store) => (await readState(store)).laterKey)
+    const before = await waiting()
+    if (by === 'branch') storage.keyrings = [first, await after({ by: code, newKey: true })]
+    let isRefused = false
+    storage.readSince = async (_, cursor) => {
+      if (by === 'branch' || isRefused) throw new Cut(`${cursor}`)
+      isRefused = true
+      throw new StorageRefusal(400, 'cursor_invalid')
+    }
+    const asked = await exchange(storage).catch((error: Error) => error.message)
+    return { before, asked, now: await waiting() }
+  },
+  /** What the words find, and what it takes to know: nothing is asked for words that are wrong. */
+  wordsIssues: async () => {
+    await beforeJoining()
+    const issue = async (written: string, { at = origin, known = code } = {}) => {
+      const { asked, recovery } = forWords(known)
+      const found = await findByWords(written, at, recovery)
+      return [found.kind, ...asked]
+    }
+    const issues = [await issue('only two'), await issue(`zzzz ${typed().replace(/^\S+ /, '')}`), await issue(typed(), { at: 'http://192.168.1.20:8080' }), await issue(typed(words('2')))]
+    // The storage says that the vault is that of other words.
+    issues.push(await issue(typed(words('2')), { known: words('2') }))
+    const [, second] = storage.keyrings
+    storage.keyrings[1] = second!.map((byte, index) => (index === 100 ? byte ^ 1 : byte))
+    issues.push(await issue(typed()))
+    storage.keyrings[1] = second!
+    await keepKeyring(here.id, common)
+    issues.push(await issue(typed()))
+    return issues
+  },
+  /** Finds the vault, then takes `phone` out of it, or nobody. */
+  wordsFound: async (isPhoneOut: boolean, snapshotBy: 'stays' | 'leaves' | null = null) => {
+    await beforeJoining()
+    if (snapshotBy) {
+      const last = (await (await common.openNext(storage.keyrings[1]!, phone.reader))!.openNext(storage.keyrings[2]!, phone.reader))!
+      await publish({ by: snapshotBy === 'stays' ? here : phone, under: last, covered: { [phone.id]: upTo(12), [here.id]: upTo(4) }, state: [], covers: 0 })
+    }
+    const { asked, recovery } = forWords()
+    const found = (await findByWords(typed(), origin, recovery)) as WordsVault
+    const { version } = found.found.keyring
+    const devices = found.devices.map(({ name }) => name)
+    const { seen, snapshot } = await found.takeOut(new Set(isPhoneOut ? [phone.id] : []))
+    const stranger = await found.takeOut(new Set([member('5').id])).then(() => 'taken out', (error: Error) => error.name)
+    found.close()
+    return { asked, version, devices, seen: Object.fromEntries([...seen].map(([author, counters]) => [author === phone.id ? 'phone' : author, counters])), isSnapshotTaken: snapshot !== null && hex(snapshot) === hex(sha256(storage.snapshot!.header)), stranger }
+  },
+  /** A former try was let in, then cut before this browser heard of it: the place it has is given up by itself. */
+  wordsAgain: async () => {
+    await beforeJoining()
+    const lost = forWords()
+    let named: Identifier
+    await findByWords(typed(), origin, { ...lost.recovery, addDevice: (_, device) => ((named = device), Promise.reject(new StorageRefusal(502))) }).catch(() => {})
+    const last = (await (await common.openNext(storage.keyrings[1]!, phone.reader))!.openNext(storage.keyrings[2]!, phone.reader))!
+    const ghost = { ...member('6'), id: named!, device: { ...member('6').device, identifier: named! } }
+    storage.keyrings.push(await keyringAfter(last, { by: code, add: [ghost], newKey: true }))
+    const { asked, recovery } = forWords()
+    const found = (await findByWords(typed(), origin, recovery)) as WordsVault
+    const isNew = found.found.identifier !== named!
+    const devices = found.devices.map(({ name }) => name)
+    asked.length = 0
+    await found.takeOut(new Set())
+    found.close()
+    return { isNew, devices, asked: asked.slice(0, 2) }
+  },
+  /** What the other device wrote on a branch that lost, and does not write again. */
+  readOnLostBranch: async () => {
+    await begin()
+    const lost = (await common.openNext(await after({ by: phone, newKey: true }), phone.reader))!
+    storage.keyrings.push(lost.bytes)
+    storage.entries = [await ofPhone(1, [nameAt(1, 'theirs')], lost)]
+    await exchange(storage)
+    await writeChanges([record(1)])
+    storage.keyrings = [first, await after({ by: code, newKey: true })]
+    const { warnings } = await exchange(storage)
+    return { warnings: [...warnings], names: (await inState()).fields.map(({ value }) => value).sort() }
+  },
+  /** A third device writes, that the keyring held does not know; `isAdmitted` tells whether a later one does. */
+  readUnknown: async (isAdmitted: boolean) => {
+    await begin()
+    const tablet = member('3')
+    const sealed = await sealEntry(entryBody(tablet.id, 1, [nameAt(1, 'tablet')]), { vault, identifier: identifierOf(randomBytes(16)), epoch: 1 }, common.vaultKey, signerOf(secret(tablet.signingSeed)))
+    storage.entries = [await ofPhone(1, [nameAt(1, 'phone', 'two')]), sealed]
+    // It comes between the reading of the keyring and that of the journal.
+    const readSince = storage.readSince
+    const next = await after({ by: phone, add: [tablet] })
+    storage.readSince = async (...given) => {
+      if (isAdmitted && storage.keyrings.length === 1) storage.keyrings.push(next)
+      return readSince(...given)
+    }
+    const { warnings } = await exchange(storage)
+    return { warnings: [...warnings], names: (await inState()).fields.map(({ value }) => value).sort() }
+  },
+  /** Writes for a vault that this browser left since for this one. How it ended, and how many entries wait. */
+  writtenForAnother: async () => {
+    await begin()
+    const another = identifierOf(randomBytes(16))
+    const ends = []
+    for (const its of [another, vault]) {
+      ends.push(await checkWriting(its).then(() => 'ready', (error: Error) => error.name))
+      ends.push(await writeChanges([record(1)], its).then(() => 'kept', (error: Error) => error.name))
+      ends.push((await unsentChanges()).counters.length)
+    }
+    return ends
+  },
+  /** Writes when the clocks are so far apart, by the last contact. How it ended, and how many entries wait. */
+  writeSkewed: async (skewMillis: number) => {
+    await begin()
+    storage.skewMillis = skewMillis
+    await exchange(storage)
+    storage.skewMillis = null
+    const end = await writeChanges([record(1)]).then(() => 'kept', (error: Error) => error.name)
+    return { end, waiting: (await unsentChanges()).counters.length, fields: (await inState()).fields.length }
+  },
+  /**
+   * Writes twice while the clock of this device is `ahead`, then exchanges with it, then once more when it is right again, and writes again. What was sent, with how far from now
+   * each of its times is, by the order of the numbers. `read` is a time that the other device wrote, that far from now, and that is read first.
+   */
+  writtenAhead: async (ahead: number, read: number | null = null) => {
+    await begin()
+    const now = Date.now
+    const from = now()
+    if (read !== null) storage.entries = [await ofPhone(1, [nameAt(from + read, 'theirs')])]
+    await exchange(storage)
+    const theirs = storage.entries.length
+    Date.now = () => now() + ahead
+    await writeChanges([{ record: 'channel_meta/S/one', field: 'name', value: 'first' }, { record: 'favorites/P', element: 'channel/S/one', isIn: true }])
+    await writeChanges([{ record: 'channel_meta/S/one', field: 'name', value: 'second' }, { record: 'favorites/P', element: 'channel/S/one', isIn: false }])
+    storage.skewMillis = -ahead
+    const wrong = await exchange(storage).then(() => 'done', (error: Error) => error.name)
+    const sentWhileWrong = storage.entries.length - theirs
+    Date.now = now
+    storage.skewMillis = 0
+    await exchange(storage)
+    await writeChanges([{ record: 'channel_meta/S/one', field: 'name', value: 'third' }])
+    const next = Number((await inState()).fields[0]!.clock.slice(0, 15)) - from
+    await exchange(storage)
+    const sent = storage.entries.slice(theirs).flatMap((sealed) => readRecords(openEntry(sealed, vault, common.vaultKey, () => here.device.signingKey).records))
+    const clocks = [...sent.flatMap(({ fields }) => fields.map(({ clock }) => clock)), ...sent.flatMap(({ entries }) => entries.map(({ tag }) => tag))]
+    const removals = sent.flatMap(({ entries }) => entries.map(({ removedAt }) => removedAt ?? null)).filter((time) => time !== null)
+    const others = merged(storage.entries.slice(theirs).map((sealed) => openEntry(sealed, vault, common.vaultKey, () => here.device.signingKey).records))
+    const state = await inState()
+    return {
+      wrong,
+      sentWhileWrong,
+      latest: Math.max(...clocks.map((clock) => Number(clock.slice(0, 15))), ...removals) - from,
+      next,
+      areApart: new Set(sent.flatMap(({ fields }) => fields.map(({ clock }) => clock))).size === 3,
+      earliest: Math.min(...clocks.map((clock) => Number(clock.slice(0, 15)))) - from,
+      names: state.fields.map(({ value }) => value),
+      standing: state.entries.filter(({ removedAt }) => removedAt === null).length,
+      isAsSent: areSame(others, state),
+    }
+  },
+  /**
+   * Sends in two requests what follows a time that is far ahead, and that the other device wrote. The first one is lost, then sent again: the names of the entries, each time. What
+   * the others read then, and whether it is as here.
+   */
+  sentAgain: async () => {
+    await begin()
+    const ahead = Date.now() + 172_800_000
+    storage.entries = [await ofPhone(1, [nameAt(ahead, 'theirs'), favourite('one'), favourite('two', ahead)])]
+    await exchange(storage)
+    await writeChanges([{ record: 'channel_meta/S/one', field: 'name', value: 'first' }])
+    await writeChanges([{ record: 'favorites/P', element: 'channel/S/one', isIn: false }])
+    for (let each = 0; each < 28; each++) await writeChanges([{ record: 'channel_meta/S/one', field: 'name', value: `${each}` }])
+    const append = storage.append
+    const asked: Identifier[][] = []
+    storage.append = async (held, entries, options) => {
+      asked.push(entries.map(entryIdentifier))
+      if (asked.length === 1) throw new Cut('the request is lost')
+      return append(held, entries, options)
+    }
+    await exchange(storage).catch(() => {})
+    await exchange(storage)
+    const { fields, entries } = await inState()
+    const others = merged(storage.entries.map((sealed) => openEntry(sealed, vault, common.vaultKey, (name) => common.signingKeyOf(name)).records))
+    return { asked, name: others.writes[0]!.value, isAsSent: areSame(others, { fields, entries }) }
+  },
+  /** The records that each entry that waits is about, by the last part of their names. */
+  recordsWaiting: async () => {
+    const waiting = await inTransaction('readonly', ['waiting'], (store) => done<{ sealed: Bytes }[]>(store('waiting').getAll()))
+    return waiting.map(({ sealed }) => openEntry(sealed, vault, common.vaultKey, () => here.device.signingKey).records.map((one) => (one as { record: string }).record.split('/').at(-1)))
+  },
+  gesture: (changes: Gesture[]) => writeChanges(changes).then(() => 'kept', (error: Error) => error.name),
+  /**
+   * Gives another name to a group of the user, or deletes it, then takes that back. Another device deletes it at the step `goneBefore`, and a screen drew it before that. Whether
+   * the gesture, then its undoing, could be made; the name of the group at the end, and how many entries were written here.
+   */
+  groupGesture: async (what: 'rename' | 'delete', goneBefore: 'gesture' | 'undo' | null) => {
+    await begin()
+    const group = 'personal_group/P/mine'
+    const nameIn = ({ writes }: Overlay) => writes.find(({ record, field }) => record === group && field === 'name')?.value ?? null
+    const named = (value: string | null): Gesture => ({ record: group, field: 'name', value })
+    const goes = async () => {
+      storage.entries.push(await ofPhone(1, [{ record: group, field: 'name', value: null, clock: `${String(Date.now() + 1000).padStart(15, '0')}:0000000000:phone` }]))
+      await exchange(storage)
+    }
+    await writeChanges([named('Mine')])
+    await exchange(storage)
+    if (goneBefore === 'gesture') await goes()
+    const undo = await makeGesture((state) => {
+      const former = nameIn(state)
+      return former === null ? null : { changes: [named(what === 'rename' ? 'Ours' : null)], undo: [named(former as string)] }
+    })
+    if (goneBefore === 'undo') await goes()
+    const isUndone = (await undo?.()) ?? false
+    return { isMade: undo !== null, isUndone, name: nameIn(await sharedState()), written: (await inTransaction('readonly', ['device'], readState)).lastCounter }
+  },
+  /** Everything the disk holds, as text. */
+  onDisk: () =>
+    inTransaction('readonly', [...storeNames], async (store) => {
+      const texts: string[] = []
+      const visit = (value: unknown): void => {
+        if (value instanceof Uint8Array) texts.push(new TextDecoder('latin1').decode(value))
+        else if (typeof value === 'object' && value !== null) Object.entries(value).forEach(([name, one]) => (texts.push(name), visit(one)))
+        else texts.push(String(value))
+      }
+      for (const name of storeNames) {
+        visit(await done(store(name).getAllKeys()))
+        visit(await done(store(name).getAll()))
+      }
+      return texts
+    }),
+  /** Breaks the keyring kept, as nothing of the site does. */
+  spoil: () =>
+    inTransaction('readwrite', ['device'], async (store) => {
+      const kept = await done<KeptKeyrings>(store('device').get('keyrings'))
+      kept.versions.at(-1)!.bytes[100]! ^= 1
+      await done(store('device').put(kept, 'keyrings'))
+    }),
+  leave: (counters: number[]) => leaveVault({ counters }),
+  /** Leaves, cut at the step `at`. */
+  leaveCutAt: async (at: number) => {
+    const agreed = await unsentChanges()
+    revive(at)
+    const isCut = await leaveVault(agreed).then(() => false, () => true)
+    revive()
+    return isCut
+  },
+  /** How much each store holds. */
+  sizes: async () => {
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open('qorvel')
+      request.onsuccess = () => resolve(request.result)
+    })
+    const sizes: Record<string, number> = {}
+    for (const name of database.objectStoreNames) {
+      const request = database.transaction(name).objectStore(name).count()
+      sizes[name] = await new Promise((resolve) => (request.onsuccess = () => resolve(request.result)))
+    }
+    database.close()
+    return sizes
+  },
+  /** An exchange that is stopped right after `during` asks of the storage, until `goOn`. How it ended, by the name of its error. */
+  exchangeStopped: async (during: 'keyring' | 'readSince' | 'append') => {
+    storage = new Storage()
+    storage.keyrings = [(await openKeptKeyring())!.bytes]
+    let reached = () => {}
+    const isReached = new Promise<void>((resolve) => (reached = resolve))
+    const go = new Promise<void>((resolve) => (goOn = resolve))
+    const asked = storage[during] as (...given: unknown[]) => Promise<unknown>
+    storage[during] = (async (...given: unknown[]) => {
+      const answer = await asked(...given)
+      reached()
+      await go
+      return answer
+    }) as never
+    ended = exchange(storage).then(() => 'done', (error: Error) => error.message)
+    await isReached
+  },
+  goOn: async () => {
+    goOn()
+    return ended
+  },
+  /** The position is forgotten by a tab that held a keyring before the vault was left. */
+  exchangePositionUnknown: async () => {
+    storage = new Storage()
+    const held = (await openKeptKeyring())!
+    storage.keyrings = [held.bytes]
+    storage.readSince = async () => {
+      await leaveVault(await unsentChanges())
+      throw new StorageRefusal(400, 'cursor_invalid')
+    }
+    return exchange(storage).then(() => 'done', (error: Error) => error.message)
+  },
+  /** A pairing that ends in this tab once another one left the vault. */
+  keepAfterLeaving: async () => {
+    const held = (await openKeptKeyring())!
+    await leaveVault(await unsentChanges())
+    return keepKeyring(here.id, held).then(() => 'kept', (error: Error) => error.message)
+  },
+  hasKeys: async () => (await readDeviceKeys()) !== null,
+  /** Gives the first keyring, for a real server to have it too: the actions that follow are for that one. */
+  begin: async () => {
+    await begin()
+    return hex(first)
+  },
+  hold: (token: string) => void (real = new VaultStorage(vault, secret(token))),
+  write: (counter: number) => writeChanges([record(counter)]),
+  nextKeyring: async (by: 'phone' | 'words') => hex(await after({ by: by === 'phone' ? phone : code, newKey: true })),
+  exchange: async () => (await exchange(real)).issue,
+  /** What the storage has, as whoever has `keyring` reads it. */
+  readReal: async (keyring: string) => {
+    storage.keyrings = [first, bytes(keyring)]
+    storage.entries = (await real.readSince({ bytes: bytes(keyring), epoch: 2 }, null))!.entries
+    return outcome()
+  },
+}
+let real: VaultStorage
+let goOn = () => {}
+let ended: Promise<string>
+
+export type Actions = typeof actions
+Object.assign(window, { actions })
