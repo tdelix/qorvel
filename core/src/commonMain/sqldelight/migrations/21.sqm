@@ -1,0 +1,6 @@
+-- Version 21 to 22: the words of the titles, to search the guide. No statement can take the accents off the titles already there:
+-- GuideContentStore indexes them at the next start, from the first one on.
+
+CREATE VIRTUAL TABLE programme_fts USING fts4(titles, tokenize=simple, matchinfo=fts3);
+
+INSERT OR REPLACE INTO device_setting (key, value, updated_at) SELECT 'titles_indexed_until', '0', 0 FROM programme LIMIT 1;

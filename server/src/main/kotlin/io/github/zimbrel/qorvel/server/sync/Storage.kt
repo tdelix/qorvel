@@ -1,0 +1,340 @@
+package io.github.zimbrel.qorvel.server.sync
+
+import java.security.SecureRandom
+
+/** Limits of the attachments and the snapshots fixed by `spec/api/sync-v1.yaml`. */
+object StorageLimits {
+    /** 50 MiB of padded content and what sealing adds. */
+    const val BLOB_BYTES = 52_442_425L
+    const val SNAPSHOT_PURGE_DAYS = 30L
+
+    /** A sealed snapshot header is a few hundred bytes: far above that is not one. */
+    const val HEADER_BYTES = 65_536
+    const val KEYRING_BYTES = 1_048_576
+
+    /**
+     * What a vault may keep over its quota: one more state, and then the header of its snapshot and keyrings. A full vault would otherwise stay full, as only a snapshot
+     * has entries deleted, and could shut nobody out any more.
+     */
+    const val STATE_RESERVE = BLOB_BYTES
+    const val KEYRING_RESERVE = STATE_RESERVE + 16L * 1_048_576L
+
+    /** What the 24 words have besides: whoever filled the vault, the room of its keyrings included, is still to be shut out. */
+    const val WORDS_RESERVE = KEYRING_RESERVE + 2L * 1_048_576L
+
+    /** How long a state waits for its snapshot. */
+    const val FORGOTTEN_STATE_MILLIS = 3_600_000L
+
+    /** How long a sending may go without a byte before it is taken for dead and its room given back. */
+    const val IDLE_UPLOAD_MILLIS = 120_000L
+
+    /** How many sendings of attachments a vault may have under way at once. */
+    const val SENDINGS = 4
+}
+
+/** True when [vault] has no room for [size] bytes more, even in the [reserve] it has over [maxBytes]. */
+internal fun SyncStore.isFull(vault: String, size: Long, maxBytes: Long, reserve: Long = 0L): Boolean = usageBytes(vault) + size - reserve > maxBytes
+
+// ---- Keyring ----
+
+sealed interface SwapResult {
+    /** The keyring is in force, at [version]. */
+    class Swapped(val version: Long) : SwapResult
+
+    /** What the caller saw in force is not, or is not kept: another keyring came first. */
+    data object Changed : SwapResult
+
+    /** The device has no place in the vault: its token waits for a keyring to name it. */
+    data object Forbidden : SwapResult
+
+    /** Not framed as a keyring, of another vault, or not the next of the chain. */
+    data object Malformed : SwapResult
+
+    data object QuotaExceeded : SwapResult
+}
+
+/**
+ * Puts [next] in force when it follows the keyring [expected]: its vault, version one above, and the hash of that keyring. A device
+ * [expected] must be the version in force. With [anyKept] (the recovery token) it may be any version served; the versions above are then
+ * no longer served, but stay kept, and no token is left but those of the devices that [next] names. All in one transaction: of two writers from the same version, one wins
+ * and the other gets [SwapResult.Changed].
+ *
+ * [inForceHash] is that of the keyring that the caller saw in force, which says more than a version: one that was set aside gives its number back. [device] is the caller,
+ * when it is one. Null for either is not checked.
+ */
+fun SyncStore.swapKeyring(
+    vault: String,
+    expected: Long,
+    next: ByteArray,
+    anyKept: Boolean,
+    maxBytes: Long,
+    inForceHash: ByteArray? = null,
+    device: String? = null,
+): SwapResult = writing {
+    val inForce = keyringInForce(vault) ?: return@writing SwapResult.Changed
+    // In the transaction: the keyring that names it, or that does not any more, may have come meanwhile.
+    if (device != null && !deviceSettled(vault, device)) return@writing SwapResult.Forbidden
+    if (inForceHash != null && !constantTimeEquals(inForceHash, inForce.hash)) return@writing SwapResult.Changed
+    val base = when {
+        expected == inForce.version -> inForce.bytes
+        anyKept -> keyringVersion(vault, expected)
+        else -> null
+    } ?: return@writing SwapResult.Changed
+    val header = KeyringHeader.parse(next)
+    if (header == null || KeyringHeader.parse(base)?.let { header.follows(it, sha256(base)) } != true) return@writing SwapResult.Malformed
+    val isTakenBack = expected != inForce.version
+    // First: what it sets aside makes room for it.
+    if (isTakenBack) database.keyringQueries.setAsideAbove(vault, expected)
+    if (isFull(vault, next.size.toLong(), maxBytes, if (anyKept) StorageLimits.WORDS_RESERVE else StorageLimits.KEYRING_RESERVE)) rollback(SwapResult.QuotaExceeded)
+    putInForce(vault, header, next, isOfWords = anyKept, isAlone = isTakenBack)
+    SwapResult.Swapped(header.version)
+}
+
+// ---- Attachments ----
+
+sealed interface BlobResult {
+    data object Stored : BlobResult
+
+    /** The identifier is taken by other bytes. */
+    data object Exists : BlobResult
+
+    data object TooLarge : BlobResult
+
+    data object QuotaExceeded : BlobResult
+
+    /** What was sent is not all of what was announced, or another sending of the same attachment took its place: nothing is stored. */
+    data object Incomplete : BlobResult
+}
+
+/** Why the attachment [id] of [size] bytes is refused whatever its content, so that its bytes are not even read; null when it may come. */
+fun SyncStore.blobRefusal(vault: String, id: String, size: Long, maxBytes: Long, isState: Boolean = false): BlobResult? {
+    if (size > StorageLimits.BLOB_BYTES) return BlobResult.TooLarge
+    val reserve = if (isState) StorageLimits.STATE_RESERVE else 0L
+    // One that is there already takes no more room.
+    if (!isFull(vault, size, maxBytes, reserve) || database.attachmentQueries.attachmentExists(vault, id).executeAsOne() > 0) return null
+    writing<Unit> { deleteForgottenStates(vault) }
+    return if (isFull(vault, size, maxBytes, reserve)) BlobResult.QuotaExceeded else null
+}
+
+private fun SyncStore.deleteForgottenStates(vault: String) =
+    database.attachmentQueries.deleteForgottenStates(vault, now - StorageLimits.FORGOTTEN_STATE_MILLIS)
+
+/** How many bytes of an attachment are in a row of the database, and in memory at once when it is read or written. */
+const val CHUNK_BYTES = 1_048_576
+
+private fun partsOf(size: Long): Int = ((size + CHUNK_BYTES - 1) / CHUNK_BYTES).toInt()
+
+/** An attachment as stored: how many bytes it has, and the upload whose chunks hold them. */
+class BlobHead internal constructor(val size: Long, internal val upload: String) {
+    val parts: Int get() = partsOf(size)
+}
+
+/** How a sending begins. */
+sealed interface BlobBegin {
+    /** It may go on: [token] names it for [stageBlobChunk], [commitBlob] and [abandonBlob]. */
+    class Begun(val token: String) : BlobBegin
+
+    data object QuotaExceeded : BlobBegin
+
+    /** The vault has [StorageLimits.SENDINGS] sendings under way: one of them may be a dead connection that the server has not seen end. */
+    data object Busy : BlobBegin
+}
+
+/**
+ * Begins the sending of the attachment [id], of [size] bytes. The sendings under way are counted here only, in the room of the vault: they are no usage of it (a keyring or a
+ * recovery is never refused for them), and a vault has [StorageLimits.SENDINGS] of them at most. A sending of the same attachment takes the place of one that is under way: the former
+ * fails at its next chunk. The chunks of a sending that received no byte for [StorageLimits.IDLE_UPLOAD_MILLIS] are deleted when the next one begins, or when the server starts.
+ */
+fun SyncStore.beginBlob(vault: String, id: String, size: Long, maxBytes: Long, isState: Boolean = false): BlobBegin {
+    val token = encodeBase64Url(ByteArray(16).also(SecureRandom()::nextBytes))
+    return writing {
+        deleteForgottenStates(vault)
+        val before = now - StorageLimits.IDLE_UPLOAD_MILLIS
+        database.attachmentQueries.deleteForgottenUploadChunks(vault, before)
+        database.attachmentQueries.deleteForgottenUploads(vault, before)
+        database.attachmentQueries.deleteChunksOfUploadsOf(vault, id)
+        database.attachmentQueries.deleteUploadsOf(vault, id)
+        if (database.attachmentQueries.uploadsOfVault(vault).executeAsOne() >= StorageLimits.SENDINGS) return@writing BlobBegin.Busy
+        // One that is there already takes no more room: it is read to be compared.
+        val isThere = database.attachmentQueries.attachmentExists(vault, id).executeAsOne() > 0
+        // A state has its reserve, out of the reach of the files: the sendings under way do not count against it.
+        val underWay = if (isState) 0L else database.attachmentQueries.uploadsUsage(vault).executeAsOne()
+        if (!isThere && isFull(vault, size + underWay, maxBytes, if (isState) StorageLimits.STATE_RESERVE else 0L)) return@writing BlobBegin.QuotaExceeded
+        // What is there already reserves no room.
+        database.attachmentQueries.insertUpload(vault, id, token, if (isThere) 0L else size, now)
+        BlobBegin.Begun(token)
+    }
+}
+
+/** What the sendings under way announced, over every vault: the disk has to hold them all. */
+fun SyncStore.uploadsBytes(): Long = database.attachmentQueries.uploadsTotal().executeAsOne()
+
+/** Throws away every sending that was under way: none outlives the server that was receiving it, and none is to keep its room for good. */
+fun SyncStore.dropUnfinishedUploads() = writing<Unit> {
+    database.attachmentQueries.deleteEveryUploadChunk()
+    database.attachmentQueries.deleteEveryUpload()
+}
+
+/** Keeps the chunk number [part] (from 0) of the sending [token], false when it is not under way any more: [CHUNK_BYTES] bytes, the last one fewer. A write of its own: nothing waits for the next chunk with the database locked. */
+fun SyncStore.stageBlobChunk(vault: String, id: String, token: String, part: Int, bytes: ByteArray): Boolean = writing {
+    // Not for a sending that another took the place of, or that was forgotten: its chunks would be nobody's.
+    if (database.attachmentQueries.uploadIsOpen(vault, id, token).executeAsOne() == 0L) return@writing false
+    database.attachmentQueries.insertChunk(vault, id, token, part.toLong(), bytes)
+    database.attachmentQueries.touchUpload(now, vault, id, token)
+    true
+}
+
+/** Throws away what was sent of [token]. */
+fun SyncStore.abandonBlob(vault: String, id: String, token: String) = writing<Unit> {
+    // Only while it is under way: a sending that [commitBlob] ended has chunks that are the attachment's now.
+    database.attachmentQueries.deleteOpenUploadChunks(vault, id, token)
+    database.attachmentQueries.deleteUpload(vault, id, token)
+}
+
+/**
+ * Ends the sending [token] of [size] bytes: the attachment, whole or not at all. The same bytes again are [BlobResult.Stored]. With [isState] it is what a snapshot to come will name: it
+ * may use the reserve, and is deleted an hour later when no snapshot names it. What was sent is deleted when the attachment is not stored by it.
+ */
+fun SyncStore.commitBlob(vault: String, id: String, token: String, size: Long, maxBytes: Long, isState: Boolean = false): BlobResult = writing {
+    deleteForgottenStates(vault)
+    val isOpen = database.attachmentQueries.uploadIsOpen(vault, id, token).executeAsOne() > 0
+    val held = database.attachmentQueries.chunksHeld(vault, id, token).executeAsOne()
+    // No longer a sending under way, whose room would count twice.
+    database.attachmentQueries.deleteUpload(vault, id, token)
+    val there = database.attachmentQueries.attachmentUpload(vault, id).executeAsOneOrNull()
+    var kept = false
+    val result = when {
+        // Whatever the clock did, what is kept is what was announced and nothing else.
+        !isOpen || held.parts != partsOf(size).toLong() || held.total != size -> BlobResult.Incomplete
+        size > StorageLimits.BLOB_BYTES -> BlobResult.TooLarge
+        there != null -> {
+            val same = there.size == size && database.attachmentQueries.equalChunks(token, vault, id, there.upload).executeAsOne() == partsOf(size).toLong()
+            if (same) BlobResult.Stored else BlobResult.Exists
+        }
+        isFull(vault, size, maxBytes, if (isState) StorageLimits.STATE_RESERVE else 0L) -> BlobResult.QuotaExceeded
+        else -> {
+            database.attachmentQueries.insertAttachment(vault, id, size, now, if (isState) 1 else 0, token)
+            kept = true
+            BlobResult.Stored
+        }
+    }
+    if (!kept) database.attachmentQueries.deleteUploadChunks(vault, id, token)
+    result
+}
+
+/** Stores the attachment from [bytes], which are held whole: for what is small, and for tests. The server cuts what it receives with [beginBlob] and [commitBlob]. */
+fun SyncStore.putBlob(vault: String, id: String, bytes: ByteArray, maxBytes: Long, isState: Boolean = false): BlobResult {
+    if (bytes.size > StorageLimits.BLOB_BYTES) return BlobResult.TooLarge
+    val token = when (val begun = beginBlob(vault, id, bytes.size.toLong(), maxBytes, isState)) {
+        is BlobBegin.Begun -> begun.token
+        BlobBegin.QuotaExceeded -> return BlobResult.QuotaExceeded
+        BlobBegin.Busy -> error("The vault has too many sendings under way")
+    }
+    try {
+        for (part in 0 until partsOf(bytes.size.toLong())) {
+            stageBlobChunk(vault, id, token, part, bytes.copyOfRange(part * CHUNK_BYTES, minOf(bytes.size, (part + 1) * CHUNK_BYTES)))
+        }
+        return commitBlob(vault, id, token, bytes.size.toLong(), maxBytes, isState)
+    } catch (e: Throwable) {
+        abandonBlob(vault, id, token)
+        throw e
+    }
+}
+
+/** How many bytes an attachment has, null when it is not there. */
+fun SyncStore.blobSize(vault: String, id: String): Long? = database.attachmentQueries.attachmentSize(vault, id).executeAsOneOrNull()
+
+/** What an attachment is, null when it is not there. */
+fun SyncStore.blobHead(vault: String, id: String): BlobHead? =
+    database.attachmentQueries.attachmentUpload(vault, id).executeAsOneOrNull()?.let { BlobHead(it.size, it.upload) }
+
+/** The chunk number [part] of the attachment [id] as [head] says it, null when it is gone (the attachment was deleted since). A read of its own, in no transaction: nothing is held between two. */
+fun SyncStore.blobChunk(vault: String, id: String, head: BlobHead, part: Int): ByteArray? =
+    database.attachmentQueries.attachmentChunk(vault, id, head.upload, part.toLong()).executeAsOneOrNull()
+
+/** The attachment whole, which a reader of the server is never to ask: for what is small, and for tests. */
+fun SyncStore.getBlob(vault: String, id: String): ByteArray? {
+    val head = blobHead(vault, id) ?: return null
+    val out = ByteArray(head.size.toInt())
+    for (part in 0 until head.parts) blobChunk(vault, id, head, part)?.copyInto(out, part * CHUNK_BYTES) ?: return null
+    return out
+}
+
+/** Deletes the attachment [id], which its entry was the last to need; false when a snapshot names it. One that is not there is deleted already. */
+fun SyncStore.deleteBlob(vault: String, id: String): Boolean = writing {
+    database.attachmentQueries.deleteUnreferencedAttachment(vault, id)
+    database.attachmentQueries.attachmentExists(vault, id).executeAsOne() == 0L
+}
+
+// ---- Snapshots ----
+
+sealed interface SnapshotResult {
+    data object Stored : SnapshotResult
+
+    /** Not framed as a snapshot header. */
+    data object Malformed : SnapshotResult
+
+    /** What it covers is not a position of this journal. */
+    data object CursorInvalid : SnapshotResult
+
+    data object BlobMissing : SnapshotResult
+
+    data object Older : SnapshotResult
+
+    /** Sealed under an epoch earlier than that of the keyring in force: its writer did not know of the change of key. */
+    data object EpochOlder : SnapshotResult
+
+    /** It says an epoch later than that of the keyring in force, as in [AppendResult.EpochNewer]. */
+    data object EpochNewer : SnapshotResult
+
+    data object QuotaExceeded : SnapshotResult
+}
+
+/** The clear part of a sealed snapshot header (`format-v1.md` § 9): the attachment it names, and its epoch. */
+private class SnapshotFraming(val attachment: String, val epoch: Long)
+
+private fun snapshotFraming(header: ByteArray): SnapshotFraming? {
+    if (header.size < 45 + 256 + 16 || header.size > StorageLimits.HEADER_BYTES || header[0] != 1.toByte()) return null
+    val epoch = (1..4).fold(0L) { acc, i -> (acc shl 8) or (header[i].toLong() and 0xff) }
+    if (epoch < 1) return null
+    return SnapshotFraming(header.copyOfRange(5, 21).joinToString("") { "%02x".format(it) }, epoch)
+}
+
+/**
+ * Publishes a snapshot whose attachment [blob] is stored. What it covers (the entries up to [covers], a cursor) and the snapshots before it are
+ * deleted [StorageLimits.SNAPSHOT_PURGE_DAYS] days later, by the first read or write of the vault after that.
+ */
+fun SyncStore.putSnapshot(vault: String, blob: String, header: ByteArray, covers: String, maxBytes: Long): SnapshotResult {
+    val framing = snapshotFraming(header)
+    if (framing == null || framing.attachment != blob) return SnapshotResult.Malformed
+    purgeDue(vault)
+    return writing {
+        if (database.attachmentQueries.attachmentExists(vault, blob).executeAsOne() == 0L) return@writing SnapshotResult.BlobMissing
+        // In the transaction of the write, as a change of keyring is.
+        val inForce = epochInForce(vault)
+        if (inForce != null && framing.epoch < inForce) return@writing SnapshotResult.EpochOlder
+        if (inForce != null && framing.epoch > inForce) return@writing SnapshotResult.EpochNewer
+        val latest = database.snapshotQueries.latestSnapshot(vault).executeAsOneOrNull()
+        val covered = positionOf(vault, covers) ?: return@writing SnapshotResult.CursorInvalid
+        if (latest != null && covered < latest.covers) return@writing SnapshotResult.Older
+        if (isFull(vault, header.size.toLong(), maxBytes, StorageLimits.KEYRING_RESERVE)) return@writing SnapshotResult.QuotaExceeded
+        val purgeAfter = now + StorageLimits.SNAPSHOT_PURGE_DAYS * 86_400_000L
+        database.snapshotQueries.insertSnapshot(vault, blob, header, covered, now, purgeAfter)
+        SnapshotResult.Stored
+    }
+}
+
+/** Deletes what a snapshot published more than 30 days ago covers, and the snapshots (with their attachments) before it. */
+internal fun SyncStore.purgeDue(vault: String) {
+    val due = database.snapshotQueries.dueSnapshot(vault, now).executeAsOne()
+    if (due.seq == null) return
+    writing<Unit> {
+        val current = database.snapshotQueries.dueSnapshot(vault, now).executeAsOne()
+        val seq = current.seq ?: return@writing
+        current.covers?.let { database.entryQueries.deleteEntriesUpTo(vault, it) }
+        val older = database.snapshotQueries.snapshotAttachmentsBefore(vault, seq).executeAsList()
+        database.snapshotQueries.deleteSnapshotsBefore(vault, seq)
+        older.forEach { database.attachmentQueries.deleteUnreferencedAttachment(vault, it) }
+        database.snapshotQueries.markPurged(vault, now)
+    }
+}

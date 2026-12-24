@@ -1,0 +1,11 @@
+--continue
+:server:test
+:sync-client:test
+:core:jvmTest
+--tests
+*vault.*
+--tests
+*KeyringForksTest
+--tests
+*SnapshotsTest
+:app-tv:compileGithubDebugUnitTestKotlin
