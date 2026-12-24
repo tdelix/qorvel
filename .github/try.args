@@ -1,0 +1,12 @@
+--continue
+:app-tv:testGithubDebugUnitTest
+--tests
+*ChannelListMenuTest
+--tests
+*ChannelListNumberTest
+--tests
+*GuideKeptKeyTest
+--tests
+*GuideNumberTest
+--tests
+*CategoryOrganizingTest
