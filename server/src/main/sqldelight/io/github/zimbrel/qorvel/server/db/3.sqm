@@ -1,0 +1,2 @@
+-- An attachment sent for an entry to come waits for an entry to name it: the time it began to wait, null when nothing waits for it (every one stored before this, and every one sent otherwise).
+ALTER TABLE attachment ADD COLUMN pending_since INTEGER;
