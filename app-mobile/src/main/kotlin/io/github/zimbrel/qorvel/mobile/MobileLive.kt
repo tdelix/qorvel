@@ -1,0 +1,190 @@
+package io.github.zimbrel.qorvel.mobile
+
+import android.view.Surface
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.tv.live.LiveState
+import io.github.zimbrel.qorvel.tv.live.RatingGate
+import io.github.zimbrel.qorvel.tv.live.openLive
+import io.github.zimbrel.qorvel.tv.live.pause
+import io.github.zimbrel.qorvel.tv.player.PlaybackEngine
+import io.github.zimbrel.qorvel.tv.player.PlaybackItem
+import io.github.zimbrel.qorvel.ui.live.LiveSession
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * What the live screen of the app lives on while the app is in front: one engine, one session, and the surface of the picture bound to
+ * the engine, made when a channel is first asked for and given up by [release] as the app goes behind another: nothing plays, nothing
+ * asks a provider, nothing is held then. The next [open] makes them anew, on the channel last watched, in fullscreen,
+ * paused or in its replay if it was.
+ *
+ * One engine and one stream at a time: [open] while it is open only changes the group the zap goes round, and the new engine of a
+ * return is made after the old one was released.
+ *
+ * @param whilePlaying keeps the connections of the providers for what plays, until cancelled.
+ * @param gateOf what holds the profile in use to its rating cap, asked for each session: nothing it let play stays open for the next one.
+ */
+class MobileLive(
+    private val scope: CoroutineScope,
+    private val engineFactory: () -> PlaybackEngine<Surface>,
+    private val itemOf: suspend (Channel) -> PlaybackItem,
+    private val whilePlaying: suspend () -> Nothing,
+    private val replayOf: suspend (Channel, io.github.zimbrel.qorvel.core.catchup.ReplaySlot, kotlin.time.Duration) -> io.github.zimbrel.qorvel.tv.live.ReplayItem? = { _, _, _ -> null },
+    private val gateOf: () -> RatingGate<Channel>? = { null },
+) {
+    private val group = MutableStateFlow<List<Channel>>(emptyList())
+    private var surface: Surface? = null
+    private var owner: Any? = null
+    private var holding: Job? = null
+    private var following: Job? = null
+
+    /** The engine in use, null while nothing is open. */
+    var engine: PlaybackEngine<Surface>? = null
+        private set
+
+    private val mutableOpened = MutableStateFlow<LiveSession<Channel>?>(null)
+
+    /** The session of the screen, null while nothing is open. */
+    val opened: StateFlow<LiveSession<Channel>?> = mutableOpened.asStateFlow()
+    val session: LiveSession<Channel>? get() = mutableOpened.value
+
+    /** The names the list shows, for the bar that stands for the picture under the other screens. */
+    var names: Map<Channel, String> = emptyMap()
+        set(shown) {
+            // The channel that plays keeps its name once it is hidden: it plays on.
+            val kept = last?.takeIf { it !in shown }?.let { channel -> field[channel]?.let { channel to it } }
+            field = if (kept == null) shown else shown + kept
+            // One the viewer still sees was no adult channel: it is the one to come back to.
+            if (last == null) {
+                last = aside?.takeIf { it in shown }
+                if (last != null) asLeft = asideLeft
+            }
+            aside = null
+            asideLeft = null
+        }
+
+    fun nameOf(channel: Channel): String = names[channel].orEmpty()
+
+    /** The channel last watched, kept through [release]. */
+    var last: Channel? = null
+        private set
+
+    /** The channel last watched as the adult channels were locked: not named, nor played, before a list without them has it. */
+    private var aside: Channel? = null
+
+    /** How it was left, where the PIN did not open it. */
+    private var asideLeft: LiveState<Channel>? = null
+
+    /** Whether the next channel waits for the viewer, who is gone: none opens by itself but paused. */
+    private var opensPaused = false
+
+    private var wasFullscreen = false
+
+    /** How [last] was left: paused or not, and how far its replay was seen. */
+    private var asLeft: LiveState<Channel>? = null
+
+    /** The session of the screen, made on [first] (or the channel last watched) when none is open; [channels] is the group the zap goes round. */
+    fun open(first: Channel, channels: List<Channel>): LiveSession<Channel> {
+        group.value = channels
+        session?.let { return it }
+        val made = engineFactory()
+        surface?.let(made::setSurface)
+        engine = made
+        val channel = last ?: first
+        val from = asLeft?.takeIf { it.channel == channel } ?: openLive(channel).let { if (opensPaused) it.pause() else it }
+        val opened = LiveSession(scope, made, group, channel, replayOf, wasFullscreen, gateOf(), from, itemOf)
+        asLeft = null
+        opensPaused = false
+        mutableOpened.value = opened
+        holding = scope.launch { whilePlaying() }
+        following = scope.launch { opened.state.collect { last = it.channel } }
+        opened.start()
+        return opened
+    }
+
+    /** Opens the channel last watched again, where no screen does; none when there is none. */
+    fun reopen() {
+        last?.let { open(it, group.value) }
+    }
+
+    /** The group the zap goes round changed: the lists were made again. */
+    fun regroup(channels: List<Channel>) {
+        group.value = channels
+    }
+
+    /** The surface of [owner] came, the view of the picture on the screen shown: the engine draws on it. */
+    fun bind(owner: Any, surface: Surface) {
+        this.owner = owner
+        this.surface = surface
+        engine?.setSurface(surface)
+    }
+
+    /** The surface of [owner] went: the engine stops drawing, unless the view of the next screen has given its own already. */
+    fun unbind(owner: Any) {
+        if (this.owner !== owner) return
+        this.owner = null
+        surface = null
+        engine?.setSurface(null)
+    }
+
+    /** The source [sourceId] is gone for good: what plays of it stops, and is not the channel to come back to. */
+    fun forget(sourceId: String) {
+        if (last?.sourceId != sourceId) return
+        release()
+        last = null
+        asLeft = null
+    }
+
+    /**
+     * The adult channels are hidden again: what plays stops, and neither its name nor that of any other channel is kept. [ordinary] is the
+     * channel the PIN did not open: it alone is found again as it was left, once a list without the adult ones has it. Where the viewer is gone
+     * and the app is still there, what comes next [staysPaused].
+     */
+    fun lock(ordinary: Channel? = null, staysPaused: Boolean = false) {
+        release()
+        val held = last ?: aside
+        val how = if (last == null) asideLeft else asLeft?.takeIf { it.channel == ordinary }
+        last = null
+        asLeft = null
+        names = emptyMap()
+        aside = held
+        asideLeft = how
+        if (staysPaused) opensPaused = true
+    }
+
+    /** The same for a channel that is none of them: it plays on, under its name, alone in its group until a list without them has it. */
+    fun lockAround(channel: Channel) {
+        group.value = listOf(channel)
+        aside = null
+        asideLeft = null
+        names = emptyMap()
+    }
+
+    /** Another profile watches: what the one before did is not for it. */
+    fun forgetAll() {
+        release()
+        last = null
+        asLeft = null
+        aside = null
+        asideLeft = null
+        names = emptyMap()
+    }
+
+    /** The app goes behind another, or closes: the stream stops, the engine is released, the connections are given back. */
+    fun release() {
+        val opened = session ?: return
+        wasFullscreen = opened.touch.value.fullscreen
+        asLeft = opened.left
+        holding?.cancel()
+        following?.cancel()
+        opened.close()
+        engine?.setSurface(null)
+        engine?.release()
+        engine = null
+        mutableOpened.value = null
+    }
+}

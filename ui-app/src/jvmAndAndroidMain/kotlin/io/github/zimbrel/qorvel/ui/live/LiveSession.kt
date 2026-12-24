@@ -1,0 +1,127 @@
+package io.github.zimbrel.qorvel.ui.live
+
+import io.github.zimbrel.qorvel.core.catchup.ReplaySlot
+import io.github.zimbrel.qorvel.core.profile.PinPass
+import io.github.zimbrel.qorvel.tv.live.LivePlayback
+import io.github.zimbrel.qorvel.tv.live.LiveReplay
+import io.github.zimbrel.qorvel.tv.live.RatingGate
+import io.github.zimbrel.qorvel.tv.live.ReplayItem
+import io.github.zimbrel.qorvel.tv.live.openReplay
+import kotlin.time.Duration
+import io.github.zimbrel.qorvel.tv.live.LivePlayer
+import io.github.zimbrel.qorvel.tv.live.LiveState
+import io.github.zimbrel.qorvel.tv.live.goingOnFrom
+import io.github.zimbrel.qorvel.tv.live.neighbour
+import io.github.zimbrel.qorvel.tv.live.openLive
+import io.github.zimbrel.qorvel.tv.live.pause
+import io.github.zimbrel.qorvel.tv.player.PlaybackEngine
+import io.github.zimbrel.qorvel.tv.player.PlaybackItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/** Whether a picture moves in [state]: it goes on in a small window when the viewer leaves the app, and only then. */
+fun isWatched(state: LiveState<*>, playback: LivePlayback): Boolean = !state.paused && playback == LivePlayback.Playing
+
+/**
+ * What the live screen of the phone, the tablet and the desktop app lives on: one engine, created by the caller and kept while the screen
+ * is, the channel asked for, and what the touches changed of the controls. One stream at a time: [LivePlayer] closes what plays before it
+ * asks the address of the next, and a zap that comes while another waits for its address abandons that one.
+ *
+ * [channels] are those of the group the channel plays in, in the order of the list; [itemOf] composes the address, for each try, and waits
+ * for what must not be open beside it. [from] is how the channel starts, as it was [left]. [startsFullscreen] gives back the picture alone, as the viewer left it. [gate] tells what the
+ * profile is not to see: it does not play, nor is its address asked for. Nothing runs once [close]d, and nothing before [start]: no task outlives the window.
+ */
+class LiveSession<C : Any>(
+    private val scope: CoroutineScope,
+    private val engine: PlaybackEngine<*>,
+    private val channels: StateFlow<List<C>>,
+    first: C,
+    private val replayOf: suspend (C, ReplaySlot, Duration) -> ReplayItem? = { _, _, _ -> null },
+    startsFullscreen: Boolean = false,
+    private val gate: RatingGate<C>? = null,
+    from: LiveState<C> = openLive(first),
+    private val itemOf: suspend (C) -> PlaybackItem,
+) {
+    private val wanted = MutableStateFlow(from)
+    private val mutableTouch = MutableStateFlow(TouchState(controls = !startsFullscreen, fullscreen = startsFullscreen))
+    private var job: Job? = null
+    private var closed = false
+
+    private val player = LivePlayer(engine, wanted, gate?.let { it::of }, replayOf = replayOf, itemOf = { channel -> itemOf(channel) })
+
+    /** The channel asked for and whether it is paused. */
+    val state: StateFlow<LiveState<C>> = wanted.asStateFlow()
+
+    /** What plays, to be played anew by another session: paused if it is, its replay from where it was seen on. */
+    val left: LiveState<C> get() = wanted.value.goingOnFrom(player.played.value)
+
+    /** What the screen says of the channel. */
+    val playback: StateFlow<LivePlayback> get() = player.playback
+
+    /** The controls and the fullscreen. */
+    val touch: StateFlow<TouchState> = mutableTouch.asStateFlow()
+
+    /** Starts playing the channel; once only, and never after [close]. */
+    fun start() {
+        if (closed || job != null) return
+        job = scope.launch { player.run() }
+    }
+
+    /** What a touch asks for: the new state of the controls, and whether Back leaves the screen. */
+    fun touched(touch: Touch): Boolean {
+        val step = mutableTouch.value.after(touch)
+        mutableTouch.value = step.state
+        return step.leaves
+    }
+
+    /** The next channel of the group, or the previous one, going round it. For a key: nothing on the screen asks for it. */
+    fun zap(forward: Boolean) {
+        if (closed) return
+        val current = wanted.value.channel
+        neighbour(channels.value, current, forward)?.let { wanted.value = openLive(it) }
+    }
+
+    /** The channel asked for by the list or the guide. The drawer it was chosen in closes. */
+    fun tune(channel: C) {
+        touched(Touch.CLOSE_LIST)
+        if (!closed) wanted.value = openLive(channel)
+    }
+
+    /** A programme [replay] of [channel] that the viewer chose to see again, from its beginning; the live comes after it. */
+    fun tuneReplay(channel: C, replay: LiveReplay) {
+        touched(Touch.CLOSE_LIST)
+        if (!closed) wanted.value = openReplay(channel, replay)
+    }
+
+    fun togglePause() {
+        wanted.value = wanted.value.let { if (it.paused) it.copy(paused = false) else it.pause() }
+    }
+
+    /** Tries again a channel that failed, without waiting. */
+    fun retry() = player.retry()
+
+    /** Lets what is above the rating cap of the profile play, with the [pass] of its PIN: that programme alone, until another is asked for. */
+    fun unlock(pass: PinPass) {
+        (playback.value as? LivePlayback.Blocked)?.let { gate?.open(it, pass) }
+    }
+
+    /** Closes the stream and asks for the channel again: [itemOf] says when it may play. A replay goes on from where it was. */
+    fun restart() {
+        val before = job ?: return
+        before.cancel()
+        engine.stop()
+        job = scope.launch { before.join(); player.run() }
+    }
+
+    /** The window is closing, or the app leaves: the stream stops, nothing asks for another. */
+    fun close() {
+        closed = true
+        job?.cancel()
+        job = null
+        engine.stop()
+    }
+}
