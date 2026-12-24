@@ -1,0 +1,4 @@
+--continue
+:player:jvmTest
+--tests
+*FilmOpeningsTest
