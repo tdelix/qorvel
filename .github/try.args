@@ -1,0 +1,11 @@
+--continue
+:core:jvmTest
+--tests
+*Xtream*
+:app-tv:testGithubDebugUnitTest
+--tests
+*SeriesEpisodesTest
+--tests
+*SeriesScreenTest
+--tests
+*ResourcesParityTest
