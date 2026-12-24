@@ -1,0 +1,17 @@
+--continue
+:player:testAndroidHostTest
+--tests
+*media3*
+--tests
+*KeptOpenings*
+--tests
+*PlaybackItemTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*KeptOpeningsAppTest
+--tests
+*LiveEngineTest
+--tests
+*MovieConnectionsTest
+--tests
+*SeriesConnectionsTest

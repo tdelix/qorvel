@@ -1,0 +1,202 @@
+package io.github.zimbrel.qorvel.tv.player
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class KeptOpeningsTest {
+    @get:Rule
+    val temporary = TemporaryFolder()
+    private val folder by lazy { File(temporary.root, "openings") }
+
+    /** What is kept is kept before the call returns. */
+    private fun store(most: Long = 1_000_000, mostOfOne: Int = 100_000) = KeptOpenings(folder, CoroutineScope(Job()), Dispatchers.Unconfined, most, mostOfOne)
+
+    private fun name(title: String, part: String? = null, source: String = "source") = KeptName(source, title, part)
+
+    private fun bytes(size: Int, seed: Int = 1) = ByteArray(size) { (it * seed).toByte() }
+
+    private fun opening(size: Int = 1_000, length: Long = 1_000_000, tag: String? = "\"a\"", date: String? = null) =
+        Opening(FileStamp(length, tag, date), listOf(Piece(0, bytes(size / 2)), Piece(length - size / 2, bytes(size / 2, seed = 3))))
+
+    private fun files() = folder.walk().filter { it.isFile }.toList()
+
+    @Test
+    fun whatIsKeptIsReadBackByAnotherRun() {
+        store().write(name("a"), opening())
+        val read = checkNotNull(store().read(name("a")))
+        assertEquals(1_000_000L, read.stamp.length)
+        assertEquals("\"a\"", read.stamp.tag)
+        assertNull(read.stamp.date)
+        assertArrayEquals(bytes(500), read.pieceAt(0)?.bytes)
+        assertArrayEquals(bytes(500, seed = 3), read.pieceAt(999_999)?.bytes)
+        assertNull(read.pieceAt(500))
+        assertNull(store().read(name("b")))
+    }
+
+    @Test
+    fun aFileDamagedOrCutIsDeletedAndCountsForNothing() {
+        val store = store()
+        val file = store.fileOf(name("a"))
+        val damages = mapOf<String, (ByteArray) -> ByteArray>(
+            "a byte changed" to { it.also { bytes -> bytes[300] = (bytes[300] + 1).toByte() } },
+            "the length changed" to { it.also { bytes -> bytes[9] = 7 } },
+            "cut" to { it.copyOf(it.size - 200) },
+            "cut at its start" to { it.copyOf(5) },
+            "empty" to { ByteArray(0) },
+            "something else" to { ByteArray(5_000) { 1 } },
+            "far too long" to { ByteArray(200_000) },
+        )
+        damages.forEach { (what, damaged) ->
+            store.write(name("a"), opening())
+            file.writeBytes(damaged(file.readBytes()))
+            assertNull(what, store.read(name("a")))
+            assertFalse(what, file.exists())
+        }
+    }
+
+    @Test
+    fun theFilmsOpenedTheLongestAgoLeaveFirst() {
+        val store = store(most = 60_000)
+        listOf("a", "b", "c").forEachIndexed { index, title ->
+            store.write(name(title), opening(size = 15_000))
+            store.fileOf(name(title)).setLastModified(1_000_000L * (index + 1))
+        }
+        // Opened again: it is now the last one.
+        assertNotNull(store.read(name("a")))
+        store.write(name("d", source = "another"), opening(size = 15_000))
+        assertNull(store.read(name("b")))
+        listOf(name("a"), name("c"), name("d", source = "another")).forEach { assertNotNull(store.read(it)) }
+        assertTrue(files().sumOf { it.length() } <= 60_000)
+    }
+
+    @Test
+    fun aFilmWhoseOpeningIsTooLongIsNotKept() {
+        store(mostOfOne = 999).write(name("a"), opening(size = 1_000))
+        assertEquals(emptyList<File>(), files())
+    }
+
+    @Test
+    fun aStorageThatTakesNothingIsNoFailure() {
+        folder.writeText("a file where the folder should be")
+        val store = store()
+        store.write(name("a"), opening())
+        assertNull(store.read(name("a")))
+        store.forget("source", "a")
+        store.forget("source")
+    }
+
+    @Test
+    fun aTitleIsForgottenWithItsPartsAndASourceWithItsTitles() {
+        val store = store()
+        val all = listOf(name("a"), name("a", "1"), name("a", "2"), name("b"), name("a", source = "another"))
+        fun kept() = all.filter { store.fileOf(it).exists() }
+        all.forEach { store.write(it, opening()) }
+        assertEquals(all, kept())
+        store.forget(name("a", "1"))
+        assertEquals(all - name("a", "1"), kept())
+        store.forget("source", "a")
+        assertEquals(listOf(name("b"), name("a", source = "another")), kept())
+        store.forget("source")
+        assertEquals(listOf(name("a", source = "another")), kept())
+    }
+
+    @Test
+    fun theNamesOfTheFilesTellNothing() {
+        store().write(KeptName("source-7", "movie 2001", "4001"), opening())
+        val path = files().single().relativeTo(folder).path
+        listOf("source", "movie", "2001", "4001").forEach { assertFalse(path, it in path) }
+        assertEquals("KeptName", KeptName("source-7", "movie 2001").toString())
+    }
+
+    private fun inUse(store: KeptOpenings, name: KeptName = name("a"), isOneStream: Boolean = true, isElsewhereWanted: Boolean = true) =
+        OpeningInUse(store, name, { isOneStream }, { isElsewhereWanted })
+
+    private val stamp = FileStamp(1_000_000, null, null)
+
+    /** The beginning, the index, then the beginning again. */
+    private fun OpeningInUse.read() {
+        assertTrue(load())
+        for ((from, size) in listOf(0L to 300, 999_000L to 1_000, 0L to 400)) {
+            answered(stamp)
+            received(from, bytes(1_000, seed = 5), 0, size)
+        }
+    }
+
+    @Test
+    fun whatWasReadBeforeTheFilmIsKnownIsKeptOnceItsPictureIsThere() {
+        val store = store()
+        val opening = inUse(store)
+        opening.read()
+        opening.known()
+        opening.received(400, bytes(1_000), 0, 1_000)
+        assertEquals("before the picture", emptyList<File>(), files())
+        opening.shown()
+        val kept = checkNotNull(store.read(name("a")))
+        assertArrayEquals("what is read twice is kept once", bytes(400, seed = 5), kept.pieceAt(0)?.bytes)
+        assertEquals(listOf(400, 1_000), kept.pieces.map { it.bytes.size })
+    }
+
+    @Test
+    fun nothingIsKeptOfAFilmLeftNorOfOneThatMayNotBeKnownAgain() {
+        val store = store()
+        inUse(store).run { read(); known(); leave(); shown() }
+        inUse(store).run { load(); answered(null); received(0, bytes(100), 0, 100); known(); shown() }
+        inUse(store).run { read(); answered(FileStamp(1_000_001, null, null)); known(); shown() }
+        inUse(store).run { read(); shown() }
+        assertFalse(inUse(store, isOneStream = false).load())
+        // Nearly all of it: nothing would be asked for, and nothing would tell the file changed.
+        inUse(store).run { load(); answered(FileStamp(1_000, null, null)); received(0, bytes(600), 0, 600); known(); shown() }
+        val narrow = store(mostOfOne = 1_300)
+        inUse(narrow).run { read(); known(); shown() }
+        assertEquals(emptyList<File>(), files())
+    }
+
+    @Test
+    fun aFileThatIsNotTheOneKeptIsRefusedAndTheCopyDeleted() {
+        val kept = opening(tag = "\"a\"", date = "Mon")
+        val others = listOf(null, FileStamp(999_999, "\"a\"", "Mon"), FileStamp(1_000_000, "\"b\"", "Mon"), FileStamp(1_000_000, "\"a\"", "Tue"))
+        val store = store()
+        others.forEach { other ->
+            store.write(name("a"), kept)
+            val opening = inUse(store)
+            opening.load()
+            assertNotNull(opening.pieceAt(0))
+            assertThrows(StaleOpeningException::class.java) { opening.answered(other) }
+            assertTrue(opening.refuse())
+            assertFalse("once", opening.refuse())
+            opening.load()
+            assertNull(opening.pieceAt(0))
+            assertFalse(store.fileOf(name("a")).exists())
+            opening.answered(other)
+        }
+        store.write(name("a"), kept)
+        inUse(store).run { load(); answered(FileStamp(1_000_000, null, null)); assertNotNull(pieceAt(0)) }
+    }
+
+    /** What would be shown of it is asked for, until the server says the film is still that one. */
+    @Test
+    fun nothingKeptIsShownBeforeTheServerAnswered() {
+        val store = store()
+        store.write(name("a"), opening())
+        val opening = inUse(store, isElsewhereWanted = false)
+        opening.load()
+        assertNotNull("what tells where the pictures are", opening.pieceAt(0))
+        opening.known()
+        assertNull(opening.pieceAt(0))
+        opening.answered(FileStamp(1_000_000, "\"a\"", null))
+        opening.shown()
+        assertFalse("not to blame any more", opening.refuse())
+    }
+}
