@@ -1,0 +1,7 @@
+--continue
+:server:test
+--tests
+*KeyringNoiseTest
+:core:jvmTest
+--tests
+*JoinPastNoiseTest
