@@ -1,0 +1,29 @@
+-- How far this device read each storage. [position] is what the storage gave, opaque; no row until something was read.
+CREATE TABLE sync_cursor (
+    storage_id TEXT NOT NULL PRIMARY KEY,
+    position TEXT NOT NULL,
+    -- In milliseconds UTC.
+    updated_at INTEGER NOT NULL
+);
+
+selectPosition:
+SELECT position FROM sync_cursor WHERE storage_id = ?;
+
+-- INSERT OR REPLACE: no UPSERT on Android 7 (SQLite 3.9).
+replace:
+INSERT OR REPLACE INTO sync_cursor (storage_id, position, updated_at) VALUES (?, ?, ?);
+
+-- The storage does not know the position any more: it is read again from its beginning.
+forget:
+DELETE FROM sync_cursor WHERE storage_id = ?;
+
+selectUpdatedAt:
+SELECT updated_at FROM sync_cursor WHERE storage_id = ?;
+
+-- Read to its end at :at, whether there was something new or not.
+touch:
+UPDATE sync_cursor SET updated_at = :at WHERE storage_id = :storage_id;
+
+-- The vault is given up for another place in it.
+deleteAll:
+DELETE FROM sync_cursor;
