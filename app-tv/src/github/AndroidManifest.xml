@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the in-app update adds to the GitHub build alone: amazon and fdroid are updated by their store. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The in-app update: asked of the user per app from Android 8, by a device-wide switch before. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- Android 11 hides the other apps: the screen that grants the permission above must stay findable. -->
+    <queries>
+        <intent>
+            <action android:name="android.settings.MANAGE_UNKNOWN_APP_SOURCES" />
+            <data android:scheme="package" />
+        </intent>
+    </queries>
+
+    <application>
+        <!-- The statuses of an update's installation, from the system only. -->
+        <receiver
+            android:name=".update.InstallStatusReceiver"
+            android:exported="false" />
+    </application>
+</manifest>
