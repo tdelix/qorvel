@@ -1,0 +1,6 @@
+--continue
+:app-tv:testGithubDebugUnitTest
+--tests
+*.ResourcesParityTest
+--tests
+io.github.zimbrel.qorvel.tv.vault.*
