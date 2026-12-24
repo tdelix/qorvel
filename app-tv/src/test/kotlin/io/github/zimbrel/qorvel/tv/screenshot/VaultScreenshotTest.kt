@@ -1,0 +1,181 @@
+package io.github.zimbrel.qorvel.tv.screenshot
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import io.github.zimbrel.qorvel.core.sync.JournalWarning
+import io.github.zimbrel.qorvel.core.vault.VaultState
+import io.github.zimbrel.qorvel.tv.ui.language.InterfaceLanguage
+import io.github.zimbrel.qorvel.tv.vault.FakeRestores
+import io.github.zimbrel.qorvel.tv.vault.FakeWords
+import io.github.zimbrel.qorvel.tv.vault.VaultScreen
+import org.junit.Test
+import org.robolectric.RuntimeEnvironment
+
+/** The making of a vault, whose words open nothing. No render level changes it: nothing moves. */
+class VaultScreenshotTest : ScreenshotTest() {
+
+    @Composable
+    private fun Vault(language: String = "fr", words: FakeWords = FakeWords(), restores: FakeRestores = FakeRestores(), state: VaultState = VaultState.NONE, warnings: Set<JournalWarning> = emptySet()) = InterfaceLanguage(language) {
+        AppScreen { VaultScreen(state, { words }, restores, onMade = {}, onTop = {}, warnings = warnings) }
+    }
+
+    private fun press(text: String, times: Int = 1) = repeat(times) {
+        // The screens shown before are still there, with the same letters.
+        compose.onAllNodes(hasText(text)).onLast().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
+    private fun toTheCheck(language: String = "fr") {
+        press(SHOW.getValue(language))
+        press(NEXT.getValue(language), times = 23)
+        press(WRITTEN.getValue(language))
+    }
+
+    @Test
+    fun whatIsSaidFirstInEachLanguage() = LANGUAGES.forEach { screenshot("vault-new-$it") { Vault(it) } }
+
+    @Test
+    fun aWordInEachLanguage() = LANGUAGES.forEach { language ->
+        screenshot("vault-word-$language", then = {
+            press(SHOW.getValue(language))
+            press(NEXT.getValue(language), times = 6)
+        }) { Vault(language) }
+    }
+
+    /** With the longest of what it says. */
+    @Test
+    fun aWrongWordInEachLanguage() = LANGUAGES.forEach { language ->
+        screenshot("vault-wrong-$language", then = {
+            toTheCheck(language)
+            repeat(3) { listOf("Z", "O", "zoo").forEach { press(it) } }
+        }) { Vault(language) }
+    }
+
+    @Test
+    fun aWordBeingTyped() = screenshot("vault-typed", then = {
+        toTheCheck()
+        "WIND".forEach { press("$it") }
+        press("window")
+        "CAR".forEach { press("$it") }
+    }) { Vault() }
+
+    /** The devices of a vault that is taken back, one of them gone. */
+    @Test
+    fun theDevicesInEachLanguage() = LANGUAGES.forEach { language ->
+        screenshot("vault-devices-$language", then = { toTheDevices(language) }) { Vault(language) }
+    }
+
+    @Test
+    fun theDevicesInLargerTexts() {
+        RuntimeEnvironment.setFontScale(2f)
+        screenshot("vault-devices-large", then = { toTheDevices("fr") }) { Vault() }
+    }
+
+    /** The keys of the device are gone. */
+    @Test
+    fun aVaultThatCannotBeReadInEachLanguage() = LANGUAGES.forEach { language ->
+        screenshot("vault-unreadable-$language") { Vault(language, state = VaultState.UNREADABLE) }
+    }
+
+    @Test
+    fun aVaultWithSomethingMissingInEachLanguage() = LANGUAGES.forEach { language ->
+        screenshot("vault-missing-$language") { Vault(language, state = VaultState.OPEN, warnings = setOf(JournalWarning.MISSING_ENTRY)) }
+    }
+
+    /** With the other one: both hold on the screen. */
+    @Test
+    fun aVaultWithoutRoomInEachLanguage() = LANGUAGES.forEach { language ->
+        screenshot("vault-full-$language") { Vault(language, state = VaultState.OPEN, warnings = setOf(JournalWarning.MISSING_ENTRY, JournalWarning.STORAGE_FULL)) }
+    }
+
+    @Test
+    fun whatLeavingItMeansInEachLanguage() = LANGUAGES.forEach { language ->
+        screenshot("vault-in-place-$language", then = { toTheDevices(language, start = BACK) }) { Vault(language, state = VaultState.UNREADABLE) }
+    }
+
+    @Test
+    fun whatLeavingItMeansInLargerTexts() {
+        RuntimeEnvironment.setFontScale(2f)
+        screenshot("vault-in-place-large", then = { toTheDevices("fr", start = BACK) }) { Vault(state = VaultState.UNREADABLE) }
+    }
+
+    /** One tick for each word that is given. */
+    @Test
+    fun theWordsOfAVaultThatIsTakenBack() = screenshot("vault-restore-typed", then = {
+        typeTheFirst(7, "fr")
+        "CAR".forEach { press("$it") }
+    }) { Vault() }
+
+    private fun toTheDevices(language: String, start: Map<String, String> = HAVE) {
+        typeTheFirst(24, language, start)
+        compose.onAllNodes(hasText("Chambre", substring = true)).onLast().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
+    private fun typeTheFirst(count: Int, language: String, start: Map<String, String> = HAVE) {
+        press(start.getValue(language))
+        compose.onAllNodes(hasText("qorvel-3f0c7a52.qorvel")).onLast().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        for (word in FakeWords.WORDS.take(count)) {
+            word.forEach { press(it.uppercase()) }
+            compose.onAllNodes(hasText(word) and hasClickAction()).onLast().performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitForIdle()
+        }
+    }
+
+    @Test
+    fun theLastWord() = screenshot("vault-word-last", then = {
+        press(SHOW.getValue("fr"))
+        press(NEXT.getValue("fr"), times = 23)
+    }) { Vault() }
+
+    @Test
+    fun aWrongWordInLargerTexts() {
+        RuntimeEnvironment.setFontScale(2f)
+        screenshot("vault-wrong-large", then = {
+            toTheCheck()
+            repeat(3) { listOf("Z", "O", "zoo").forEach { press(it) } }
+        }) { Vault() }
+    }
+
+    @Test
+    fun whatIsSaidFirstInLargerTexts() {
+        RuntimeEnvironment.setFontScale(2f)
+        screenshot("vault-new-large") { Vault() }
+    }
+
+    /** The words of before are worth nothing. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun wordsThatWereLeftInEachLanguage() = LANGUAGES.forEach { language ->
+        screenshot("vault-left-$language", then = {
+            press(SHOW.getValue(language))
+            compose.onAllNodes(isFocused()).onLast().performKeyInput { pressKey(Key.DirectionLeft) }
+            compose.waitForIdle()
+        }) { Vault(language) }
+    }
+
+    private companion object {
+        val HAVE = mapOf(
+            "en" to "I already have 24 words", "fr" to "J’ai déjà 24 mots", "nl" to "Ik heb al 24 woorden", "de" to "Ich habe schon 24 Wörter", "es" to "Ya tengo 24 palabras",
+        )
+        val BACK = mapOf(
+            "en" to "Take the vault back", "fr" to "Reprendre le coffre", "nl" to "De kluis terughalen", "de" to "Tresor zurückholen", "es" to "Recobrar la caja fuerte",
+        )
+        val SHOW = mapOf("en" to "Show the 24 words", "fr" to "Montrer les 24 mots", "nl" to "De 24 woorden tonen", "de" to "Die 24 Wörter zeigen", "es" to "Mostrar las 24 palabras")
+        val NEXT = mapOf("en" to "Next word", "fr" to "Mot suivant", "nl" to "Volgend woord", "de" to "Nächstes Wort", "es" to "Palabra siguiente")
+        val WRITTEN = mapOf(
+            "en" to "I wrote everything down", "fr" to "J’ai tout noté", "nl" to "Ik heb alles genoteerd", "de" to "Ich habe alles notiert", "es" to "Lo he anotado todo",
+        )
+        val LANGUAGES = SHOW.keys
+    }
+}

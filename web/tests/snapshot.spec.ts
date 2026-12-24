@@ -1,0 +1,82 @@
+import { expect, type Page } from '@playwright/test'
+import { withBuiltPage } from './built-page.ts'
+import { test } from './checks.ts'
+import type { Actions } from './journal/page.ts'
+import { actOn, openPage } from './page-actions.ts'
+
+const act = actOn<Actions>()
+const withPage = (page: Page, use: () => Promise<void>) =>
+  withBuiltPage(page, 'tests/journal', async (address) => {
+    await openPage(page, address)
+    await use()
+  })
+
+test('a new device starts from the snapshot, and the journal goes on from it', async ({ page }) => {
+  await withPage(page, async () => {
+    const all = { issue: null, warnings: [], names: ['after', 'from the snapshot'], standing: ['one'], position: '3' }
+    expect(await act(page, 'snapshotFirst')).toEqual({ ...all, downloads: 1 })
+    expect(await act(page, 'exchangeAndTell'), 'taken once').toEqual({ ...all, downloads: 0 })
+  })
+})
+
+test('wherever the reading of a snapshot is cut, the next one ends with all of it', async ({ page }) => {
+  test.setTimeout(60_000)
+  await withPage(page, async () => {
+    let at = 1
+    for (let isCut = true; isCut; at++) {
+      const end = await act(page, 'cutAt', 'snapshotThere', at)
+      isCut = end.isCut
+      const read = [[1, 'r1'], [1, 'r3'], [2, 'r2']]
+      expect(end, `cut at the step ${at}`).toEqual({ isCut, issue: null, isDone: true, read, isKeyringKept: true, waiting: 0, repeated: 0, isStateWhole: true })
+    }
+    expect(at).toBeGreaterThan(20)
+  })
+})
+
+test('what a snapshot does not hold any more was removed, if it stands for all that was read', async ({ page }) => {
+  await withPage(page, async () => {
+    expect(await act(page, 'snapshotAfter', true)).toMatchObject({ warnings: [], names: ['later'], standing: ['kept', 'sent', 'waits'], downloads: 1 })
+    // The second entry says it, and the author of the snapshot had not read it.
+    expect(await act(page, 'snapshotAfter', false)).toMatchObject({ warnings: [], names: ['read'], standing: ['gone', 'kept', 'sent', 'waits'], downloads: 0 })
+    expect(await act(page, 'snapshotOfOwn')).toMatchObject({ warnings: [], names: ['theirs'], standing: [], downloads: 1 })
+    expect(await act(page, 'snapshotOvertaken')).toMatchObject({ standing: ['one', 'two'] })
+  })
+})
+
+for (const fault of ['changed', 'revoked', 'missing', 'stranger', 'attachment'] as const) {
+  test(`a snapshot that is refused, ${fault}, is left out alone, and is not asked for again`, async ({ page }) => {
+    await withPage(page, async () => {
+      const { refused, again, next } = await act(page, 'snapshotRefused', fault)
+      // The keyring says that five entries of the revoked one were read.
+      const missing = fault === 'revoked' ? ['missingEntry'] : []
+      expect(refused).toMatchObject({ issue: null, names: ['read'], position: '1' })
+      expect(refused.warnings.sort()).toEqual([...missing, 'refusedSnapshot'])
+      expect(again).toMatchObject({ names: ['read'], downloads: 0 })
+      expect(again.warnings.sort()).toEqual([...missing, 'refusedSnapshot'])
+      expect(next).toMatchObject({ warnings: [], names: ['theirs'], downloads: 1 })
+    })
+  })
+}
+
+test('a device away for longer than removals are remembered starts again from the snapshot', async ({ page }) => {
+  await withPage(page, async () => {
+    const all = { names: ['after'], standing: ['kept'], position: '4', downloads: 1 }
+    // Its journal goes on: the last entry is read before the snapshot, whose author had not read it.
+    expect(await act(page, 'snapshotAway', 179)).toMatchObject({ ...all, standing: ['gone', 'kept'], warnings: [] })
+    expect(await act(page, 'snapshotAway', 181)).toMatchObject({ ...all, warnings: ['awayTooLong'] })
+    expect(await act(page, 'snapshotOfRemoval', 179)).toBe(1)
+    expect(await act(page, 'snapshotOfRemoval', 181)).toBe(0)
+  })
+})
+
+test('a device that was away starts from the snapshot even when something is of a later vault key', async ({ page }) => {
+  await withPage(page, async () => {
+    const waiting = { warnings: ['missingEntry', 'laterKey'], names: ['after'], standing: ['kept', 'new'] }
+    const done = { warnings: [], names: ['after', 'later'], standing: ['kept', 'new'], position: '5' }
+    expect(await act(page, 'snapshotAwayLater', false), 'the entry is').toMatchObject([{ ...waiting, warnings: ['awayTooLong', 'missingEntry', 'laterKey'] }, waiting, done, done])
+    // Until its key comes nothing tells what went, and it is still known then that this device was away.
+    const unread = { names: ['after'], standing: ['gone', 'kept', 'new'], downloads: 0 }
+    expect(await act(page, 'snapshotAwayLater', true), 'the snapshot is too').toMatchObject([unread, unread, { ...done, warnings: ['awayTooLong'] }, done])
+    expect([await act(page, 'daysRead', 100), await act(page, 'daysRead', 181)]).toEqual([100, 0])
+  })
+})
