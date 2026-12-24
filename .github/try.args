@@ -1,0 +1,12 @@
+--continue
+:player:testAndroidHostTest
+--tests
+*KeepingDataSourceTest
+--tests
+*KeptOpen*
+--tests
+*Movie*Test
+--tests
+*StreamConnectionsTest
+--tests
+*CutOffDataSourceTest
