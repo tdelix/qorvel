@@ -1,0 +1,7 @@
+--continue
+:player:testAndroidHostTest
+--tests
+*OneConnectionOpeningTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*PortalHlsZapTest.fiveChannelsInARowInAList
