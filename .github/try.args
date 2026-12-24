@@ -1,0 +1,11 @@
+--continue
+:core:jvmTest
+--tests
+*VaultOnStorageTest
+--tests
+*BackupFilesTest
+--tests
+*KeyringForksTest
+:app-tv:testGithubDebugUnitTest
+--tests
+*.vault.StorageScreenTest
