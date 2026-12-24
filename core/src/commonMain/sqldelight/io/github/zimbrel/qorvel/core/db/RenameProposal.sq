@@ -1,0 +1,51 @@
+-- What the channels and the groups a source lost probably became in its list, to be proposed. Cache: found again after each refresh that
+-- changes the list, which empties it; a proposal that is here holds.
+CREATE TABLE rename_proposal (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    -- The two items, as the overlay names them.
+    gone TEXT NOT NULL,
+    became TEXT NOT NULL,
+    gone_name TEXT NOT NULL,
+    new_name TEXT NOT NULL,
+    -- The names of the reasons, separated by commas.
+    reasons TEXT NOT NULL,
+    score INTEGER NOT NULL,
+    found_at INTEGER NOT NULL,
+    PRIMARY KEY (source_id, gone)
+) WITHOUT ROWID;
+
+insert:
+INSERT OR REPLACE INTO rename_proposal (source_id, gone, became, gone_name, new_name, reasons, score, found_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+-- The surest first.
+selectAll:
+SELECT * FROM rename_proposal ORDER BY score DESC, gone_name;
+
+selectOne:
+SELECT became FROM rename_proposal WHERE source_id = ? AND gone = ?;
+
+-- Whether a channel, gone or not, is an adult one. When nothing tells of its group any more, it is taken for one.
+selectIsAdultChannel:
+SELECT channel.adult_found <> 0 OR coalesce(provider_group.adult_found, group_turnover.adult_found, channel.group_key IS NOT NULL) <> 0 AS is_adult
+FROM channel
+LEFT JOIN provider_group ON provider_group.source_id = channel.source_id AND provider_group.key = channel.group_key
+LEFT JOIN group_turnover ON group_turnover.source_id = channel.source_id AND group_turnover.key = channel.group_key
+WHERE channel.source_id = ? AND channel.key = ?;
+
+-- The same of a group.
+selectIsAdultGroup:
+SELECT coalesce(
+    (SELECT provider_group.adult_found FROM provider_group WHERE provider_group.source_id = :source_id AND provider_group.key = :key),
+    (SELECT group_turnover.adult_found FROM group_turnover WHERE group_turnover.source_id = :source_id AND group_turnover.key = :key),
+    1
+) <> 0 AS is_adult;
+
+deleteOne:
+DELETE FROM rename_proposal WHERE source_id = ? AND gone = ?;
+
+deleteBefore:
+DELETE FROM rename_proposal WHERE source_id = :source_id AND found_at < :before;
+
+deleteBySource:
+DELETE FROM rename_proposal WHERE source_id = ?;
