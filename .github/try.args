@@ -1,0 +1,10 @@
+:player:testAndroidHostTest
+--tests
+*SwitchingEngineTest*
+--tests
+*StreamGateTest*
+--tests
+*LibVlcPlaybackEngineTest*
+:app-tv:testGithubDebugUnitTest
+--tests
+*QuitProcessTest*
