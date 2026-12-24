@@ -1,0 +1,120 @@
+import { signal } from '@preact/signals'
+import { WrongClock } from '../clock.ts'
+import { mayPass, pause, shown } from './ask-until.ts'
+import { exchange, type ExchangeStorage } from './exchange.ts'
+import { StorageRefusal } from './storage.ts'
+import type { VaultStorage } from './vault-storage.ts'
+
+const firstWaitMillis = 2_000
+const longestWaitMillis = 120_000
+
+/**
+ * Why what waits did not leave. `away`: the storage does not answer, or asks to come back later. `full`: it takes nothing more, of this vault or of any.
+ * `out`: this browser has no place in the vault any more, or nothing to ask the storage with.
+ */
+export type SendingProblem = 'away' | 'full' | 'clock' | 'out' | 'failed'
+
+export type Sending = {
+  /** Whether there is a storage to send to. */
+  isOpen: boolean
+  isRunning: boolean
+  /** Of the last sending, null when it went to its end. */
+  problem: SendingProblem | null
+  /** How many ended, for whoever shows what waits to read it again. */
+  ended: number
+}
+export const sending = signal<Sending>({ isOpen: false, isRunning: false, problem: null, ended: 0 })
+const change = (changed: Partial<Sending>) => void (sending.value = { ...sending.value, ...changed })
+
+type Attachments = Pick<VaultStorage, 'vault' | 'attachment' | 'putAttachment' | 'dropAttachment'>
+type OpenStorage = ExchangeStorage & Attachments
+
+/** In the memory of this page alone, as the token that it asks with. */
+let storage: OpenStorage | null = null
+let running: Promise<void> | null = null
+/** Something was asked for since the sending that runs began: it may have looked at what waits before. */
+let isAskedAgain = false
+/** Ends the wait of a storage that was away. */
+let retry: AbortController | null = null
+let wait = firstWaitMillis
+
+/** Sends to `opened` from now on, at once and each time the network comes back. Null stops it: whoever gave the storage closes its token. */
+export function openStorage(opened: OpenStorage | null): Promise<void> {
+  storage = opened
+  wait = firstWaitMillis
+  change({ isOpen: opened !== null, problem: null })
+  if (opened) addEventListener('online', sendChanges)
+  else removeEventListener('online', sendChanges)
+  return sendChanges()
+}
+
+/** The vault is here, and this browser has nothing to ask its storage with any more. `openStorage` ends that. */
+export const tellOut = (): void => change({ problem: 'out' })
+
+/** Where the files go that the changes name, null when there is no storage to send to. */
+export const attachments = (): Attachments | null => storage
+
+/**
+ * Brings this browser and the storage level, one sending at a time, and ends once that is tried. It never fails: `sending` tells what came of it. What did not
+ * leave waits still. A storage that is away is asked again after 2 s, then twice as long each time up to 2 minutes, or when it says, while someone sees the page.
+ */
+export function sendChanges(): Promise<void> {
+  retry?.abort()
+  retry = null
+  isAskedAgain = true
+  if (storage) running ??= send()
+  return running ?? Promise.resolve()
+}
+
+async function send(): Promise<void> {
+  change({ isRunning: true })
+  let error: unknown = null
+  while (isAskedAgain && storage) {
+    isAskedAgain = false
+    const asked: ExchangeStorage = storage
+    error = await failureOf(asked)
+    // What came of a storage that is not the one any more is no matter.
+    if (storage !== asked) error = null
+  }
+  // At once: what is asked for from here on is for the next one.
+  running = null
+  const problem = error === null ? null : problemOf(error)
+  change({ isRunning: false, problem, ended: sending.value.ended + 1 })
+  if (error !== null && mayPass(error)) retryLater(error instanceof StorageRefusal ? error.retryAfterSeconds * 1000 : 0)
+  else wait = firstWaitMillis
+}
+
+function retryLater(atLeast: number): void {
+  const { signal } = (retry = new AbortController())
+  const millis = Math.max(wait, atLeast) + (Math.random() * wait) / 4
+  wait = Math.min(wait * 2, longestWaitMillis)
+  pause(millis, signal)
+    .then(() => shown(signal))
+    .then(sendChanges, () => {})
+}
+
+class LeftOut extends Error {
+  override readonly name = 'LeftOut'
+
+  constructor() {
+    super('this device has no place in the vault any more')
+  }
+}
+
+/** Null when all went. */
+async function failureOf(storage: ExchangeStorage): Promise<unknown> {
+  try {
+    const { issue } = await exchange(storage)
+    if (issue?.kind === 'leftOut') return new LeftOut()
+    return issue ? new Error('the keyring in force cannot be followed') : null
+  } catch (error) {
+    return error
+  }
+}
+
+export function problemOf(error: unknown): SendingProblem {
+  if (error instanceof WrongClock) return 'clock'
+  if (error instanceof LeftOut || (error instanceof StorageRefusal && error.is(401, 'token_invalid'))) return 'out'
+  if (error instanceof StorageRefusal && (error.is(413, 'quota_exceeded') || error.is(507, 'storage_full'))) return 'full'
+  return mayPass(error) ? 'away' : 'failed'
+}
