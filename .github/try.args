@@ -1,0 +1,12 @@
+--continue
+:core:jvmTest
+--tests
+*.TwinStoreTest
+--tests
+*.TwinRandomTest
+--tests
+*.TwinWatchedTest
+--tests
+*.OwnSettingStoreTest
+--tests
+*.OwnSettingsTest
