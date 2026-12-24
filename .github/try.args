@@ -1,0 +1,14 @@
+--continue
+:core:jvmTest
+--tests
+*HostPacerTest
+:player:testAndroidHostTest
+--tests
+*OneConnectionOpeningTest
+--tests
+*HlsOpeningPaceTest
+--tests
+*media3*
+:app-tv:testGithubDebugUnitTest
+--tests
+*PortalHlsZapTest
