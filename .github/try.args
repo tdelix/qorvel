@@ -1,0 +1,16 @@
+--continue
+:core:jvmTest
+--tests
+*VaultOnStorageTest
+--tests
+*JoinByWordsTest
+--tests
+*NewCodeTest
+--tests
+*HouseholdVaultTest
+--tests
+*KeyringForksTest
+--tests
+*SnapshotsTest
+--tests
+*VaultPackageTest

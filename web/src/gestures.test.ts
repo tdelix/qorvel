@@ -1,0 +1,88 @@
+// The gestures of spec/sync/gestures-v1.json, which the app made on its database: the site is to write the same of the published indexes and of the records.
+// The app's own tests read the same file.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, test } from 'vitest'
+import { signedValue } from './crypto/signed-json.ts'
+import { merged } from './journal-store.ts'
+import { Clock, emptyOverlay, ownGroup, readClock, Source, type Gesture, type Gestures, type Overlay } from './shared/shared.mjs'
+import { written, type Change } from './changes.ts'
+import { readRecords } from './sync/records.ts'
+
+type Index = Pick<Source, 'groups' | 'channels'>
+type Step = { name: string; call: Exclude<keyof Gestures, symbol>; arguments: unknown[]; records: object[]; undo: object[] | null }
+type Case = { version: number; profile: string; records: object[]; indexes: Record<string, Index>; gestures: Step[] }
+
+const told = JSON.parse(readFileSync(join(import.meta.dirname, '../../spec/sync/gestures-v1.json'), 'utf8')) as Case
+/** Read as signed bytes are, for their numbers. */
+const read = (records: object[]) => readRecords(signedValue(new TextEncoder().encode(JSON.stringify(records))) as unknown[])
+
+/** One text per thing written, whatever their order; an element that several additions say counts once. */
+const ofChanges = (changes: Change[]) => changes.map((it) => JSON.stringify('field' in it ? [it.record, it.field, it.value ?? null] : [it.record, it.element, it.isIn])).sort()
+const ofRecords = (records: object[]) => {
+  const { fields, entries } = read(records)
+  const elements = entries.map(({ record, element, removedAt }) => JSON.stringify([record, element, (removedAt ?? null) === null]))
+  return [...fields.map(({ record, field, value }) => JSON.stringify([record, field, value ?? null])), ...new Set(elements)].sort()
+}
+
+const sourcesOf = (overlay: Overlay) => overlay.sources.map(({ id, createdAt }) => new Source(id, createdAt, told.indexes[id]!.groups, told.indexes[id]!.channels))
+const make = (gestures: Gestures, { call, arguments: given }: Step) => (gestures[call] as (...given: unknown[]) => Gesture | null).apply(gestures, given)
+
+const latestOf = (records: object[]) => {
+  const { fields, entries } = read(records)
+  return [...fields.map(({ clock }) => clock), ...entries.map(({ tag }) => tag)].sort().at(-1)!
+}
+const shown = (overlay: Overlay, sources: Source[]) => overlay.list(told.profile, sources).groups.map(({ id, name, channels }) => ({ id, name, channels: channels.map((it) => [it.id, it.name]) }))
+
+test('the site writes the gestures of the app, and what takes them back', () => {
+  expect(told.version).toBe(1)
+  let overlay = merged(emptyOverlay(), read(told.records))
+  const sources = sourcesOf(overlay)
+  expect(sources).toHaveLength(2)
+  for (const step of told.gestures) {
+    const made = make(overlay.gestures(told.profile, sources), step)
+    expect(made, step.name).toBeTruthy()
+    expect(ofChanges(made!.changes), step.name).toEqual(ofRecords(step.records))
+    const before = overlay
+    overlay = merged(overlay, read(step.records))
+    // Whatever clock value each change is given: the lists are the same.
+    let counter = 0
+    const here = merged(before, written(made!.changes, () => new Clock(readClock(latestOf(step.records))!.time, counter++, 'site').text, before))
+    expect(shown(here, sources), step.name).toEqual(shown(overlay, sources))
+    if (!step.undo) continue
+    expect(ofChanges(made!.undo), `${step.name}, undone`).toEqual(ofRecords(step.undo))
+    overlay = merged(overlay, read(step.undo))
+  }
+  const asked = new Set(told.gestures.map(({ call }) => call))
+  expect([...asked].sort()).toEqual(['addFavourites', 'addToGroup', 'createGroup', 'deleteGroup', 'hide', 'moveChannels', 'moveGroups', 'removeFavourites', 'removeFromGroup', 'renameChannel', 'renameGroup', 'show'])
+})
+
+test('nothing is written about what is gone, and an identifier of another kind is a fault', () => {
+  const overlay = merged(emptyOverlay(), read(told.records))
+  const gestures = overlay.gestures(told.profile, sourcesOf(overlay))
+  const source = overlay.sources[0]!.id
+  expect(gestures.hide([`channel/${source}/gone`]) ?? null).toBeNull()
+  expect(gestures.deleteGroup(ownGroup('gone')) ?? null).toBeNull()
+  expect(gestures.moveChannels(`group/${source}/news`, [`channel/${source}/two`], `channel/${source}/gone`, null) ?? null).toBeNull()
+  expect(() => gestures.hide([ownGroup('gone')])).toThrow()
+  expect(() => gestures.addFavourites([`group/${source}/news`])).toThrow()
+  expect(() => gestures.createGroup('new', ' ', [])).toThrow()
+})
+
+test('what a gesture says can be written as it is', () => {
+  let overlay = merged(emptyOverlay(), read(told.records))
+  const [first, second] = sourcesOf(overlay)
+  const channels = [`channel/${first!.id}/rugby`, `channel/${second!.id}/b1`]
+  let counter = 0
+  const write = (changes: Change[]) => {
+    const said = written(changes, () => new Clock(2_000_000_000_000, counter++, 'site').text, overlay)
+    overlay = merged(overlay, said)
+    return said
+  }
+  const favourites = () => overlay.list(told.profile, [first!, second!]).groups.find(({ id }) => id === 'favorites')?.channels.map(({ id }) => id) ?? []
+  const made = overlay.gestures(told.profile, [first!, second!]).addFavourites(channels)!
+  expect(new Set(write(made.changes).entries.map(({ tag }) => tag)).size).toBe(2)
+  expect(favourites()).toEqual(channels)
+  write(made.undo)
+  expect(favourites()).toEqual([])
+})
