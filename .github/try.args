@@ -1,0 +1,7 @@
+:app-tv:testGithubDebugUnitTest
+--tests
+*WatchScreensTest*
+--tests
+*LiveScreenTest*
+--tests
+*MoviePlayerScreenTest*
