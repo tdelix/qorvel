@@ -1,0 +1,11 @@
+--continue
+:core:jvmTest
+--tests
+*GuideImporterTest*
+--tests
+*XmltvReaderTest*
+:app-tv:testGithubDebugUnitTest
+--tests
+*GuideRefreshWorkTest*
+--tests
+*GuideBesideStreamTest*
