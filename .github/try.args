@@ -1,0 +1,10 @@
+--continue
+:core:jvmTest
+--tests
+*.DeviceSettingExchangeTest
+--tests
+*.OwnSettingStoreTest
+--tests
+*.OwnSettingsTest
+--tests
+*.DeviceRecordTest
