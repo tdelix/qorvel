@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=QorveL
+Comment=APPLICATION_DESCRIPTION
+Comment[fr]=Regarder la télévision de ses propres sources
+Comment[nl]=Tv kijken via uw eigen bronnen
+Comment[de]=Fernsehen aus den eigenen Quellen
+Comment[es]=Ver la televisión de sus propias fuentes
+Exec=APPLICATION_LAUNCHER
+Icon=APPLICATION_ICON
+Terminal=false
+Categories=AudioVideo;Video;Player;TV;
+StartupWMClass=io-github-zimbrel-qorvel-desktop-MainKt
