@@ -1,0 +1,9 @@
+-- The device that sent a snapshot, null for those of before: what it stands for is deleted on the word of one that has its place.
+ALTER TABLE snapshot ADD COLUMN device TEXT;
+
+-- The attachments of the snapshots that are gone.
+CREATE TABLE snapshot_former (
+    vault TEXT NOT NULL REFERENCES vaults (id) ON DELETE CASCADE,
+    attachment TEXT NOT NULL,
+    PRIMARY KEY (vault, attachment)
+);

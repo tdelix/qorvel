@@ -1,0 +1,71 @@
+package io.github.zimbrel.qorvel.ui.movies
+
+import io.github.zimbrel.qorvel.core.classify.MovieTitles
+import io.github.zimbrel.qorvel.core.db.MovieResume
+import io.github.zimbrel.qorvel.core.search.SearchQuery
+import io.github.zimbrel.qorvel.core.sources.MovieDetails
+import io.github.zimbrel.qorvel.core.sources.MovieEntry
+import kotlinx.coroutines.flow.Flow
+
+/** A movie of one of the sources. */
+data class MovieTitle(val sourceId: String, val entry: MovieEntry) {
+    /** Its name as it is shown. */
+    val title: String = MovieTitles.shown(entry.name)
+}
+
+/** A movie the profile began, and where it stopped it. */
+data class BegunTitle(val movie: MovieTitle, val resume: MovieResume)
+
+/**
+ * A category of a source; [key] is null for its movies without one, [name] then too.
+ *
+ * @param source the name of the source, where several of them have movies.
+ */
+data class MovieCategory(val sourceId: String, val key: String?, val name: String?, val source: String? = null)
+
+/** What is to be said of the catalogues beside what they hold. */
+enum class MoviesNotice {
+    /** Nothing is there yet, and it is being read. */
+    LOADING,
+
+    /** Some of it is there, the rest is being read. */
+    COMING,
+
+    /** Nothing could be read. */
+    FAILED,
+
+    /** Some of it is there, the rest could not be read. */
+    REST_FAILED,
+
+    /** The sources have no movie to show. */
+    EMPTY,
+
+    /** No source is of a kind that has movies, or there is none at all. */
+    UNSUPPORTED,
+}
+
+/**
+ * The categories to show, in their order. [stored] changes each time more can be read of them.
+ */
+data class MoviesShown(val categories: List<MovieCategory>, val notice: MoviesNotice? = null, val stored: Int = 0)
+
+/** What a text finds; not [isRead], a catalogue was never read and what it holds is not known. */
+data class FoundMovies(val movies: List<MovieTitle>, val isRead: Boolean = true)
+
+/**
+ * What the screens of the movies ask of the app, for one viewer. All of it is local but [shown], which has the catalogues read when it is
+ * time to, and [detailsOf], one request for the sheet that is open.
+ *
+ * @param shown collected again, it asks again for what could not be read.
+ * @param inCategory the movies of a category by name, the first ones alone when their number is given.
+ * @param begun those the viewer began, the last one first, then each time that changes.
+ * @param detailsOf null when its provider tells nothing, or cannot be asked now.
+ * @param finder looks for movies by their names, null when there is none to find; it keeps the names, and goes with the screen that asked for it.
+ */
+class MoviesSource(
+    val shown: Flow<MoviesShown>,
+    val inCategory: suspend (category: MovieCategory, first: Int?) -> List<MovieTitle>,
+    val begun: Flow<List<BegunTitle>>,
+    val detailsOf: suspend (movie: MovieTitle) -> MovieDetails?,
+    val finder: () -> suspend (query: SearchQuery, count: Int) -> FoundMovies?,
+)
