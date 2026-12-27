@@ -1,0 +1,39 @@
+import io.github.zimbrel.qorvel.core.db.GuideOrigin;
+
+-- Which guides serve which sources: a guide may serve several, a source may have several.
+CREATE TABLE source_epg (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    epg_source_id TEXT NOT NULL REFERENCES epg_source(id),
+    origin TEXT AS GuideOrigin NOT NULL,
+    PRIMARY KEY (source_id, epg_source_id)
+);
+
+CREATE INDEX source_epg_by_guide ON source_epg(epg_source_id);
+
+-- INSERT OR REPLACE: no UPSERT on Android 7 (SQLite 3.9).
+replace:
+INSERT OR REPLACE INTO source_epg (source_id, epg_source_id, origin) VALUES (?, ?, ?);
+
+selectAll:
+SELECT * FROM source_epg;
+
+selectBySource:
+SELECT * FROM source_epg WHERE source_id = ?;
+
+selectByGuide:
+SELECT * FROM source_epg WHERE epg_source_id = ?;
+
+-- The sources of a guide whose list was replaced, and its channels not matched since.
+selectUnmatched:
+SELECT source.id FROM source_epg
+JOIN source ON source.id = source_epg.source_id
+WHERE source_epg.epg_source_id = ? AND source.last_refreshed_at IS NOT NULL AND source.last_checked_at IS NULL;
+
+delete:
+DELETE FROM source_epg WHERE source_id = ? AND epg_source_id = ?;
+
+deleteBySource:
+DELETE FROM source_epg WHERE source_id = ?;
+
+deleteByGuide:
+DELETE FROM source_epg WHERE epg_source_id = ?;
