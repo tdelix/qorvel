@@ -1,0 +1,32 @@
+-- The channels a refresh brought to a source whose previous list was of the same account: what a channel that is gone may have
+-- become. None for a first list, nor for that of another address or other secrets.
+CREATE TABLE channel_appeared (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    appeared_at INTEGER NOT NULL,
+    PRIMARY KEY (source_id, key)
+) WITHOUT ROWID;
+
+-- The staged channels the source does not have, not even among those that are gone: before they are put in place. INSERT OR
+-- REPLACE: no UPSERT on Android 7 (SQLite 3.9).
+insertStaged:
+INSERT OR REPLACE INTO channel_appeared (source_id, key, appeared_at)
+SELECT channel_import.source_id, channel_import.key, :at FROM channel_import
+WHERE channel_import.source_id = :source_id AND NOT EXISTS (
+    SELECT 1 FROM channel WHERE channel.source_id = channel_import.source_id AND channel.key = channel_import.key
+);
+
+-- What tells the new channels of a source, but their encrypted addresses; the last ones first, those gone since left out.
+selectToCompare:
+SELECT channel.key, channel.name, coalesce(provider_group.name, channel.group_key) AS group_name, channel.tvg_id, channel.logo_digest, channel.provider_stream_id
+FROM channel_appeared
+JOIN channel ON channel.source_id = channel_appeared.source_id AND channel.key = channel_appeared.key
+LEFT JOIN provider_group ON provider_group.source_id = channel.source_id AND provider_group.key = channel.group_key
+WHERE channel_appeared.source_id = ? AND channel.removed_at IS NULL
+ORDER BY channel_appeared.appeared_at DESC, channel.sort_order;
+
+deleteBefore:
+DELETE FROM channel_appeared WHERE source_id = :source_id AND appeared_at < :before;
+
+deleteBySource:
+DELETE FROM channel_appeared WHERE source_id = ?;
