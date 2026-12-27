@@ -1,0 +1,333 @@
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { expect, type Page, type Request } from '@playwright/test'
+import { recoveryWords } from '../src/crypto/recovery-code.ts'
+import { RecoveryKeys } from '../src/crypto/recovery-keys.ts'
+import { languages } from '../src/texts/index.ts'
+import { withBuiltPage } from './built-page.ts'
+import { choose, expectAccessible, expectReached, expectToFit, screens, test } from './checks.ts'
+import { secret } from './crypto/assert.ts'
+import { vault, words } from './crypto/household.ts'
+import { actOn, openPage } from './page-actions.ts'
+import type { Actions } from './vault/page.tsx'
+
+// What Chromium itself writes for an answer that is lost, or a refusal.
+test.use({ locale: 'fr-BE', expectedProblem: /^Failed to load resource: (net::ERR_FAILED|the server responded with a status of 4(01|12))/ })
+
+const act = actOn<Actions>()
+const main = (page: Page) => page.getByRole('main')
+const status = (page: Page) => page.locator('#words-message')
+const button = (page: Page, name: string) => main(page).getByRole('button', { name, exact: true })
+const inForce = recoveryWords(secret(words('1')))
+const others = recoveryWords(secret(words('2')))
+const written = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64url')
+const hashOf = (token: string) => createHash('sha256').update(Buffer.from(token, 'base64url')).digest('base64url')
+
+/** What of the storage the words speak to, as the server answers. */
+class Recovery {
+  /** The hash of the token of the words in force there. */
+  known: string
+  version = 1
+  /** Each change that was asked for. */
+  readonly changes: { ifMatch: string | undefined; keyring: string; isTaken: boolean }[] = []
+  /** `away`: nothing is done, and nothing is answered. `lost`: it is done, and the answer is lost, as is each one after it. */
+  trouble: 'away' | 'lost' | null = null
+
+  constructor(origin: string) {
+    this.known = hashOf(new RecoveryKeys(secret(words('1'))).storeToken(origin).read(written))
+  }
+
+  async answer(page: Page): Promise<void> {
+    await page.route('**/api/v1/**', async (route) => {
+      const request = route.request()
+      const isTheirs = hashOf((await request.headerValue('authorization'))!.replace('Bearer ', '')) === this.known
+      if (this.trouble === 'away') return route.abort()
+      if (request.method() === 'GET') return this.trouble ? route.abort() : route.fulfill(isTheirs ? { json: { vault } } : { status: 401, json: { code: 'token_invalid' } })
+      const { keyring, recoveryTokenHash } = request.postDataJSON() as { keyring: string; recoveryTokenHash: string }
+      const ifMatch = (await request.headerValue('if-match')) ?? undefined
+      const isTaken = isTheirs && ifMatch === `"${this.version}"`
+      this.changes.push({ ifMatch, keyring, isTaken })
+      if (isTaken) [this.known, this.version] = [recoveryTokenHash, this.version + 1]
+      if (this.trouble === 'lost') return route.abort()
+      return route.fulfill(isTaken ? { status: 204 } : isTheirs ? { status: 412, json: { code: 'keyring_changed' } } : { status: 401, json: { code: 'token_invalid' } })
+    })
+  }
+}
+
+type Site = { address: string; recovery: Recovery; asked: Request[] }
+
+const withVault = (page: Page, use: (site: Site) => Promise<void>) =>
+  withBuiltPage(page, 'tests/vault', async (address) => {
+    const asked: Request[] = []
+    page.on('request', (request) => void asked.push(request))
+    const recovery = new Recovery(address)
+    await recovery.answer(page)
+    await openPage(page, address + screens.vault)
+    await act(page, 'join', { wrote: { tv: 1, box: 1 }, sources: [{ name: 'Maison', isPublished: true }] })
+    await use({ address, recovery, asked })
+  })
+/** As a first visit would. */
+const go = async (page: Page, address: string) => {
+  await page.goto('about:blank')
+  await openPage(page, address)
+  await expect(main(page)).not.toBeEmpty()
+  await page.evaluate(() => document.fonts.ready)
+}
+
+const type = (page: Page, typed: string[]) => page.locator('#words').fill(typed.join(' '))
+/** Up to the new words, which it gives. */
+async function show(page: Page, address: string): Promise<string[]> {
+  await go(page, address + screens.newCode)
+  await type(page, inForce)
+  await button(page, 'Montrer les 24 mots').click()
+  await expect(page.locator('.paper li')).toHaveCount(24)
+  return page.locator('.paper li').allTextContents()
+}
+const askedOf = async (page: Page): Promise<number[]> => (await page.locator('form:visible label').allTextContents()).map((label) => Number(/\d+/.exec(label)![0]))
+async function typeAsked(page: Page, shown: string[]): Promise<void> {
+  for (const [index, place] of (await askedOf(page)).entries()) await page.locator(`#asked-${index}`).fill(shown[place - 1]!)
+}
+
+test.describe('backup', () => {
+  const download = async (page: Page) => {
+    const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Télécharger une sauvegarde').click()])
+    return { name: file.suggestedFilename(), content: readFileSync(await file.path()).toString('hex') }
+  }
+
+  test('the file that is downloaded holds all that this browser knows, for the words alone', async ({ page }) => {
+    await withVault(page, async ({ address, asked }) => {
+      await act(page, 'write', [{ record: 'personal_group/viewer/a', field: 'name', value: 'Écrit ici' }])
+      await go(page, address + screens.vault)
+      const before = asked.length
+      const { name, content } = await download(page)
+      expect(name).toMatch(/^qorvel-[0-9a-f]{8}-export-\d{4}-\d{2}-\d{2}\.qorvel$/)
+      await expect(main(page).getByRole('status').filter({ hasText: name })).toBeVisible()
+      const read = await act(page, 'readBackup', content, '1')
+      expect(read).toMatchObject({ author: 'Navigateur', version: 1 })
+      expect(read.records).toEqual(expect.arrayContaining(['source/s0 name Maison', 'personal_group/viewer/a name Écrit ici']))
+      expect(Object.values(read.covered)).toEqual(Array(3).fill({ max: 1, gaps: [] }))
+      expect(Buffer.from(content, 'hex').toString('latin1')).not.toContain('Maison')
+      await expect(act(page, 'readBackup', content, '2')).rejects.toThrow('refused: decryption')
+      expect(asked.slice(before).filter((request) => !request.url().startsWith('blob:')), 'nobody is asked').toEqual([])
+    })
+  })
+
+  test('a browser whose clock is wrong makes no file', async ({ page }) => {
+    await withVault(page, async ({ address }) => {
+      await act(page, 'write', [{ record: 'personal_group/viewer/a', field: 'name', value: 'Écrit ici' }])
+      await act(page, 'skew', 3_600_000)
+      await go(page, address + screens.vault)
+      await button(page, 'Télécharger une sauvegarde').click()
+      await expect(main(page)).toContainText('L’heure est fausse')
+    })
+  })
+})
+
+test.describe('import', () => {
+  const give = async (page: Page, address: string, content: string, typed = inForce) => {
+    await go(page, address + screens.importBackup)
+    await page.locator('input[type=file]').setInputFiles({ name: 'une sauvegarde.qorvel', mimeType: 'application/octet-stream', buffer: Buffer.from(content, 'hex') })
+    await expect(main(page)).toContainText('une sauvegarde.qorvel')
+    await type(page, typed)
+    await button(page, 'Importer une sauvegarde').click()
+  }
+  const group = (id: string, name: string, clock: string) => ({ record: `personal_group/viewer/${id}`, field: 'name', value: name, clock })
+
+  test('a file is merged: the latest of each thing stays, and the other devices are told what is new', async ({ page }) => {
+    await withVault(page, async ({ address }) => {
+      await act(page, 'write', [{ record: 'personal_group/viewer/a', field: 'name', value: 'Changé ici' }, { record: 'personal_group/viewer/here', field: 'name', value: 'Ici seulement' }])
+      const [old, older] = [await act(page, 'clockOfTv', 3), await act(page, 'clockOfTv', 4)]
+      const waiting = await act(page, 'waiting')
+      const said = [group('a', 'Avant', old), group('b', 'Du fichier', old), { record: 'favorites/viewer', element: 'channel/s0/one', tag: older, removedAt: null }]
+      await give(page, address, await act(page, 'backupBy', 'tv', said))
+      await expect(status(page)).toHaveText('La sauvegarde est importée. Ce qui est plus récent sur cet appareil a été gardé.')
+      await expect(status(page)).toBeFocused()
+      expect(await act(page, 'groups')).toEqual(expect.arrayContaining([{ record: 'personal_group/viewer/a', name: 'Changé ici' }, { record: 'personal_group/viewer/b', name: 'Du fichier' }, { record: 'personal_group/viewer/here', name: 'Ici seulement' }]))
+      expect(await act(page, 'elements', 'favorites/viewer')).toEqual(['channel/s0/one'])
+      expect(await act(page, 'waiting')).toBe(waiting + 1)
+      const { fields, entries } = await act(page, 'told')
+      expect(fields.filter(({ record }) => record !== 'personal_group/viewer/a' && record !== 'personal_group/viewer/here'), 'dated as in the file').toEqual([expect.objectContaining(group('b', 'Du fichier', old))])
+      expect(entries).toEqual([expect.objectContaining({ element: 'channel/s0/one', tag: older })])
+      expect(await act(page, 'inForce', inForce.join(' ')), 'the keyring of the file is not taken').toMatchObject({ version: 1, isTheirs: true })
+
+      await give(page, address, await act(page, 'backupBy', 'tv', said))
+      await expect(status(page)).toContainText('La sauvegarde est importée.')
+      expect(await act(page, 'waiting'), 'nothing is told twice').toBe(waiting + 1)
+    })
+  })
+
+  test('a file that cannot be merged whole changes nothing, and says why', async ({ page }) => {
+    await withVault(page, async ({ address }) => {
+      const at = await act(page, 'clockOfTv', 3)
+      const good = await act(page, 'backupBy', 'tv', [group('b', 'Du fichier', at)])
+      const [flipped, elsewhere] = [Buffer.from(good, 'hex'), Buffer.from(good, 'hex')]
+      flipped[flipped.length - 5]! ^= 1
+      elsewhere[10]! ^= 1
+      const cases: [why: string, content: string, typed: string[], told: string][] = [
+        ['other words', good, others, 'Ces mots n’ouvrent pas ce fichier'],
+        ['changed', flipped.toString('hex'), inForce, 'Ces mots n’ouvrent pas ce fichier'],
+        ['another vault', elsewhere.toString('hex'), inForce, 'Cette sauvegarde vient d’un autre coffre.'],
+        ['a stranger', await act(page, 'backupBy', 'late', [group('b', 'Du fichier', at)]), inForce, 'Cette sauvegarde vient d’un appareil qui n’est pas dans votre coffre.'],
+        ['no backup', Buffer.from('#EXTM3U and more').toString('hex'), inForce, 'Ce fichier n’est pas une sauvegarde'],
+        ['cut', good.slice(0, 200), inForce, 'Ce fichier est abîmé.'],
+        ['what no device can keep', await act(page, 'backupBy', 'tv', [group('b', 'Du fichier', at), { record: 'epg_source/g', field: 'guide_url', value: 'not an address', clock: at }]), inForce, 'Ce fichier est abîmé.'],
+        ['23 words', good, inForce.slice(1), 'Il faut 24 mots. Nombre de mots saisis : 23.'],
+        ['an unknown word', good, inForce.with(4, 'maison'), 'Le mot 5 ne fait pas partie des mots possibles.'],
+      ]
+      for (const [why, content, typed, told] of cases) {
+        await give(page, address, content, typed)
+        await expect(status(page), why).toContainText(told)
+        await expect(page.locator('#words'), 'for a second try').toHaveValue(typed.join(' '))
+        expect(await act(page, 'groups'), why).toEqual([])
+        expect(await act(page, 'waiting'), why).toBe(0)
+      }
+      await go(page, address + screens.importBackup)
+      await button(page, 'Importer une sauvegarde').click()
+      await expect(status(page)).toHaveText('Choisissez d’abord le fichier de la sauvegarde.')
+      await expect(button(page, 'Choisir le fichier')).toBeFocused()
+    })
+  })
+})
+
+test.describe('new words', () => {
+  test('they take the place of the former ones in one request, and the vault stays the same', async ({ page }) => {
+    await withVault(page, async ({ address, recovery, asked }) => {
+      const spoken: string[] = []
+      page.on('console', (message) => void spoken.push(message.text()))
+      const shown = await show(page, address)
+      expect(new Set([...shown, ...inForce]).size, 'others').toBeGreaterThan(30)
+      const before = await act(page, 'inForce', inForce.join(' '))
+      await button(page, 'Je les ai notés').click()
+      expect(await askedOf(page)).toHaveLength(3)
+      await expect(page.locator('#asked-0')).toBeFocused()
+      expect(recovery.changes, 'nothing yet').toEqual([])
+
+      await page.locator('#asked-0').fill('abandon')
+      await button(page, 'Remplacer les mots').click()
+      await expect(status(page)).toContainText('Un mot au moins est faux.')
+      await expect(page.locator('#asked-0')).toHaveValue('')
+      expect(recovery.changes, 'nor for a wrong word').toEqual([])
+
+      await button(page, 'Revoir les mots').click()
+      expect(await page.locator('.paper li').allTextContents()).toEqual(shown)
+      await button(page, 'Je les ai notés').click()
+      await typeAsked(page, shown.map((word) => ` ${word.toUpperCase()} `))
+      await button(page, 'Remplacer les mots').click()
+      await expect(status(page)).toContainText('Vos 24 mots sont changés.')
+      await expect(status(page)).toBeFocused()
+      await expect(main(page)).toContainText('Les sauvegardes faites avant s’ouvrent encore avec les anciens mots')
+
+      expect(recovery.changes).toEqual([{ ifMatch: '"1"', keyring: expect.any(String), isTaken: true }])
+      expect(await act(page, 'inForce', shown.join(' '))).toEqual({ ...before, version: 2, epoch: 2, isTheirs: true })
+      expect(await act(page, 'inForce', inForce.join(' '))).toMatchObject({ isTheirs: false })
+      expect(asked.filter((request) => request.url().includes('/api/')).map((request) => `${request.method()} ${new URL(request.url()).pathname}`)).toEqual(['GET /api/v1/recovery', `PUT /api/v1/vaults/${vault}/recovery`])
+
+      const places = [...(await act(page, 'onDisk')), ...spoken, page.url(), ...asked.map((request) => `${request.url()} ${JSON.stringify(request.headers())} ${request.postData() ?? ''}`), await page.content()]
+      for (const phrase of [shown, inForce]) expect(places.filter((place) => place.includes(phrase.slice(0, 2).join(' ')) || phrase.filter((word) => new RegExp(`\\b${word}\\b`).test(place)).length > 12)).toEqual([])
+    })
+  })
+
+  test('nobody changes them without those in force', async ({ page }) => {
+    await withVault(page, async ({ address, recovery, asked }) => {
+      await go(page, address + screens.newCode)
+      const before = asked.length
+      for (const [typed, told] of [[others, 'Ces 24 mots ne sont pas ceux du coffre de cet appareil.'], [inForce.slice(1), 'Il faut 24 mots.'], [[...inForce.slice(1), inForce[0]!], 'Ces 24 mots ne vont pas ensemble']] as const) {
+        await type(page, [...typed])
+        await button(page, 'Montrer les 24 mots').click()
+        await expect(status(page)).toContainText(told)
+        await expect(page.locator('#words')).toBeFocused()
+        await expect(page.locator('.paper')).toHaveCount(0)
+      }
+      expect(asked.length, 'nobody is asked').toBe(before)
+
+      recovery.known = 'of others'
+      await type(page, inForce)
+      await button(page, 'Montrer les 24 mots').click()
+      await expect(status(page)).toContainText('Les 24 mots de ce coffre ont changé.')
+      recovery.trouble = 'away'
+      await button(page, 'Montrer les 24 mots').click()
+      await expect(status(page)).toContainText('Le stockage ne répond pas.')
+      await expect(page.locator('.paper'), 'no word is shown for nothing').toHaveCount(0)
+    })
+  })
+
+  test('a vault that changed meanwhile keeps its words, and says so', async ({ page }) => {
+    await withVault(page, async ({ address, recovery }) => {
+      const shown = await show(page, address)
+      recovery.version = 7
+      await button(page, 'Je les ai notés').click()
+      await typeAsked(page, shown)
+      await button(page, 'Remplacer les mots').click()
+      await expect(status(page)).toContainText('les mots que vous venez de noter ne valent rien')
+      await expect(page.locator('#words')).toHaveValue('')
+      expect(await act(page, 'inForce', inForce.join(' '))).toMatchObject({ version: 1, isTheirs: true })
+    })
+  })
+
+  for (const trouble of ['lost', 'away'] as const) {
+    test(`an answer that does not come leaves both papers good to keep, and the next try ends it: ${trouble}`, async ({ page }) => {
+      await withVault(page, async ({ address, recovery }) => {
+        const shown = await show(page, address)
+        await button(page, 'Je les ai notés').click()
+        await typeAsked(page, shown)
+        recovery.trouble = trouble
+        await button(page, 'Remplacer les mots').click()
+        await expect(status(page)).toContainText('Gardez les deux papiers')
+        expect(await act(page, 'inForce', inForce.join(' ')), 'nothing here before the storage').toMatchObject({ version: 1, isTheirs: true })
+        recovery.trouble = null
+        await button(page, 'Remplacer les mots').click()
+        await expect(status(page)).toContainText('Vos 24 mots sont changés.')
+        expect(new Set(recovery.changes.map(({ keyring }) => keyring)).size, 'the same change each time').toBe(1)
+        expect(recovery.changes.filter(({ isTaken }) => isTaken)).toHaveLength(1)
+        expect(await act(page, 'inForce', shown.join(' '))).toMatchObject({ version: 2, isTheirs: true })
+      })
+    })
+  }
+
+  test('whoever leaves the screen or the page leaves no word behind', async ({ page }) => {
+    await withVault(page, async ({ address, recovery }) => {
+      await show(page, address)
+      await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })))
+      await expect(page.locator('.paper')).toHaveCount(0)
+      await expect(page.locator('#words')).toHaveValue('')
+      await type(page, inForce)
+      await page.getByRole('link', { name: 'Revenir' }).or(page.locator('header a.round')).first().click()
+      await expect(page.getByRole('heading', { level: 1, name: 'Coffre' })).toBeVisible()
+      await page.goBack()
+      await expect(page.locator('#words')).toHaveValue('')
+      expect(recovery.changes).toEqual([])
+    })
+  })
+})
+
+test('the screens of the vault are accessible, fit and are reached by the keyboard, in every language and colour', async ({ page }) => {
+  test.setTimeout(300_000)
+  await withVault(page, async ({ address }) => {
+    for (const language of languages) {
+      for (const theme of language === 'fr' ? (['dark', 'light'] as const) : (['dark'] as const)) {
+        const where = `${language}, ${theme}`
+        await choose(page, 'language', language)
+        await choose(page, 'theme', theme)
+        for (const screen of ['vault', 'importBackup', 'newCode'] as const) {
+          await go(page, address + screens[screen])
+          await page.getByRole('heading', { level: 1 }).focus()
+          await expectAccessible(page, `${screen}, ${where}`)
+          await expectToFit(page, `${screen}, ${where}`)
+          if (language === 'fr') await expect(page).toHaveScreenshot(`of-vault-${screen}-${theme}.png`, { fullPage: true })
+        }
+        await type(page, inForce)
+        await page.locator('form:visible button.primary').click()
+        await expect(page.locator('.paper li')).toHaveCount(24)
+        await expectAccessible(page, `writing, ${where}`)
+        await expectToFit(page, `writing, ${where}`)
+        await main(page).locator('button.primary:visible').click()
+        await expect(page.locator('#asked-0')).toBeFocused()
+        await expectAccessible(page, `checking, ${where}`)
+        await expectToFit(page, `checking, ${where}`)
+      }
+    }
+    await choose(page, 'language', 'fr')
+    await go(page, address + screens.vault)
+    await expectReached(page, 'vault')
+  })
+})

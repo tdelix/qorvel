@@ -1,0 +1,133 @@
+package io.github.zimbrel.qorvel.tv.vault
+
+import io.github.zimbrel.qorvel.core.db.DeviceSettingStore
+import io.github.zimbrel.qorvel.core.db.newRecordId
+import io.github.zimbrel.qorvel.core.overlay.DeviceSettingClockSkewStore
+import io.github.zimbrel.qorvel.core.overlay.DeviceIdentity
+import io.github.zimbrel.qorvel.core.sync.VaultExchange
+import io.github.zimbrel.qorvel.core.sync.Viewing
+import io.github.zimbrel.qorvel.core.vault.HouseholdVault
+import io.github.zimbrel.qorvel.core.vault.StoragePlace
+import io.github.zimbrel.qorvel.tv.AppGraph
+import io.github.zimbrel.qorvel.tv.sources.SourceTestApp
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** What the exchange with the storage of a vault costs an app that has none to exchange with. */
+@RunWith(RobolectricTestRunner::class)
+class ExchangeAtLaunchTest {
+    @get:Rule
+    val app = SourceTestApp()
+
+    /** The queries that the vault or its exchange makes, on their own account or by what they open. */
+    private val queries = AtomicInteger()
+
+    private fun watch() {
+        val theirs = listOf(HouseholdVault::class.java.name, VaultExchange::class.java.name, "io.github.zimbrel.qorvel.tv.vault.")
+        fun isTheirs(name: String) = theirs.any(name::startsWith) && !name.startsWith(javaClass.name)
+        app.beforeQuery = { if (Throwable().stackTrace.any { isTheirs(it.className) }) queries.incrementAndGet() }
+    }
+
+    private fun AppGraph.opened() = apply {
+        start()
+        activityStarted()
+        runBlocking { listOf(database, vault, importer).forEach { it.await() } }
+        app.awaitIdle()
+    }
+
+    /** As the app is built today: nothing is made, asked nor read, whatever the screens do. */
+    @Test
+    fun nothingIsMadeOfAnExchangeAsLongAsTheVaultIsNotOffered() {
+        watch()
+        val graph = app.start().opened()
+        repeat(3) {
+            graph.firstScreenShown()
+            graph.activityStopped()
+            graph.activityStarted()
+        }
+        app.awaitIdle()
+        val held = AppGraph::class.java.getDeclaredField("heldVault").apply { isAccessible = true }
+        assertNull(held.get(graph))
+        assertNull(graph.householdVault)
+        assertFalse(graph.deviceSettings.isOpen)
+        assertEquals(0, queries.get())
+        assertEquals(emptyList<String>(), app.routes())
+    }
+
+    /** Offered, and no vault yet: one look for it each time that the app is in front, the first screen being there. */
+    @Test
+    fun theVaultIsLookedForOnceTheFirstScreenIsThere() {
+        watch()
+        val graph = app.start(offersVault = true).opened()
+        assertEquals("before the first screen", 0, queries.get())
+        graph.firstScreenShown()
+        graph.firstScreenShown()
+        app.awaitIdle()
+        assertEquals(1, queries.get())
+        assertFalse("there is nobody to tell the settings to", graph.deviceSettings.isOpen)
+        graph.activityStopped()
+        app.awaitIdle()
+        graph.activityStarted()
+        app.awaitIdle()
+        assertEquals(2, queries.get())
+        assertEquals(emptyList<String>(), app.routes())
+    }
+
+    private fun Any.held(name: String): Any? = javaClass.getDeclaredField(name).apply { isAccessible = true }.get(this)
+
+    /** A device that has a place on a storage: its settings go with the rest, and all that writes for the others knows the same of its clock. */
+    @Test
+    fun theExchangeHasTheSettingsOfTheDeviceAndOneGuardOfItsClock() = runBlocking {
+        val graph = app.start(offersVault = true).opened()
+        val parts = graph.exchangeParts()
+        val household = HouseholdVault(parts.database, parts.secrets, DeviceIdentity(newRecordId()), Clock.System, Dispatchers.IO)
+        val place = StoragePlace("https://vault.example.org", "00".repeat(16), "fictive-token")
+        val engine = HttpClient(OkHttp).use { parts.engine(household, it, place, flowOf(Viewing.NOTHING), Clock.System, Dispatchers.IO, "Living room", "1") }
+        val settings = graph.deviceSettings.await()
+        assertSame(settings, engine.held("device"))
+        val guards = listOf(engine, engine.held("journal")!!, settings).map { it.held("guard") }
+        guards.forEach { assertSame(parts.guard, it) }
+    }
+
+    /** The clock of the device is an hour ahead of the storage: a reminder is not over for it. */
+    @Test
+    fun theRemindersKnowWhatTheStorageMakesOfTheClock() = runBlocking {
+        val offered = app.start(offersVault = true).opened()
+        val earliest = offered.earliest()
+        offered.exchangeParts().guard.observe(offered.clock.now() - 1.hours)
+        assertTrue(offered.clock.now() - earliest() > 59.minutes)
+        assertTrue(app.start().earliest().let { Clock.System.now() - it() } < 1.minutes)
+    }
+
+    /** What the storage said to a former launch counts from the start of the next one, before the storage is heard from again, or without a network. */
+    @Test
+    fun theRemindersKnowWhatTheStorageMadeOfTheClockBefore() = runBlocking {
+        app.start(offersVault = true).opened().run { exchangeParts().guard.observe(clock.now() - 1.hours) }
+        val next = app.start(offersVault = true).opened()
+        assertTrue(next.clock.now() - next.earliest()() > 59.minutes)
+    }
+
+    /** What was kept of it cannot be read: the reminders go on with the time of the device. */
+    @Test
+    fun theRemindersGoOnWithoutWhatTheStorageMadeOfTheClock() = runBlocking {
+        app.start(offersVault = true).opened().run { DeviceSettingStore(database.await(), clock).put(DeviceSettingClockSkewStore.KEY, "?") }
+        val next = app.start(offersVault = true).opened()
+        assertTrue(next.clock.now() - next.earliest()() < 1.minutes)
+    }
+}
