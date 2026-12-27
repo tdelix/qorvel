@@ -1,0 +1,3 @@
+-- Version 26 to 27: what the Xtream account of a source said of the end of its subscription. Unknown until it is read again.
+ALTER TABLE source ADD COLUMN subscription TEXT AS io.github.zimbrel.qorvel.core.model.Subscription;
+ALTER TABLE source ADD COLUMN subscription_end INTEGER;

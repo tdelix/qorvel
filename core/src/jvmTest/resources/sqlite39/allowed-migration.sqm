@@ -1,0 +1,2 @@
+-- Renaming a table is valid on SQLite 3.9.
+ALTER TABLE sample RENAME TO sample_old;
