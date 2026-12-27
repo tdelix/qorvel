@@ -1,0 +1,145 @@
+import io.github.zimbrel.qorvel.core.epg.GuideMatchMethod;
+
+-- Cache: the guide kept for a channel, written by EpgMatchStore.rematch. It refers to the guide by
+-- epg_source_id and xmltv_id: epg_channel.id changes when the guide is imported again. It outlives an
+-- import of the source, which may rewrite the channel.
+-- The guide the user chose comes first, by the method MANUAL; what was found for the channel, if anything, is then in the found
+-- columns, null otherwise. They are on the line where ALTER TABLE ADD COLUMN leaves them.
+CREATE TABLE epg_match (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    channel_key TEXT NOT NULL,
+    epg_source_id TEXT NOT NULL REFERENCES epg_source(id),
+    xmltv_id TEXT NOT NULL,
+    method TEXT AS GuideMatchMethod NOT NULL,
+    -- Out of 100.
+    score INTEGER NOT NULL, found_epg_source_id TEXT, found_xmltv_id TEXT, found_method TEXT AS GuideMatchMethod, found_score INTEGER,
+    PRIMARY KEY (source_id, channel_key)
+);
+
+CREATE INDEX epg_match_by_guide ON epg_match(epg_source_id, xmltv_id);
+
+-- The few channels with a guide chosen.
+CREATE INDEX epg_match_by_found ON epg_match(found_epg_source_id, found_xmltv_id) WHERE found_epg_source_id IS NOT NULL;
+
+insert:
+INSERT INTO epg_match (source_id, channel_key, epg_source_id, xmltv_id, method, score) VALUES (?, ?, ?, ?, ?, ?);
+
+-- The guide chosen, whatever was there; what was found goes beside.
+replaceChosen:
+INSERT OR REPLACE INTO epg_match
+(source_id, channel_key, epg_source_id, xmltv_id, method, score, found_epg_source_id, found_xmltv_id, found_method, found_score)
+VALUES (?, ?, ?, ?, ?, 100, ?, ?, ?, ?);
+
+selectOne:
+SELECT * FROM epg_match WHERE source_id = ? AND channel_key = ?;
+
+deleteOne:
+DELETE FROM epg_match WHERE source_id = ? AND channel_key = ?;
+
+-- Whether a guide of the source has a channel.
+selectCarried:
+SELECT epg_channel.id FROM source_epg
+JOIN epg_channel ON epg_channel.epg_source_id = source_epg.epg_source_id
+WHERE source_epg.source_id = ? AND source_epg.epg_source_id = ? AND epg_channel.xmltv_id = ?;
+
+selectReplay:
+SELECT has_catchup, catchup_days FROM channel WHERE source_id = ? AND key = ? AND removed_at IS NULL;
+
+selectBySource:
+SELECT * FROM epg_match WHERE source_id = ?;
+
+-- What a channel of the source is matched on, and its replay, which tells how much of the guide it needs.
+selectHints:
+SELECT channel.key, channel.tvg_id, channel.name, provider_group.name AS group_name, channel.has_catchup, channel.catchup_days FROM channel
+LEFT JOIN provider_group ON provider_group.source_id = channel.source_id AND provider_group.key = channel.group_key
+WHERE channel.source_id = ? AND channel.removed_at IS NULL;
+
+-- What the channels of a source show of its guides, and how far back; what was found under a guide chosen too, to be there when
+-- the choice is taken back.
+selectShown:
+SELECT epg_match.epg_source_id, epg_match.xmltv_id, channel.has_catchup, channel.catchup_days FROM epg_match
+JOIN channel ON channel.source_id = epg_match.source_id AND channel.key = epg_match.channel_key
+WHERE epg_match.source_id = :source_id
+AND channel.removed_at IS NULL
+UNION ALL
+SELECT epg_match.found_epg_source_id, epg_match.found_xmltv_id, channel.has_catchup, channel.catchup_days FROM epg_match
+JOIN channel ON channel.source_id = epg_match.source_id AND channel.key = epg_match.channel_key
+WHERE epg_match.source_id = :source_id AND epg_match.found_epg_source_id IS NOT NULL AND epg_match.found_xmltv_id IS NOT NULL
+AND channel.removed_at IS NULL;
+
+-- Which channels of the lists show a guide, how far back, and how much later than it tells; what was found under a guide chosen too.
+selectShownOf:
+SELECT epg_match.xmltv_id, channel.has_catchup, channel.catchup_days, source.offset_minutes FROM epg_match
+JOIN channel ON channel.source_id = epg_match.source_id AND channel.key = epg_match.channel_key
+JOIN source ON source.id = epg_match.source_id
+WHERE epg_match.epg_source_id = :epg_source_id
+AND channel.removed_at IS NULL
+UNION ALL
+SELECT epg_match.found_xmltv_id, channel.has_catchup, channel.catchup_days, source.offset_minutes FROM epg_match
+JOIN channel ON channel.source_id = epg_match.source_id AND channel.key = epg_match.channel_key
+JOIN source ON source.id = epg_match.source_id
+WHERE epg_match.found_epg_source_id = :epg_source_id AND epg_match.found_xmltv_id IS NOT NULL
+AND channel.removed_at IS NULL;
+
+-- The same for one channel of the guide.
+selectShownAs:
+SELECT epg_match.xmltv_id, channel.has_catchup, channel.catchup_days, source.offset_minutes FROM epg_match
+JOIN channel ON channel.source_id = epg_match.source_id AND channel.key = epg_match.channel_key
+JOIN source ON source.id = epg_match.source_id
+WHERE epg_match.epg_source_id = :epg_source_id AND epg_match.xmltv_id = :xmltv_id
+AND channel.removed_at IS NULL
+UNION ALL
+SELECT epg_match.found_xmltv_id, channel.has_catchup, channel.catchup_days, source.offset_minutes FROM epg_match
+JOIN channel ON channel.source_id = epg_match.source_id AND channel.key = epg_match.channel_key
+JOIN source ON source.id = epg_match.source_id
+WHERE epg_match.found_epg_source_id = :epg_source_id AND epg_match.found_xmltv_id = :xmltv_id
+AND channel.removed_at IS NULL;
+
+-- The channels left without a guide, in the provider's order. None while no linked guide has any
+-- content: nothing was refused yet.
+selectUnmatched:
+SELECT channel.key, channel.name FROM channel
+WHERE channel.source_id = ? AND channel.removed_at IS NULL
+AND NOT EXISTS (
+    SELECT 1 FROM epg_match WHERE epg_match.source_id = channel.source_id AND epg_match.channel_key = channel.key
+)
+AND EXISTS (
+    SELECT 1 FROM source_epg JOIN epg_channel ON epg_channel.epg_source_id = source_epg.epg_source_id
+    WHERE source_epg.source_id = channel.source_id
+)
+ORDER BY channel.sort_order;
+
+-- The channels whose guide the user chose, with the names it has there.
+selectChosen:
+SELECT epg_match.source_id, epg_match.channel_key, epg_match.epg_source_id, epg_match.xmltv_id, epg_channel.display_names FROM epg_match
+JOIN source ON source.id = epg_match.source_id
+JOIN channel ON channel.source_id = epg_match.source_id AND channel.key = epg_match.channel_key
+JOIN epg_channel ON epg_channel.epg_source_id = epg_match.epg_source_id AND epg_channel.xmltv_id = epg_match.xmltv_id
+WHERE epg_match.method = 'MANUAL' AND channel.removed_at IS NULL
+ORDER BY source.created_at, source.rowid, channel.sort_order;
+
+-- The channels of the guides the adult channels of every source show, and those found for them under the choice of the user.
+selectOfAdults:
+SELECT epg_match.epg_source_id, epg_match.xmltv_id, epg_match.found_epg_source_id, epg_match.found_xmltv_id FROM epg_match
+JOIN channel ON channel.source_id = epg_match.source_id AND channel.key = epg_match.channel_key
+LEFT JOIN provider_group ON provider_group.source_id = channel.source_id AND provider_group.key = channel.group_key
+WHERE channel.adult_found <> 0 OR coalesce(provider_group.adult_found, 0) <> 0;
+
+deleteBySource:
+DELETE FROM epg_match WHERE source_id = ?;
+
+deleteByGuide:
+DELETE FROM epg_match WHERE epg_source_id = ?;
+
+deleteByLink:
+DELETE FROM epg_match WHERE source_id = ? AND epg_source_id = ?;
+
+-- The content of the guide kept for one channel, and the offsets its times are shown with. Whoever shows
+-- a programme listens to this query: an import, a match, a guide or an offset that changes goes through its tables.
+selectGuideOf:
+SELECT epg_channel.id, epg_channel.xmltv_id, epg_source.offset_minutes AS guide_offset_minutes, source.offset_minutes AS source_offset_minutes
+FROM epg_match
+JOIN epg_source ON epg_source.id = epg_match.epg_source_id
+JOIN epg_channel ON epg_channel.epg_source_id = epg_match.epg_source_id AND epg_channel.xmltv_id = epg_match.xmltv_id
+JOIN source ON source.id = epg_match.source_id
+WHERE epg_match.source_id = ? AND epg_match.channel_key = ?;
