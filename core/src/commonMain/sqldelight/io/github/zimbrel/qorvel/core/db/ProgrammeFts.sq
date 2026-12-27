@@ -1,0 +1,148 @@
+-- Cache: the words of the titles of each programme, in every language it has, as searchable() writes them: docid is programme.id. A row is
+-- written with its programme and deleted before it, as its texts are; one without a title has none. FTS4, the one Android 7 has, and its
+-- simplest tokenizer, which cuts at the spaces: all the rest is done before. matchinfo leaves out what only ranks results.
+CREATE VIRTUAL TABLE programme_fts USING fts4(titles, tokenize=simple, matchinfo=fts3);
+
+insert:
+INSERT INTO programme_fts (docid, titles) VALUES (?, ?);
+
+-- The words of the programmes that follow :before in the order of their ids, one line each, ended by a line feed; an empty one gives no row.
+-- One statement for all: the index writes what it holds in memory before each statement of several rows, a segment at a time.
+insertLines:
+INSERT INTO programme_fts (docid, titles)
+WITH RECURSIVE line(id, words, rest) AS (
+    SELECT CAST(:before AS INTEGER), '', CAST(:lines AS TEXT)
+    UNION ALL
+    SELECT id + 1, substr(rest, 1, instr(rest, char(10)) - 1), substr(rest, instr(rest, char(10)) + 1) FROM line WHERE rest <> ''
+)
+SELECT id, words FROM line WHERE words <> '';
+
+-- The last of the :count programmes that follow :after in the order of their ids, null when there is none.
+selectStepEnd:
+SELECT max(id) FROM (SELECT id FROM programme WHERE id > :after ORDER BY id LIMIT :count);
+
+-- The titles of the programmes after :after up to :until that have no row yet.
+selectMissing:
+SELECT programme.id, programme_text.title FROM programme
+JOIN programme_text ON programme_text.programme_id = programme.id
+WHERE programme.id > :after AND programme.id <= :until AND programme_text.title IS NOT NULL
+AND NOT EXISTS (SELECT 1 FROM programme_fts WHERE programme_fts.docid = programme.id)
+ORDER BY programme.id, programme_text.rowid;
+
+-- As the first texts of a channel in Programme.sq.
+deleteFirstByChannel:
+DELETE FROM programme_fts WHERE docid IN (
+    SELECT id FROM programme WHERE epg_channel_id = :epg_channel_id ORDER BY start LIMIT :count
+);
+
+-- As the texts of what is over in Programme.sq.
+deleteOver:
+DELETE FROM programme_fts WHERE docid IN (
+    SELECT id FROM programme
+    WHERE epg_channel_id = :epg_channel_id AND start < :from AND coalesce(stop, start + :longest) <= :from
+    ORDER BY start LIMIT :count
+);
+
+-- The programmes whose titles match :words, on a channel that the list of the profile shows, started and not over at :now in the times it
+-- shows them with; one without an end lasts until the next one, :longest when there is none. The first to start first.
+-- A word may be in half of the guide. So all that match are put in order first, going by the offsets that let the most in, then looked for in
+-- the list one by one, and only until :count are: LIMIT -1 keeps SQLite from making one read of the two. CROSS JOIN: the index of the words
+-- first, whatever SQLite thinks of it. At a rank below 0, its groups being hidden, a channel is in the list because the user put it in the
+-- favourites, in a personal group or in a playlist: it counts, as for its name. An adult channel counts only if :shows_adults is not 0, as in
+-- selectChannels of EffectiveList.sq.
+selectOnAir:
+SELECT found.id, found.epg_channel_id, found.start, found.stop FROM (
+    SELECT programme.id, programme.epg_channel_id, programme.start, programme.stop FROM programme_fts
+    CROSS JOIN programme ON programme.id = programme_fts.docid
+    WHERE programme_fts MATCH :words
+    AND programme.start + ((SELECT min(offset_minutes) FROM epg_source) + (SELECT min(offset_minutes) FROM source)) * 60000 <= :now
+    AND coalesce(programme.stop, (SELECT min(later.start) FROM programme AS later WHERE later.epg_channel_id = programme.epg_channel_id AND later.start > programme.start), programme.start + :longest)
+        + ((SELECT max(offset_minutes) FROM epg_source) + (SELECT max(offset_minutes) FROM source)) * 60000 > :now
+    ORDER BY programme.start, programme.id LIMIT -1
+) AS found
+WHERE EXISTS (
+    SELECT 1 FROM epg_channel
+    JOIN epg_source ON epg_source.id = epg_channel.epg_source_id
+    JOIN epg_match ON epg_match.epg_source_id = epg_channel.epg_source_id AND epg_match.xmltv_id = epg_channel.xmltv_id
+    JOIN source ON source.id = epg_match.source_id
+    JOIN effective_list ON effective_list.profile_id = :profile_id
+    JOIN effective_channel ON effective_channel.list_id = effective_list.list_id
+        AND effective_channel.source_id = epg_match.source_id AND effective_channel.channel_key = epg_match.channel_key
+    JOIN channel ON channel.source_id = epg_match.source_id AND channel.key = epg_match.channel_key
+    LEFT JOIN provider_group ON provider_group.source_id = channel.source_id AND provider_group.key = channel.group_key
+    WHERE epg_channel.id = found.epg_channel_id AND channel.removed_at IS NULL
+    AND (:shows_adults <> 0 OR (channel.adult_found = 0 AND coalesce(provider_group.adult_found, 0) = 0))
+    AND found.start + (epg_source.offset_minutes + source.offset_minutes) * 60000 <= :now
+    AND coalesce(found.stop, (SELECT min(later.start) FROM programme AS later WHERE later.epg_channel_id = found.epg_channel_id AND later.start > found.start), found.start + :longest)
+        + (epg_source.offset_minutes + source.offset_minutes) * 60000 > :now
+)
+LIMIT :count;
+
+-- Those not started yet, the same way: apart, for those on never to leave them out.
+selectComing:
+SELECT found.id, found.epg_channel_id, found.start, found.stop FROM (
+    SELECT programme.id, programme.epg_channel_id, programme.start, programme.stop FROM programme_fts
+    CROSS JOIN programme ON programme.id = programme_fts.docid
+    WHERE programme_fts MATCH :words
+    AND programme.start + ((SELECT max(offset_minutes) FROM epg_source) + (SELECT max(offset_minutes) FROM source)) * 60000 > :now
+    ORDER BY programme.start, programme.id LIMIT -1
+) AS found
+WHERE EXISTS (
+    SELECT 1 FROM epg_channel
+    JOIN epg_source ON epg_source.id = epg_channel.epg_source_id
+    JOIN epg_match ON epg_match.epg_source_id = epg_channel.epg_source_id AND epg_match.xmltv_id = epg_channel.xmltv_id
+    JOIN source ON source.id = epg_match.source_id
+    JOIN effective_list ON effective_list.profile_id = :profile_id
+    JOIN effective_channel ON effective_channel.list_id = effective_list.list_id
+        AND effective_channel.source_id = epg_match.source_id AND effective_channel.channel_key = epg_match.channel_key
+    JOIN channel ON channel.source_id = epg_match.source_id AND channel.key = epg_match.channel_key
+    LEFT JOIN provider_group ON provider_group.source_id = channel.source_id AND provider_group.key = channel.group_key
+    WHERE epg_channel.id = found.epg_channel_id AND channel.removed_at IS NULL
+    AND (:shows_adults <> 0 OR (channel.adult_found = 0 AND coalesce(provider_group.adult_found, 0) = 0))
+    AND found.start + (epg_source.offset_minutes + source.offset_minutes) * 60000 > :now
+)
+LIMIT :count;
+
+-- Those that are over, on a channel with replay; the last to start first.
+selectPast:
+SELECT found.id, found.epg_channel_id, found.start, found.stop FROM (
+    SELECT programme.id, programme.epg_channel_id, programme.start, programme.stop FROM programme_fts
+    CROSS JOIN programme ON programme.id = programme_fts.docid
+    WHERE programme_fts MATCH :words
+    AND coalesce(programme.stop, (SELECT min(later.start) FROM programme AS later WHERE later.epg_channel_id = programme.epg_channel_id AND later.start > programme.start), programme.start + :longest)
+        + ((SELECT min(offset_minutes) FROM epg_source) + (SELECT min(offset_minutes) FROM source)) * 60000 <= :now
+    ORDER BY programme.start DESC, programme.id LIMIT -1
+) AS found
+WHERE EXISTS (
+    SELECT 1 FROM epg_channel
+    JOIN epg_source ON epg_source.id = epg_channel.epg_source_id
+    JOIN epg_match ON epg_match.epg_source_id = epg_channel.epg_source_id AND epg_match.xmltv_id = epg_channel.xmltv_id
+    JOIN source ON source.id = epg_match.source_id
+    JOIN effective_list ON effective_list.profile_id = :profile_id
+    JOIN effective_channel ON effective_channel.list_id = effective_list.list_id
+        AND effective_channel.source_id = epg_match.source_id AND effective_channel.channel_key = epg_match.channel_key
+    JOIN channel ON channel.source_id = epg_match.source_id AND channel.key = epg_match.channel_key
+    LEFT JOIN provider_group ON provider_group.source_id = channel.source_id AND provider_group.key = channel.group_key
+    WHERE epg_channel.id = found.epg_channel_id AND channel.removed_at IS NULL AND channel.has_catchup <> 0
+    AND (:shows_adults <> 0 OR (channel.adult_found = 0 AND coalesce(provider_group.adult_found, 0) = 0))
+    AND coalesce(found.stop, (SELECT min(later.start) FROM programme AS later WHERE later.epg_channel_id = found.epg_channel_id AND later.start > found.start), found.start + :longest)
+        + (epg_source.offset_minutes + source.offset_minutes) * 60000 <= :now
+)
+LIMIT :count;
+
+-- The channels of the list of the profile that show a channel of a guide, in the order of the providers, with what its times are shifted by.
+selectChannelsOf:
+SELECT channel.source_id, channel.key, channel.has_catchup, channel.catchup_days,
+    epg_source.offset_minutes AS guide_offset_minutes, source.offset_minutes AS source_offset_minutes
+FROM epg_channel
+JOIN epg_source ON epg_source.id = epg_channel.epg_source_id
+JOIN epg_match ON epg_match.epg_source_id = epg_channel.epg_source_id AND epg_match.xmltv_id = epg_channel.xmltv_id
+JOIN source ON source.id = epg_match.source_id
+JOIN effective_list ON effective_list.profile_id = :profile_id
+JOIN effective_channel ON effective_channel.list_id = effective_list.list_id
+    AND effective_channel.source_id = epg_match.source_id AND effective_channel.channel_key = epg_match.channel_key
+JOIN channel ON channel.source_id = epg_match.source_id AND channel.key = epg_match.channel_key
+LEFT JOIN provider_group ON provider_group.source_id = channel.source_id AND provider_group.key = channel.group_key
+WHERE epg_channel.id = :epg_channel_id AND channel.removed_at IS NULL
+AND (:shows_adults <> 0 OR (channel.adult_found = 0 AND coalesce(provider_group.adult_found, 0) = 0))
+ORDER BY source.created_at, source.rowid, channel.sort_order;

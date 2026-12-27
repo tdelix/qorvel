@@ -1,0 +1,44 @@
+package io.github.zimbrel.qorvel.tv.profiles
+
+import io.github.zimbrel.qorvel.core.profile.Pin
+import io.github.zimbrel.qorvel.core.profile.PinPass
+import io.github.zimbrel.qorvel.core.profile.ViewerProfile
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * What the profiles take from the app. Each change goes on whatever becomes of the screen, and ends with whether it was made: from a
+ * child's profile, none is without its pass.
+ */
+class ProfilesSource(
+    val all: Flow<List<ViewerProfile>>,
+    /** A child's profile when it is given a PIN. */
+    val create: (name: String, childPin: Pin?, pass: PinPass?) -> Deferred<Boolean>,
+    val rename: (id: String, name: String, pass: PinPass?) -> Deferred<Boolean>,
+    /** Not for the one in use, whose screens are to be left first. */
+    val delete: (id: String, passes: List<PinPass>) -> Deferred<Boolean>,
+    /** Asks for the PIN of a profile. */
+    val pin: (profileId: String) -> PinSource,
+    /** Gives the profile in use its first one. */
+    val createPin: (Pin) -> Deferred<PinPass?>,
+    /** Gives a profile a PIN, whatever it had, with the pass of the one in use when it has one. */
+    val setPin: (id: String, pin: Pin, pass: PinPass?) -> Deferred<Boolean>,
+    /** Takes the PIN of a profile away, with its pass. */
+    val clearPin: (id: String, pass: PinPass?) -> Deferred<Boolean>,
+    /** Sets the highest age of the programmes of a profile that has a PIN, or none. */
+    val cap: (id: String, years: Int?, pass: PinPass?) -> Deferred<Boolean>,
+)
+
+/** What was asked of the profiles. */
+sealed interface Wanted {
+    data class Use(val id: String) : Wanted
+    data class Rename(val profile: ViewerProfile) : Wanted
+    data class Delete(val profile: ViewerProfile) : Wanted
+    data class Add(val isChild: Boolean) : Wanted
+    data object Adults : Wanted
+
+    /** A PIN in place of any other; then [cap], which waits for it, or the same advice for the profiles of [advised]. */
+    data class GivePin(val profile: ViewerProfile, val cap: Int? = null, val advised: List<ViewerProfile> = emptyList()) : Wanted
+    data class ClearPin(val profile: ViewerProfile) : Wanted
+    data class Cap(val profile: ViewerProfile) : Wanted
+}
