@@ -1,0 +1,526 @@
+package io.github.zimbrel.qorvel.desktop
+
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.zimbrel.qorvel.core.db.ShownProgramme
+import io.github.zimbrel.qorvel.core.model.ListGrouping
+import io.github.zimbrel.qorvel.core.overlay.Channel
+import io.github.zimbrel.qorvel.desktop.picture.ComposePicture
+import io.github.zimbrel.qorvel.desktop.picture.PictureView
+import io.github.zimbrel.qorvel.resources.Res
+import io.github.zimbrel.qorvel.resources.desktop_key_warning
+import io.github.zimbrel.qorvel.resources.live_muted
+import io.github.zimbrel.qorvel.tv.live.IdleSource
+import io.github.zimbrel.qorvel.tv.live.IdleStop
+import io.github.zimbrel.qorvel.tv.live.LivePlayback
+import io.github.zimbrel.qorvel.tv.player.PictureOutput
+import io.github.zimbrel.qorvel.tv.profiles.PinSource
+import io.github.zimbrel.qorvel.tv.ui.theme.CadranColors
+import io.github.zimbrel.qorvel.tv.ui.theme.ChosenColors
+import io.github.zimbrel.qorvel.ui.AppRoot
+import io.github.zimbrel.qorvel.ui.BackSteps
+import io.github.zimbrel.qorvel.ui.GuideGapsScreen
+import io.github.zimbrel.qorvel.ui.GuideGapsSource
+import io.github.zimbrel.qorvel.ui.LiveGroup
+import io.github.zimbrel.qorvel.ui.LocalBackSteps
+import io.github.zimbrel.qorvel.ui.LocalChannelLogos
+import io.github.zimbrel.qorvel.ui.LocalDepartures
+import io.github.zimbrel.qorvel.ui.LocalMissingPlayer
+import io.github.zimbrel.qorvel.ui.LocalUiAppColors
+import io.github.zimbrel.qorvel.ui.LocalUiAppFont
+import io.github.zimbrel.qorvel.ui.LocalUiFormats
+import io.github.zimbrel.qorvel.ui.LocalViewerLocale
+import io.github.zimbrel.qorvel.ui.NoSourceScreen
+import io.github.zimbrel.qorvel.ui.OnDeparture
+import io.github.zimbrel.qorvel.ui.OverItsData
+import io.github.zimbrel.qorvel.ui.PlaybackSettings
+import io.github.zimbrel.qorvel.ui.PreparingScreen
+import io.github.zimbrel.qorvel.ui.UiAppTheme
+import io.github.zimbrel.qorvel.ui.UiFormats
+import io.github.zimbrel.qorvel.ui.ViewerLanguage
+import io.github.zimbrel.qorvel.ui.WhoWatchesScreen
+import io.github.zimbrel.qorvel.ui.guide.GuidePlaying
+import io.github.zimbrel.qorvel.ui.guide.GuideScreen
+import io.github.zimbrel.qorvel.ui.guide.GuideSource
+import io.github.zimbrel.qorvel.ui.guide.HeldGuide
+import io.github.zimbrel.qorvel.ui.keys.LocalKeyAim
+import io.github.zimbrel.qorvel.ui.keys.Shortcut
+import io.github.zimbrel.qorvel.ui.live.ChannelListScreen
+import io.github.zimbrel.qorvel.ui.live.ChannelListSource
+import io.github.zimbrel.qorvel.ui.live.HeldChannelList
+import io.github.zimbrel.qorvel.ui.live.IdleWarning
+import io.github.zimbrel.qorvel.ui.live.ListEditing
+import io.github.zimbrel.qorvel.ui.live.ListEdits
+import io.github.zimbrel.qorvel.ui.live.LiveMenu
+import io.github.zimbrel.qorvel.ui.live.LiveScreen
+import io.github.zimbrel.qorvel.ui.live.LiveSession
+import io.github.zimbrel.qorvel.ui.live.MainEntry
+import io.github.zimbrel.qorvel.ui.live.MainFrame
+import io.github.zimbrel.qorvel.ui.live.NoChannel
+import io.github.zimbrel.qorvel.ui.live.ReducedBar
+import io.github.zimbrel.qorvel.ui.live.Touch
+import io.github.zimbrel.qorvel.ui.live.TvPlace
+import io.github.zimbrel.qorvel.ui.live.back
+import io.github.zimbrel.qorvel.ui.live.isSideways
+import io.github.zimbrel.qorvel.ui.live.programmeProgress
+import io.github.zimbrel.qorvel.ui.live.tvPlace
+import io.github.zimbrel.qorvel.ui.movies.HeldMovies
+import io.github.zimbrel.qorvel.ui.movies.LocalMoviePosters
+import io.github.zimbrel.qorvel.ui.movies.isMovieWhole
+import io.github.zimbrel.qorvel.ui.movies.showsMovies
+import io.github.zimbrel.qorvel.ui.playingLogo
+import io.github.zimbrel.qorvel.ui.rememberWindowSizeClass
+import io.github.zimbrel.qorvel.ui.reminders.DueReminders
+import io.github.zimbrel.qorvel.ui.reminders.ReminderSource
+import io.github.zimbrel.qorvel.ui.reminders.ToldReminders
+import io.github.zimbrel.qorvel.ui.search.HeldSearch
+import io.github.zimbrel.qorvel.ui.search.SearchMovies
+import io.github.zimbrel.qorvel.ui.search.SearchScreen
+import io.github.zimbrel.qorvel.ui.search.SearchSource
+import io.github.zimbrel.qorvel.ui.settings.InputHelp
+import io.github.zimbrel.qorvel.ui.settings.OfferedLanguage
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.stringResource
+
+/** How long a channel or a movie that opens again is waited for before the window leaves the fullscreen. */
+private val REOPENED_WITHIN = 1.seconds
+
+/** The places of a profile that is shown no movie. */
+private val WITHOUT_MOVIES = MainEntry.entries - MainEntry.MOVIES
+
+/** What the key for Back closes: the last thing opened on the screen, first. On the thread of the windows. */
+class DesktopBack {
+    private val steps = mutableListOf<() -> Unit>()
+
+    /** False when nothing is left to go back from. */
+    fun back(): Boolean {
+        steps.lastOrNull()?.invoke() ?: return false
+        return true
+    }
+
+    /** While [isOpen], Back does [action], before whatever asked for it earlier. */
+    @Composable
+    internal fun On(isOpen: Boolean = true, action: () -> Unit) {
+        val latest by rememberUpdatedState(action)
+        if (isOpen) DisposableEffect(Unit) {
+            val step = { latest() }
+            steps += step
+            onDispose { steps -= step }
+        }
+    }
+}
+
+/**
+ * All the window shows, in the colours and the language of the profile in use, and made again for another profile, with or without its adult
+ * channels, or under another rating cap: a list, the guide or a search may hold what the viewer is not to see any more.
+ *
+ * @param onFullscreen whether the picture is to have the whole screen.
+ */
+@Composable
+internal fun DesktopRoot(session: DesktopSession, back: DesktopBack, onFullscreen: (Boolean) -> Unit = {}) {
+    val viewer = session.data.viewers.current.collectAsState().value
+    val nobody = session.data.viewers.nobody.collectAsState().value
+    val profile = viewer?.profile
+    // The place alone is kept: it names nothing.
+    val entry = remember { mutableStateOf(MainEntry.TV) }
+    val steps = remember { BackSteps() }
+    val keys = remember { KeyActions().apply { on = { if (it == Shortcut.BACK) back.back() } } }
+    back.On(steps.isOpen) { steps.back() }
+    UiAppTheme(ChosenColors.of(profile?.accent, profile?.background)) {
+        ViewerLanguage(profile?.uiLanguage, listOf(session.deviceLocale)) { locale ->
+            CompositionLocalProvider(
+                LocalUiFormats provides remember(locale) { UiFormats(locale) },
+                LocalBackSteps provides steps, LocalDepartures provides session.playing.departures,
+            ) {
+                Keys(keys, Modifier.background(LocalUiAppColors.current.background).toldTouches(session.playing)) {
+                    val accent = LocalUiAppColors.current.accent
+                    val aim = LocalKeyAim.current
+                    CompositionLocalProvider(LocalIndication provides remember(accent, aim) { FocusMark(accent, aim) }) {
+                        OverItsData(session.data) {
+                            if (nobody != null) WhoWatchesScreen(session.data.viewers, onAnswered = {})
+                            else key(profile?.id, viewer?.adults, profile?.ratingCap) { Screens(session, back, entry, keys, onFullscreen) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A mouse that moves over the window is somebody who is there. */
+private fun Modifier.toldTouches(playing: DesktopPlaying) = pointerInput(playing) {
+    awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); playing.touches.touch() } }
+}
+
+/** The menu, and in it the live TV, the guide, the movies, the search and the settings. */
+@Composable
+private fun Screens(session: DesktopSession, back: DesktopBack, place: MutableState<MainEntry>, keys: KeyActions, onFullscreen: (Boolean) -> Unit) {
+    val data = session.data
+    val playing = session.playing
+    var entry by place
+    var addsSource by remember { mutableStateOf(false) }
+    // Each time they are asked for, the settings open on the page of the keys; 0 once another place is.
+    var keysAsked by remember { mutableIntStateOf(0) }
+    val open = { to: MainEntry -> entry = to; addsSource = false; keysAsked = 0 }
+    val addSource = { data.sourceFlow.edit(); addsSource = true; entry = MainEntry.SETTINGS }
+    val steps = remember { BackSteps() }
+    val front by session.inFront.collectAsState()
+    val guide = remember { HeldGuide() }
+    val search = remember { HeldSearch() }
+    val told = remember { ToldReminders() }
+    val movies = remember { HeldMovies() }
+    val movieSource = remember(data) { data.viewers.current.value?.takeIf(::showsMovies)?.let(data.movieData::shownTo) }
+    val entries = if (movieSource == null) WITHOUT_MOVIES else MainEntry.entries
+    val movie by playing.movie.opened.collectAsState()
+    if (movieSource == null && entry == MainEntry.MOVIES) entry = MainEntry.TV
+    OneAtATime(playing, entry)
+    // Back closes what is over the entry, then goes to the TV; from the TV it is the live screen's own.
+    back.On(entry != MainEntry.TV) {
+        val leaves = !steps.back() && when (entry) {
+            MainEntry.GUIDE -> guide.back()
+            MainEntry.SEARCH -> search.back()
+            else -> true
+        }
+        if (leaves) open(MainEntry.TV)
+    }
+    // Held here, above what the size of the window and the fullscreen lay out again.
+    val list = remember { HeldChannelList() }
+    val aim = LocalKeyAim.current
+    val opened by playing.live.opened.collectAsState()
+    val touch = opened?.touch?.collectAsState()
+    // Read once for all: the picture is there as soon as the TV is gone back to.
+    val groups by remember(data) { data.liveGroups() }.collectAsState(null)
+    opened?.let { Zaps(session, it, list) }
+    val scope = rememberCoroutineScope()
+    val pin = remember(data) { session.pin() }
+    val editing = remember(data) { ListEditing(data.hiddenItems(), ListEdits(scope, data::organize), data::correctionsOf, pin) }
+    OnDeparture {
+        editing.edits.leave()
+        list.endArranging()
+    }
+    val isSideways = entry == MainEntry.TV && groups?.any { it.channels.isNotEmpty() } == true && rememberWindowSizeClass().isSideways
+    val wantsMovieAlone = movie?.fullscreen?.collectAsState()?.value == true
+    val isAlone = if (entry == MainEntry.MOVIES) wantsMovieAlone else entry == MainEntry.TV && touch?.value?.fullscreen == true
+    // As of this picture of the window: what opens again may be there before what follows runs, which then knows nothing of its fullscreen yet.
+    val opensAgain = opened == null && entry == MainEntry.TV || entry == MainEntry.MOVIES && movie == null && playing.movie.isLeft
+    // While the window is minimised, or what it showed opens again, it stays as it is.
+    LaunchedEffect(isAlone, front, opened == null, movie == null) {
+        if (!front) return@LaunchedEffect
+        if (opensAgain) delay(REOPENED_WITHIN)
+        onFullscreen(isAlone)
+        // The list came back without what the keys were on.
+        if (!isAlone && entry == MainEntry.TV && aim.isOn) list.aimAtPlaying()
+    }
+    DisposableEffect(keys) {
+        keys.place = { place.value }
+        keys.enter = {
+            when (place.value) {
+                MainEntry.TV -> playing.live.session?.touch?.value?.fullscreen == false && true.also { list.aimAtPlaying() }
+                MainEntry.GUIDE -> true.also { guide.aimAtPlaying() }
+                else -> false
+            }
+        }
+        keys.on = { shortcut ->
+            when (shortcut) {
+                Shortcut.BACK -> back.back()
+                Shortcut.PAUSE -> playing.movie.session?.toggle() ?: playing.live.session?.togglePause()
+                Shortcut.NOW -> guide.goToNow()
+                Shortcut.MUTE -> playing.toggleSound()
+                Shortcut.HELP -> { val times = keysAsked; open(MainEntry.SETTINGS); keysAsked = times + 1 }
+                Shortcut.GUIDE -> open(MainEntry.GUIDE)
+                Shortcut.SEARCH -> open(MainEntry.SEARCH)
+                Shortcut.LIST -> {
+                    playing.live.session?.touched(Touch.LEAVE_FULLSCREEN)
+                    open(MainEntry.TV)
+                    aim.isOn = true
+                    list.aimAtPlaying()
+                }
+                Shortcut.FULLSCREEN -> playing.movie.session?.let { it.showWhole(!it.fullscreen.value) } ?: playing.live.session?.let { live ->
+                    if (place.value == MainEntry.TV) live.toggleFullscreen() else live.touched(Touch.ENTER_FULLSCREEN)
+                    open(MainEntry.TV)
+                }
+            }
+        }
+        onDispose { keys.enter = { false } }
+    }
+    val isWhole = when {
+        isSideways -> !list.isArranging
+        entry == MainEntry.MOVIES -> isMovieWhole(movie)
+        else -> isAlone
+    }
+    MainFrame(
+        selected = entry,
+        onSelect = open,
+        entries = entries,
+        isFullscreen = front && isWhole,
+        // The guide shows what plays itself, with its picture. The channel stopped for the movies is a click away all the same.
+        reduced = playing.live.last?.takeIf { front && (entry == MainEntry.MOVIES && !isWhole || opened != null && entry != MainEntry.GUIDE) }?.let { channel -> { Reduced(session, channel, onOpen = { open(MainEntry.TV) }) } },
+    ) {
+        CompositionLocalProvider(
+            LocalBackSteps provides steps, LocalMissingPlayer provides remember(opened, movie) { playing.missingPlayer },
+            LocalChannelLogos provides session.logos, LocalMoviePosters provides session.posters,
+        ) {
+            Column {
+                KeyWarning(session, isInSettings = entry == MainEntry.SETTINGS, plays = opened != null || movie != null)
+                if (!front) return@Column
+                when (entry) {
+                    MainEntry.TV -> TvPage(session, back, groups, list, editing, LiveMenu(entries, open), isSideways, addSource)
+                    MainEntry.GUIDE -> GuidePage(session, guide, list.state.ranking, onOpen = { open(MainEntry.TV) })
+                    MainEntry.SEARCH -> SearchPage(
+                        session, search, list, onOpen = { open(MainEntry.TV) },
+                        movies = remember(movieSource) { movieSource?.let { SearchMovies(it.finder(), { found -> movies.open(found); open(MainEntry.MOVIES) }, { open(MainEntry.MOVIES) }) } },
+                    )
+                    MainEntry.SETTINGS -> key(keysAsked) {
+                        AppRoot(
+                            data, startOnForm = addsSource, editing = editing,
+                            playback = remember(data) { PlaybackSettings(data, hasSmallWindow = false, pin, offersTracks = true) }, offersProfiles = true,
+                            languages = remember { OfferedLanguage.all() }, help = InputHelp.KEYS, startOnHelp = keysAsked > 0,
+                        )
+                    }
+                    MainEntry.MOVIES -> movieSource?.let { MoviesPage(playing, it, movies, addSource) }
+                }
+            }
+        }
+    }
+    if (front) {
+        Due(session, told, list, onOpen = { open(MainEntry.TV) })
+        Idle(session, told)
+        MovieIdle(session, told)
+    }
+}
+
+/** Where the key is, when that is a file: said at the first launch until a channel plays, then in the settings alone. */
+@Composable
+private fun KeyWarning(session: DesktopSession, isInSettings: Boolean, plays: Boolean) {
+    val place by session.key.place.collectAsState()
+    if (place != KeyPlace.FILE) return
+    val isFirst = session.keyNotice.due && !plays
+    if (!isInSettings && !isFirst) return
+    BasicText(
+        stringResource(Res.string.desktop_key_warning),
+        style = TextStyle(color = CadranColors.TextSecondary, fontSize = 12.sp, fontFamily = LocalUiAppFont.current),
+        modifier = Modifier.fillMaxWidth().background(CadranColors.Surface).padding(horizontal = 16.dp, vertical = 6.dp),
+    )
+    if (session.keyNotice.due) LaunchedEffect(Unit) { withContext(Dispatchers.IO) { session.keyNotice.shown() } }
+}
+
+/** Keeps the next and the previous channels those of the group the channel was launched from, as the lists are made again. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@Composable
+private fun Zaps(session: DesktopSession, live: LiveSession<Channel>, list: HeldChannelList) {
+    LaunchedEffect(session, live) {
+        val zaps = session.playing.zaps
+        fun grouping() = zaps.guideGrouping ?: list.state.ranking
+        val read = snapshotFlow { grouping() }.flatMapLatest { own -> session.data.liveGroups(own).map { own to it } }
+        combine(read, snapshotFlow { zaps.launches }, live.state.map { it.channel }.distinctUntilChanged()) { it, _, _ -> it }.collect { (own, groups) ->
+            // Launched since from groups that are not read yet: they come next.
+            if (groups != null && own == grouping()) session.playing.live.regroup(zaps.of(groups, live.state.value.channel))
+        }
+    }
+}
+
+/** Stops what plays once nobody touched the window for as long as the settings say, over any entry. */
+@Composable
+private fun Idle(session: DesktopSession, told: ToldReminders) {
+    val live = session.playing.live.opened.collectAsState().value ?: return
+    val idle = remember(live) { IdleStop(IdleSource(session.data.idleStop(), session.playing.touches) { told.isTelling }, live.state, live.playback) }
+    LaunchedEffect(idle) { idle.run { session.playing.leave() } }
+    idle.left?.let { IdleWarning(it, idle::touch) }
+}
+
+/** The reminders over any entry, the picture in fullscreen included. */
+@Composable
+private fun Due(session: DesktopSession, told: ToldReminders, list: HeldChannelList, onOpen: () -> Unit) {
+    val live by session.playing.live.opened.collectAsState()
+    val state = live?.state?.collectAsState()?.value
+    val language = LocalViewerLocale.current.language
+    DueReminders(
+        remember(session, language) { ReminderSource(session.data, language) }, told, { session.data.effectiveList(list.state.ranking) },
+        // Paused, nobody watches it.
+        live = state?.takeIf { it.replay == null && !it.paused }?.channel,
+        onWatch = { channel, group -> session.playing.zaps.launchedInList(list.state.open); session.playing.watch(channel, group); onOpen() },
+    )
+}
+
+/** How the PIN of the profile in use is asked for: the screens are made again for another one. */
+private fun DesktopSession.pin(): PinSource? = data.viewers.current.value?.let { data.viewers.pin(it.profile.id) }
+
+/** The channel that plays, under another screen. */
+@Composable
+private fun Reduced(session: DesktopSession, channel: Channel, onOpen: () -> Unit) {
+    val known = session.playing.live.nameOf(channel)
+    val read by produceState("", channel, known.isEmpty()) {
+        if (known.isEmpty()) session.data.effectiveList(ListGrouping.COUNTRY).collect { value = it?.channels?.get(channel)?.let { own -> own.name.ifBlank { own.number.toString() } }.orEmpty() }
+    }
+    val isMuted by session.playing.isMuted.collectAsState()
+    val plays = session.playing.live.opened.collectAsState().value != null
+    // What is heard under the other screens has no picture to say it over.
+    ReducedBar(listOfNotNull(known.ifEmpty { read }, if (isMuted && plays) soundOffText() else null).joinToString(" · "), onOpen)
+}
+
+/** The picture of what plays, black before the first one and where a programme is not to be seen: the last picture may be one of it. */
+@Composable
+private fun DesktopVideo(playing: DesktopPlaying, modifier: Modifier) {
+    val playback = playing.live.opened.collectAsState().value?.playback?.collectAsState()?.value
+    Picture(playing.live::bind, playing.live::unbind, modifier, playing.isMuted, isShown = playback !is LivePlayback.Blocked)
+}
+
+/** A picture, black before the first one: given by [bind] to what draws on it, and taken back by [unbind] as it goes. Over it, whether the sound [isMuted]. */
+@Composable
+internal fun Picture(bind: (owner: Any, PictureOutput) -> Unit, unbind: (owner: Any) -> Unit, modifier: Modifier, isMuted: StateFlow<Boolean>, isShown: Boolean = true) {
+    val picture = remember { ComposePicture() }
+    DisposableEffect(Unit) {
+        bind(picture, picture)
+        onDispose {
+            unbind(picture)
+            picture.close()
+        }
+    }
+    Box(modifier.background(Color.Black)) {
+        if (isShown) PictureView(picture, Modifier.fillMaxSize())
+        if (isMuted.collectAsState().value) SoundOff(Modifier.align(Alignment.TopEnd))
+    }
+}
+
+/** Why nothing is heard, for as long as it is so, with the key that gives the sound back. */
+@Composable
+private fun SoundOff(modifier: Modifier) = BasicText(
+    "${soundOffText()} (${Shortcut.MUTE.character?.uppercase()})",
+    modifier.padding(12.dp).background(CadranColors.Banner.copy(alpha = 0.85f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+    style = TextStyle(color = CadranColors.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = LocalUiAppFont.current),
+)
+
+@Composable
+private fun soundOffText(): String = stringResource(Res.string.live_muted)
+
+@Composable
+private fun GuidePage(session: DesktopSession, held: HeldGuide, grouping: ListGrouping, onOpen: () -> Unit) {
+    val playing = session.playing
+    val live by playing.live.opened.collectAsState()
+    val language = LocalViewerLocale.current.language
+    val source = remember(session, language) { GuideSource(session.data, language) }
+    val shown = remember(live) { live?.let { GuidePlaying(it, { modifier -> DesktopVideo(playing, modifier) }, onOpen) } }
+    GuideScreen(
+        source, held, grouping, shown,
+        onWatch = { channel, group -> playing.zaps.launchedInGuide(grouping, group.key); playing.watch(channel, group.channels) },
+        onReplay = { channel, replay, group -> playing.zaps.launchedInGuide(grouping, group.key); playing.watch(channel, replay, group.channels) },
+        gaps = { onClose -> GuideGapsScreen(remember { GuideGapsSource(session.data) }, onClose, pin = remember { session.pin() }) },
+    )
+}
+
+@Composable
+private fun SearchPage(session: DesktopSession, held: HeldSearch, list: HeldChannelList, onOpen: () -> Unit, movies: SearchMovies?) {
+    val playing = session.playing
+    val language = LocalViewerLocale.current.language
+    val source = remember(session, language) { SearchSource(session.data, language) }
+    SearchScreen(
+        source, held,
+        onWatch = { channel, group -> playing.zaps.launchedInList(list.state.open); playing.watch(channel, group); onOpen() },
+        onReplay = { channel, replay, group -> playing.zaps.launchedInList(list.state.open); playing.watch(channel, replay, group); onOpen() },
+        movies = movies,
+    )
+}
+
+@Composable
+private fun TvPage(session: DesktopSession, back: DesktopBack, groups: List<LiveGroup>?, list: HeldChannelList, editing: ListEditing, menu: LiveMenu, isSideways: Boolean, onAdd: () -> Unit) {
+    val data = session.data
+    val hasSources by produceState(false, data) { data.sourceManager.kept.collect { value = it?.sources?.isNotEmpty() == true } }
+    val hidesAdults by remember(data) { data.hidesAdults() }.collectAsState(false)
+    val hidden by remember(data) { data.hiddenItems() }.collectAsState(emptyList())
+    when (tvPlace(groups, hasSources, hidden.isNotEmpty(), hidesAdults, isPlaying = session.playing.live.session != null)) {
+        TvPlace.PREPARING -> PreparingScreen()
+        TvPlace.NO_SOURCE -> NoSourceScreen(onAdd)
+        TvPlace.ALL_HIDDEN -> {
+            back.On(list.showsHidden || list.isArranging) { list.putAway() }
+            val language = LocalViewerLocale.current.language
+            ChannelListScreen(remember(data, language) { ChannelListSource(data, language) }, null, {}, { _, _ -> }, editing, held = list)
+        }
+        TvPlace.ADULTS_ALONE -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { NoChannel() }
+        TvPlace.CHANNELS -> Live(session, back, groups.orEmpty(), list, editing, menu, isSideways)
+    }
+}
+
+/** The channel, and its list beside it where the window is wide enough: the one watched last, or the first of the list. */
+@Composable
+private fun Live(session: DesktopSession, back: DesktopBack, groups: List<LiveGroup>, held: HeldChannelList, editing: ListEditing, menu: LiveMenu, isSideways: Boolean) {
+    val data = session.data
+    val playing = session.playing
+    val live = playing.live
+    val names = remember(groups) { groups.flatMap { it.channels }.associate { it.channel to it.name } }
+    live.names = names
+    val isNew = live.last == null && live.session == null
+    var watched by remember(isNew) { mutableStateOf<List<Channel>?>(null) }
+    LaunchedEffect(isNew) { if (isNew) watched = data.lastWatched() }
+    val before = if (isNew) watched ?: return PreparingScreen() else emptyList()
+    val start = live.last ?: before.firstOrNull { it in names }
+    val own = groups.firstOrNull { g -> g.channels.any { it.channel == start } } ?: groups.firstOrNull { it.channels.isNotEmpty() }
+    val channels = remember(own) { own?.channels.orEmpty().map { it.channel } }
+    val opened by live.opened.collectAsState()
+    val shown = remember(live, channels.firstOrNull(), opened == null) {
+        live.session ?: (start ?: channels.firstOrNull())?.takeIf { session.inFront.value }?.let { live.open(it, channels) }
+    } ?: return
+    val language = LocalViewerLocale.current.language
+    val source = remember(data, language) { ChannelListSource(data, language) }
+    val launched = { playing.zaps.launchedInList(held.state.open) }
+    back.On { shown.back(held, isSideways) }
+    // Gone with this screen, or the window minimised: no provider is asked for a programme nobody looks at.
+    LaunchedEffect(data) { data.whileProgrammesShown() }
+    val state by shown.state.collectAsState()
+    val onAir by produceState<ShownProgramme?>(null, state.channel, language) { data.onAir(state.channel, language).collect { value = it.current } }
+    LiveScreen(
+        shown, channels, { live.nameOf(it) }, { modifier -> DesktopVideo(playing, modifier) },
+        logo = { playingLogo(it, live.nameOf(it)) },
+        programme = { if (it == state.channel) onAir?.title else null },
+        pin = editing.pin,
+        menu = menu,
+        progress = { programmeProgress(onAir?.start, onAir?.stop, data.clock) },
+        listAlone = held.isArranging,
+        list = { modifier ->
+            ChannelListScreen(source, state.channel, { launched(); playing.playsNow(); shown.tune(it) }, { channel, replay -> launched(); shown.tuneReplay(channel, replay) }, editing, modifier, held, rankingsOnOneLine = isSideways, onWhole = { shown.touched(Touch.ENTER_FULLSCREEN) })
+        },
+    )
+}

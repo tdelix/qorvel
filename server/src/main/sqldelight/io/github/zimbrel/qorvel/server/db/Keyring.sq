@@ -1,0 +1,41 @@
+-- Every version of the keyring is kept: a device restored from the words checks the chain from the first version.
+-- A version that a recovery put aside stays in the table, no longer served; the number of a version may then come back.
+CREATE TABLE keyring (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    vault TEXT NOT NULL REFERENCES vaults (id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    bytes BLOB NOT NULL,
+    hash BLOB NOT NULL,
+    served INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    -- 1 when it came with the recovery token, or as the first of its vault: whoever has the 24 words starts from the last of these.
+    from_words INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX keyring_vault_version ON keyring (vault, version);
+
+-- Of the versions served, one of each number.
+CREATE UNIQUE INDEX keyring_served_version ON keyring (vault, version) WHERE served = 1;
+
+insertKeyring:
+INSERT INTO keyring (vault, version, bytes, hash, served, created_at, from_words) VALUES (?, ?, ?, ?, 1, ?, ?);
+
+keyringInForce:
+SELECT version, bytes, hash FROM keyring WHERE vault = ? AND served = 1 ORDER BY version DESC, id DESC LIMIT 1;
+
+keyringVersion:
+SELECT bytes FROM keyring WHERE vault = ? AND version = ? AND served = 1 ORDER BY id DESC LIMIT 1;
+
+setAsideAbove:
+UPDATE keyring SET served = 0 WHERE vault = ? AND version > ?;
+
+-- None for a vault whose keyrings are all older than the column.
+lastFromWords:
+SELECT version FROM keyring WHERE vault = ? AND served = 1 AND from_words = 1 ORDER BY version DESC LIMIT 1;
+
+countKeyrings:
+SELECT COUNT(*) FROM keyring WHERE vault = ?;
+
+-- One that was set aside is not served again, and takes no room.
+keyringBytes:
+SELECT COALESCE(SUM(LENGTH(bytes)), 0) FROM keyring WHERE vault = ? AND served = 1;

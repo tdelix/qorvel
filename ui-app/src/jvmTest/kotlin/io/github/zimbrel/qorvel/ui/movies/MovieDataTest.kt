@@ -1,0 +1,232 @@
+package io.github.zimbrel.qorvel.ui.movies
+
+import io.github.zimbrel.qorvel.core.db.MoviesHeld
+import io.github.zimbrel.qorvel.core.profile.Pin
+import io.github.zimbrel.qorvel.core.search.SearchQuery
+import io.github.zimbrel.qorvel.core.sources.SourceSecrets
+import io.github.zimbrel.qorvel.tv.sources.MovieUnavailable
+import io.github.zimbrel.qorvel.ui.TestAppData
+import io.github.zimbrel.qorvel.ui.Viewer
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+
+/** The movies on the data of the apps, over a fictive panel. */
+class MovieDataTest {
+    private val support = TestAppData()
+    private val data get() = support.data
+    private val panel = MoviePanel()
+
+    @AfterTest
+    fun stop() {
+        support.close()
+        panel.close()
+    }
+
+    private fun test(body: suspend CoroutineScope.() -> Unit) = runBlocking { withTimeout(60_000) { body() } }
+
+    private suspend fun add(of: MoviePanel = panel, name: String = "Panel"): String {
+        val resolved = of.source.resolve()
+        return data.sources.await().add(name, resolved.addresses.single(), resolved.secrets)
+    }
+
+    private suspend fun viewer(): Viewer = data.viewers.id().let { checkNotNull(data.viewers.current.value) }
+
+    private suspend fun movies(): MoviesSource = data.movieData.shownTo(viewer())
+
+    private suspend fun MoviesSource.whole(): MoviesShown = shown.first { it.notice != MoviesNotice.LOADING && it.notice != MoviesNotice.COMING }
+
+    private suspend fun MoviesSource.titles(first: Int? = null) = whole().categories.associate { it.name to inCategory(it, first).map(MovieTitle::title) }
+
+    private suspend fun MoviesSource.one(title: String): MovieTitle = whole().categories.flatMap { inCategory(it, null) }.first { it.title == title }
+
+    @Test
+    fun theCatalogueIsReadOnceWhenItIsWatchedWithoutWhatIsForAdults() = test {
+        add()
+        assertEquals(emptyList(), panel.moviesAsked(), "nothing is asked before the movies are opened")
+        assertEquals(mapOf("Action" to listOf("Beta Road", "Alpha Road"), "Drama" to listOf("Delta"), null to listOf("Epsilon")), movies().titles())
+        assertEquals(mapOf("Action" to 1, "Drama" to 1, null to 1), movies().titles(first = 1).mapValues { it.value.size }, "the first ones of a category left out are not all of it")
+        assertEquals(listOf("get_vod_categories", "get_vod_streams"), panel.moviesAsked())
+    }
+
+    @Test
+    fun theAdultOnesAreShownWithThePinAndAProfileWithAnAgeCapIsShownNone() = test {
+        add()
+        val id = data.viewers.id()
+        val hidden = movies().one("Alpha Road").let { MovieTitle(it.sourceId, checkNotNull(data.movies.await().movie(it.sourceId, "2003"))) }
+        assertFalse(data.movieData.isOrdinary(hidden))
+        assertTrue(data.movieData.isOrdinary(movies().one("Delta")))
+        assertFailsWith<MovieUnavailable> { data.movieData.player(viewer(), hidden.sourceId).itemOf(hidden.entry, 0) }
+
+        val pass = assertNotNull(data.viewers.createPin(checkNotNull(Pin.of("1234"))).await())
+        data.viewers.showAdults(pass)
+        assertEquals(setOf("Action", "XXX", "Drama", null), movies().titles().keys)
+
+        assertTrue(data.viewers.source.cap(id, 16, pass).await())
+        val capped = movies()
+        assertEquals(MoviesShown(emptyList(), MoviesNotice.EMPTY), capped.shown.first())
+        assertNull(capped.finder()(checkNotNull(SearchQuery.of("road")), 20))
+        assertFailsWith<MovieUnavailable> { data.movieData.player(viewer(), hidden.sourceId).itemOf(hidden.entry, 0) }
+    }
+
+    @Test
+    fun aListHasNoMoviesAndSeveralPanelsAreNamed() = test {
+        assertEquals(MoviesShown(emptyList(), MoviesNotice.UNSUPPORTED), movies().shown.first())
+        data.sources.await().add("List", null, SourceSecrets.M3u("http://list.invalid/a.m3u"))
+        assertEquals(MoviesShown(emptyList(), MoviesNotice.UNSUPPORTED), movies().shown.first())
+        MoviePanel().use { other ->
+            add()
+            assertEquals(setOf<String?>(null), movies().whole().categories.map { it.source }.toSet())
+            add(other, "Other")
+            assertEquals(setOf<String?>("Panel", "Other"), movies().whole().categories.map { it.source }.toSet())
+        }
+    }
+
+    @Test
+    fun whatCannotBeReadSaysSo() = test {
+        add()
+        panel.answers["get_vod_streams"] = null
+        assertEquals(MoviesNotice.FAILED, movies().whole().notice)
+    }
+
+    @Test
+    fun nothingIsAskedWhileSomethingPlays() = test {
+        add()
+        val playing = launch(start = CoroutineStart.UNDISPATCHED) { data.whilePlaying() }
+        val read = async { movies().whole() }
+        delay(500)
+        assertEquals(emptyList(), panel.moviesAsked())
+        playing.cancel()
+        assertNull(read.await().notice)
+    }
+
+    /** The connection of a channel, as an engine holds it, on a server slow to close it. */
+    private fun openStream(): () -> Unit = data.streamGate.ticket().let { ticket -> data.streamGate.enter(ticket); { data.streamGate.leave(ticket) } }
+
+    @Test
+    fun nothingIsAskedWhileTheStreamBeforeCloses() = test {
+        add()
+        val close = openStream()
+        val playing = launch(start = CoroutineStart.UNDISPATCHED) { data.whilePlaying() }
+        playing.cancel()
+        val read = async { movies().whole() }
+        delay(1_000)
+        assertEquals(emptyList(), panel.asked.toList(), "beside the stream")
+        assertFalse(read.isCompleted)
+        close()
+        assertNull(read.await().notice)
+    }
+
+    @Test
+    fun beyondTheWaitTheScreenIsToldAndNothingIsAskedUntilItAsksAgain() = test {
+        add()
+        val close = openStream()
+        assertEquals(MoviesNotice.FAILED, movies().whole().notice)
+        assertEquals(emptyList(), panel.moviesAsked())
+        close()
+        val source = movies()
+        val movie = source.one("Alpha Road")
+
+        val closeAgain = openStream()
+        assertNull(source.detailsOf(movie))
+        assertFalse("get_vod_info" in panel.asked)
+        closeAgain()
+        assertEquals("A fictive story.", source.detailsOf(movie)?.summary, "no rest for what was not sent")
+    }
+
+    @Test
+    fun theDetailsAreAskedOnceForAMovieAndTellNothingWhereTheProviderDoesNot() = test {
+        add()
+        val source = movies()
+        val movie = source.one("Alpha Road")
+        val told = assertNotNull(source.detailsOf(movie))
+        assertEquals("A fictive story.", told.summary)
+        assertEquals(112.minutes, told.duration)
+        assertEquals(2019, told.year)
+        source.detailsOf(movie)
+        assertEquals(1, panel.asked.count { it == "get_vod_info" })
+        assertEquals(6_720_000L, data.movieData.player(viewer(), movie.sourceId).announcedOf(movie.entry), "known without a request")
+        assertEquals(1, panel.asked.count { it == "get_vod_info" })
+    }
+
+    @Test
+    fun aMovieIsFoundByItsNameWithoutARequestAndNotOneThatIsHidden() = test {
+        add()
+        val query = checkNotNull(SearchQuery.of("road"))
+        assertEquals(FoundMovies(emptyList(), isRead = false), movies().finder()(query, 20), "never read")
+        movies().whole()
+        val asked = panel.asked.size
+        assertEquals(listOf("Alpha Road", "Beta Road"), assertNotNull(movies().finder()(query, 20)).movies.map { it.title }.sorted())
+        assertEquals(asked, panel.asked.size)
+    }
+
+    @Test
+    fun whereAMovieWasStoppedComesBackFirstAndGoesWithItsEnd() = test {
+        val id = add()
+        val source = movies()
+        val alpha = source.one("Alpha Road")
+        val delta = source.one("Delta")
+        val player = data.movieData.player(viewer(), id)
+        player.keep(alpha.entry, 600_000, 6_720_000)
+        delay(5)
+        player.keep(delta.entry, 1_200_000, null)
+        assertEquals(listOf("Delta", "Alpha Road"), source.begun.first().map { it.movie.title })
+        assertEquals(600_000L, source.begun.first().last().resume.positionMs)
+        player.seen(delta.entry)
+        assertEquals(listOf("Alpha Road"), source.begun.first { it.size == 1 }.map { it.movie.title })
+    }
+
+    @Test
+    fun theAddressIsComposedOnceTheRefreshesHaveGivenWay() = test {
+        val id = add()
+        val movie = movies().one("Alpha Road")
+        val player = data.movieData.player(viewer(), id)
+        val item = async { player.itemOf(movie.entry, 90_000) }
+        delay(300)
+        assertFalse(item.isCompleted, "not before what plays has the connections")
+        val playing = launch { data.whilePlaying() }
+        val prepared = item.await()
+        assertTrue(prepared.url.endsWith("/2001.mkv"))
+        assertEquals(90_000L, prepared.startMs)
+        assertTrue(prepared.isRecording && prepared.isMovable)
+        playing.cancel()
+    }
+
+    @Test
+    fun aRefreshTheViewerAsksForHasTheMoviesReadAgain() = test {
+        val id = add()
+        movies().whole()
+        data.sourceManager.refreshSource(id, null).await()
+        assertEquals(MoviesHeld.Whole(null), data.movies.await().held(id))
+    }
+
+    @Test
+    fun theNoticeTellsWhatIsMissing() {
+        val whole = CatalogueState(MoviesHeld.Whole(Instant.fromEpochMilliseconds(0)), MoviesLoad.LOADED)
+        fun reading(held: MoviesHeld) = CatalogueState(held, end = null)
+        fun failed(held: MoviesHeld) = CatalogueState(held, MoviesLoad.FAILED)
+        assertEquals(MoviesNotice.LOADING, noticeOf(listOf(reading(MoviesHeld.Nothing)), isAnyShown = false))
+        assertEquals(MoviesNotice.COMING, noticeOf(listOf(whole, reading(MoviesHeld.Part)), isAnyShown = true))
+        assertNull(noticeOf(listOf(reading(whole.held)), isAnyShown = true), "one that is whole is read again without a word")
+        assertNull(noticeOf(listOf(failed(whole.held)), isAnyShown = true))
+        assertEquals(MoviesNotice.FAILED, noticeOf(listOf(failed(MoviesHeld.Nothing)), isAnyShown = false))
+        assertEquals(MoviesNotice.REST_FAILED, noticeOf(listOf(whole, failed(MoviesHeld.Nothing)), isAnyShown = true))
+        assertEquals(MoviesNotice.EMPTY, noticeOf(listOf(whole), isAnyShown = false))
+        assertEquals(MoviesNotice.UNSUPPORTED, noticeOf(listOf(CatalogueState(MoviesHeld.Nothing, MoviesLoad.UNSUPPORTED)), isAnyShown = false))
+    }
+}
