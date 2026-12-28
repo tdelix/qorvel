@@ -1,0 +1,38 @@
+-- Version 34 to 35: what the movies and the series are sorted by. The catalogues that are kept show as before, by name: nothing of it is known
+-- of them until they are read again.
+
+ALTER TABLE movie ADD COLUMN added_at INTEGER;
+ALTER TABLE movie ADD COLUMN year INTEGER;
+ALTER TABLE movie ADD COLUMN rating REAL;
+ALTER TABLE movie ADD COLUMN sort_order INTEGER;
+ALTER TABLE movie ADD COLUMN sort_name TEXT;
+
+ALTER TABLE movie_import ADD COLUMN added_at INTEGER;
+ALTER TABLE movie_import ADD COLUMN year INTEGER;
+ALTER TABLE movie_import ADD COLUMN rating REAL;
+ALTER TABLE movie_import ADD COLUMN sort_order INTEGER;
+ALTER TABLE movie_import ADD COLUMN sort_name TEXT;
+
+ALTER TABLE series ADD COLUMN added_at INTEGER;
+ALTER TABLE series ADD COLUMN year INTEGER;
+ALTER TABLE series ADD COLUMN rating REAL;
+ALTER TABLE series ADD COLUMN sort_order INTEGER;
+ALTER TABLE series ADD COLUMN sort_name TEXT;
+
+ALTER TABLE series_import ADD COLUMN added_at INTEGER;
+ALTER TABLE series_import ADD COLUMN year INTEGER;
+ALTER TABLE series_import ADD COLUMN rating REAL;
+ALTER TABLE series_import ADD COLUMN sort_order INTEGER;
+ALTER TABLE series_import ADD COLUMN sort_name TEXT;
+
+-- By the name that is compared first: the one as delivered serves the titles that have none yet.
+DROP INDEX movie_by_category;
+DROP INDEX series_by_category;
+CREATE INDEX movie_by_category ON movie(source_id, category_key, sort_name, name COLLATE NOCASE);
+CREATE INDEX series_by_category ON series(source_id, category_key, sort_name, name COLLATE NOCASE);
+CREATE INDEX movie_by_added ON movie(source_id, category_key, added_at DESC, sort_name, name COLLATE NOCASE);
+CREATE INDEX series_by_added ON series(source_id, category_key, added_at DESC, sort_name, name COLLATE NOCASE);
+
+-- Each whole catalogue is due once, the next time it is watched and not before; the dates are its only trace, a part of one being due anyway.
+UPDATE device_setting SET value = 'expired'
+WHERE ((key >= 'movies_read:' AND key < 'movies_read;') OR (key >= 'series_read:' AND key < 'series_read;')) AND value <> 'part';

@@ -1,0 +1,30 @@
+-- Settings of this device, never synchronised: render level, remote mapping, engines, last HLC.
+CREATE TABLE device_setting (
+    key TEXT NOT NULL PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+selectByKey:
+SELECT * FROM device_setting WHERE key = ?;
+
+-- INSERT OR REPLACE rather than UPSERT, which needs SQLite 3.24 (Android 7 has 3.9).
+replace:
+INSERT OR REPLACE INTO device_setting (key, value, updated_at)
+VALUES (?, ?, ?);
+
+deleteByKey:
+DELETE FROM device_setting WHERE key = ?;
+
+-- Those whose key begins alike: from their beginning, to what would follow the last of them.
+selectBetween:
+SELECT * FROM device_setting WHERE key >= :first AND key < :end;
+
+countBetween:
+SELECT count(*) FROM device_setting WHERE key >= :first AND key < :end;
+
+deleteBetween:
+DELETE FROM device_setting WHERE key >= :first AND key < :end;
+
+count:
+SELECT count(*) FROM device_setting;
