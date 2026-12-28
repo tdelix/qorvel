@@ -1,0 +1,15 @@
+-- Version 5 to 6: the guide kept for each channel.
+-- Each statement repeats its .sq text without the Kotlin types, as sqlite_master keeps it.
+
+CREATE TABLE epg_match (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    channel_key TEXT NOT NULL,
+    epg_source_id TEXT NOT NULL REFERENCES epg_source(id),
+    xmltv_id TEXT NOT NULL,
+    method TEXT NOT NULL,
+    -- Out of 100.
+    score INTEGER NOT NULL,
+    PRIMARY KEY (source_id, channel_key)
+);
+
+CREATE INDEX epg_match_by_guide ON epg_match(epg_source_id, xmltv_id);

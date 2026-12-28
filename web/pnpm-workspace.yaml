@@ -1,0 +1,7 @@
+# Exact versions only, and none younger than three days, transitive ones included.
+saveExact: true
+minimumReleaseAge: 4320
+minimumReleaseAgeStrict: true
+engineStrict: true
+# No package may run an install script. One that needs it is named here, after a look at what it does.
+allowBuilds: {}
