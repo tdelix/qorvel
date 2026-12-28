@@ -1,0 +1,8 @@
+# What R8 must leave alone in an app that takes this module, on top of the rules each library brings.
+
+# libVLC's native code finds its classes, their fields and methods by name, and the library brings no rule of its own. Its list of
+# tracks is read through its native method.
+-keep class org.videolan.libvlc.** { *; }
+
+# media3-ui without recyclerview, which only the controls of its player use: they are never shown.
+-dontwarn androidx.recyclerview.**

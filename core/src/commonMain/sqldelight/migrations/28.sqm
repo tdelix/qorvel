@@ -1,0 +1,6 @@
+-- Version 28 to 29: the section of the provider each channel is in, and whether the provider says it is a radio. The lists stored
+-- before are given their sections at startup, without any request; the flag comes with the next import.
+ALTER TABLE channel ADD COLUMN section TEXT;
+ALTER TABLE channel ADD COLUMN is_radio INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE channel_import ADD COLUMN section TEXT;
+ALTER TABLE channel_import ADD COLUMN is_radio INTEGER NOT NULL DEFAULT 0;
