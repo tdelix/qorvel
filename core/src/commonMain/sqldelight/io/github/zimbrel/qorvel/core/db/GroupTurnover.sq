@@ -1,0 +1,31 @@
+-- The groups a refresh brought to a source, or took from it, since a list of the same account: the renamed ones are among them. As
+-- channel_appeared, for the groups: none for a first list, nor for that of another address or other secrets.
+CREATE TABLE group_turnover (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    -- What it was last called, for one that is gone; null for one that came.
+    gone_name TEXT,
+    -- Of one that is gone: what its name or the provider told.
+    adult_found INTEGER NOT NULL DEFAULT 0,
+    -- The key of the group most of its channels went to as it left, null when there is none.
+    moved_to TEXT,
+    noted_at INTEGER NOT NULL,
+    PRIMARY KEY (source_id, key)
+) WITHOUT ROWID;
+
+-- INSERT OR REPLACE rather than UPSERT, which needs SQLite 3.24 (Android 7 has 3.9).
+replace:
+INSERT OR REPLACE INTO group_turnover (source_id, key, gone_name, adult_found, moved_to, noted_at)
+VALUES (?, ?, ?, ?, ?, ?);
+
+selectBySource:
+SELECT * FROM group_turnover WHERE source_id = ?;
+
+deleteOne:
+DELETE FROM group_turnover WHERE source_id = ? AND key = ?;
+
+deleteBefore:
+DELETE FROM group_turnover WHERE source_id = :source_id AND noted_at < :before;
+
+deleteBySource:
+DELETE FROM group_turnover WHERE source_id = ?;

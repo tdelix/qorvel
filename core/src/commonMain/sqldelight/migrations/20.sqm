@@ -1,0 +1,4 @@
+-- Version 20 to 21: the default place of a theme under its country says the theme alone. The lists made before have the former ones: they
+-- are to be made again, and show until then.
+
+UPDATE effective_list SET made_for = NULL;

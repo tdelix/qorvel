@@ -1,0 +1,151 @@
+-- Cache: the programmes of the guides, times in UTC milliseconds. The unique key serves the reads of a
+-- channel by time. The lists are read in Kotlin only, never in SQL.
+-- icon_url is always null, as in epg_channel.
+CREATE TABLE programme (
+    id INTEGER NOT NULL PRIMARY KEY,
+    epg_channel_id INTEGER NOT NULL REFERENCES epg_channel(id),
+    start INTEGER NOT NULL,
+    -- Null when the guide gives none.
+    stop INTEGER,
+    -- The category elements, one per line, in the order of the guide.
+    categories TEXT,
+    -- The rating elements, one per line: the system (empty when unknown), a tab, the value.
+    ratings TEXT,
+    icon_url TEXT,
+    UNIQUE (epg_channel_id, start)
+);
+
+-- The texts of a programme in one language. SQLite gives a deleted programme's id out again: its texts go
+-- before it, or they would show under another programme.
+CREATE TABLE programme_text (
+    programme_id INTEGER NOT NULL REFERENCES programme(id),
+    -- As the guide writes it, empty when it gives none.
+    lang TEXT NOT NULL,
+    title TEXT,
+    sub_title TEXT,
+    description TEXT,
+    PRIMARY KEY (programme_id, lang)
+);
+
+selectLastId:
+SELECT max(id) FROM programme;
+
+-- A programme given twice (same channel, same start) keeps its first row; the count of rows tells.
+insert:
+INSERT OR IGNORE INTO programme (id, epg_channel_id, start, stop, categories, ratings) VALUES (?, ?, ?, ?, ?, ?);
+
+-- Five at once: on Android, what surrounds the run of a statement costs far more than the writing of a row.
+insertFive:
+INSERT OR IGNORE INTO programme (id, epg_channel_id, start, stop, categories, ratings) VALUES
+    (?, ?, ?, ?, ?, ?),
+    (?, ?, ?, ?, ?, ?),
+    (?, ?, ?, ?, ?, ?),
+    (?, ?, ?, ?, ?, ?),
+    (?, ?, ?, ?, ?, ?);
+
+-- Those that follow :after: which of the rows given at once are in.
+selectIdsAfter:
+SELECT id FROM programme WHERE id > :after;
+
+insertText:
+INSERT INTO programme_text (programme_id, lang, title, sub_title, description) VALUES (?, ?, ?, ?, ?);
+
+-- Five at once, as above. FAIL: a conflict ends the transaction as ABORT does, which would have SQLite keep a journal of each statement.
+insertFiveTexts:
+INSERT OR FAIL INTO programme_text (programme_id, lang, title, sub_title, description) VALUES
+    (?, ?, ?, ?, ?),
+    (?, ?, ?, ?, ?),
+    (?, ?, ?, ?, ?),
+    (?, ?, ?, ?, ?),
+    (?, ?, ?, ?, ?);
+
+-- The last programme started at :now, over or not, then those that follow, :count in all.
+selectFrom:
+SELECT id, start, stop, categories, ratings FROM programme
+WHERE epg_channel_id = :epg_channel_id AND start >= coalesce(
+    (SELECT max(started.start) FROM programme AS started WHERE started.epg_channel_id = :epg_channel_id AND started.start <= :now), :now
+)
+ORDER BY start LIMIT :count;
+
+-- From the last programme started at :from, over or not, to the last started before :until, one row per title, in the order
+-- of the guide.
+selectAround:
+SELECT programme.start, programme.stop, programme_text.lang, programme_text.title FROM programme
+LEFT JOIN programme_text ON programme_text.programme_id = programme.id
+WHERE programme.epg_channel_id = :epg_channel_id AND programme.start >= coalesce(
+    (SELECT max(started.start) FROM programme AS started WHERE started.epg_channel_id = :epg_channel_id AND started.start <= :from), :from
+) AND programme.start < :until
+ORDER BY programme.start, programme_text.rowid;
+
+-- One row per title, in the order of the guide, of the programmes from the second last started at :from, over or not, to the first
+-- that starts at :until or later, left to those from :after to :before. One range of the key: what is before or after is not read.
+selectWindow:
+SELECT programme.start, programme.stop, programme_text.lang, programme_text.title FROM programme
+LEFT JOIN programme_text ON programme_text.programme_id = programme.id
+WHERE programme.epg_channel_id = :epg_channel_id
+AND programme.start >= max(:after, coalesce(
+    (SELECT earlier.start FROM programme AS earlier WHERE earlier.epg_channel_id = :epg_channel_id AND earlier.start <= :from ORDER BY earlier.start DESC LIMIT 1 OFFSET 1),
+    :after
+))
+AND programme.start <= min(:before, coalesce(
+    (SELECT min(later.start) FROM programme AS later WHERE later.epg_channel_id = :epg_channel_id AND later.start >= :until), :before
+))
+ORDER BY programme.start, programme_text.rowid;
+
+selectNextStart:
+SELECT min(start) FROM programme WHERE epg_channel_id = ? AND start >= ?;
+
+-- In the order of the guide.
+selectTexts:
+SELECT lang, title, sub_title, description FROM programme_text WHERE programme_id = ? ORDER BY rowid;
+
+-- What the programmes of a channel say they are, each list as written, and how many say it.
+selectCategories:
+SELECT categories, count(*) AS programmes FROM programme WHERE epg_channel_id = ? GROUP BY categories;
+
+-- The heads of the texts of the programmes of a channel, in one language each (the first by its code), by how many programmes share them:
+-- a guide without category may write the genre there.
+selectTextHeads:
+SELECT substr(programme_text.sub_title, 1, 40) AS sub_title_head, substr(programme_text.description, 1, 40) AS description_head,
+    count(*) AS programmes
+FROM programme
+JOIN programme_text ON programme_text.programme_id = programme.id
+    AND programme_text.lang = (SELECT min(lang) FROM programme_text AS first WHERE first.programme_id = programme.id)
+WHERE programme.epg_channel_id = ?
+GROUP BY sub_title_head, description_head;
+
+-- Until when a guide has something to show, null when nothing of it is kept.
+selectLastStart:
+SELECT max(programme.start) FROM programme
+JOIN epg_channel ON epg_channel.id = programme.epg_channel_id
+WHERE epg_channel.epg_source_id = ?;
+
+selectAnyByChannel:
+SELECT id FROM programme WHERE epg_channel_id = ? LIMIT 1;
+
+-- The first programmes of a channel, :count at a time; their texts first.
+deleteFirstTextsByChannel:
+DELETE FROM programme_text WHERE programme_id IN (
+    SELECT id FROM programme WHERE epg_channel_id = :epg_channel_id ORDER BY start LIMIT :count
+);
+
+deleteFirstByChannel:
+DELETE FROM programme WHERE id IN (
+    SELECT id FROM programme WHERE epg_channel_id = :epg_channel_id ORDER BY start LIMIT :count
+);
+
+-- The first programmes of a channel that are over at :from, :count at a time, one without an end lasting :longest; their texts
+-- first. What starts after :from is not over: the unique key serves.
+deleteOverTexts:
+DELETE FROM programme_text WHERE programme_id IN (
+    SELECT id FROM programme
+    WHERE epg_channel_id = :epg_channel_id AND start < :from AND coalesce(stop, start + :longest) <= :from
+    ORDER BY start LIMIT :count
+);
+
+deleteOver:
+DELETE FROM programme WHERE id IN (
+    SELECT id FROM programme
+    WHERE epg_channel_id = :epg_channel_id AND start < :from AND coalesce(stop, start + :longest) <= :from
+    ORDER BY start LIMIT :count
+);

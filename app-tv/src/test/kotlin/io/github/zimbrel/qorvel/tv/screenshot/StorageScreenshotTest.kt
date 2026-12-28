@@ -1,0 +1,358 @@
+package io.github.zimbrel.qorvel.tv.screenshot
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.LayoutDirection
+import io.github.zimbrel.qorvel.core.backup.AddedBy
+import io.github.zimbrel.qorvel.core.backup.DevicesFrom
+import io.github.zimbrel.qorvel.core.backup.VaultDevice
+import io.github.zimbrel.qorvel.core.sync.SyncState
+import io.github.zimbrel.qorvel.core.vault.JoinReading
+import io.github.zimbrel.qorvel.core.vault.PutOutcome
+import io.github.zimbrel.qorvel.core.vault.RestoreOutcome
+import io.github.zimbrel.qorvel.core.vault.SeenDevices
+import io.github.zimbrel.qorvel.core.vault.TakenOut
+import io.github.zimbrel.qorvel.core.vault.VaultState
+import io.github.zimbrel.qorvel.tv.ui.language.InterfaceLanguage
+import io.github.zimbrel.qorvel.tv.vault.FakeRestores
+import io.github.zimbrel.qorvel.tv.vault.FakeWords
+import io.github.zimbrel.qorvel.tv.vault.FoundReading
+import io.github.zimbrel.qorvel.tv.vault.Meeting
+import io.github.zimbrel.qorvel.tv.vault.Opening
+import io.github.zimbrel.qorvel.tv.vault.OtherDevice
+import io.github.zimbrel.qorvel.tv.vault.StorageScreen
+import io.github.zimbrel.qorvel.tv.vault.Storages
+import io.github.zimbrel.qorvel.tv.vault.UsedStorage
+import io.github.zimbrel.qorvel.tv.vault.asRefusal
+import org.junit.Test
+import org.robolectric.RuntimeEnvironment
+
+/** The storage of a vault that opens nothing. No render level changes it: nothing moves. */
+class StorageScreenshotTest : ScreenshotTest() {
+    /** What the words led to, when it is no vault. */
+    private var refusal: Opening? = null
+
+    /** Another device took this one out, and let a third one in. */
+    private var isTakenOut = false
+    private var isNamedTwice = false
+
+    /** Each one let the next one in, and nobody took this device out. */
+    private var isChain = false
+
+    private fun taken() = if (isChain) FakeRestores().apply { from = DevicesFrom.STORAGE; chain() } else if (!isTakenOut) null else FakeRestores().apply {
+        from = DevicesFrom.STORAGE
+        takenOut = TakenOut("Chambre", isByThere = true, setOf("b2", "c3"), AddedBy.Device("Salon"), listOf("a1"))
+        devices += VaultDevice("c3", if (isNamedTwice) "Salon" else "Téléphone", "Android", AddedBy.Device("Chambre"))
+    }
+
+    /** What joining gives. */
+    private var outcome = RestoreOutcome.OTHERS_OUT
+
+    private val storages = object : Storages {
+        override suspend fun connect(origin: String, code: String, words: String, seen: SeenDevices?, without: Set<String>): PutOutcome = PutOutcome.DevicesToSee(
+            SeenDevices(
+                "", "", VaultDevice("a1", "Salon", "Android TV"),
+                listOf(VaultDevice("b2", "Chambre", "Fire TV", AddedBy.Words), VaultDevice("c3", "Bureau", "Android TV", AddedBy.Device("Salon")), VaultDevice("d4", "Téléphone", "Android")),
+            ),
+        )
+
+        override suspend fun find(origin: String, words: String, isInPlace: Boolean): FoundReading =
+            taken()?.read(origin, words) ?: FakeRestores().apply { refusals = listOfNotNull(refusal); outcome = this@StorageScreenshotTest.outcome; from = DevicesFrom.SPOILED_STORAGE; isEndUnreadable = true; isUnlikeHeld = true; returning = setOf("a1") }.read(origin, words)
+
+        override suspend fun meet(origin: String, code: String, isInPlace: Boolean): Meeting = Meeting.Met(object : OtherDevice {
+            override val code = "042917"
+
+            override suspend fun join() = null
+
+            override suspend fun refuse() = Unit
+
+            override fun close() = Unit
+        })
+    }
+
+    @Composable
+    private fun Storage(language: String, state: VaultState, used: UsedStorage? = null, direction: LayoutDirection = LayoutDirection.Ltr) = InterfaceLanguage(language) {
+        CompositionLocalProvider(LocalLayoutDirection provides direction) { AppScreen { StorageScreen(state, used, storages, onChanged = {}, onTop = {}) } }
+    }
+
+    private fun press(text: String) {
+        // The screens shown before are still there, with the same letters.
+        compose.onAllNodes(hasText(text) and hasClickAction()).onLast().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
+    private fun toTheShortCode(language: String) {
+        press(JOIN.getValue(language))
+        compose.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("coffre.example.org")
+        press(BY_CODE.getValue(language))
+        "K7MP2QX".forEach { press("$it") }
+    }
+
+    private fun toTheComparison(language: String) {
+        toTheShortCode(language)
+        "4Z9".forEach { press("$it") }
+    }
+
+    private fun typeAll() = FakeWords.WORDS.forEach { word ->
+        for (letter in word) press(letter.uppercase())
+        press(word)
+    }
+
+    /** The first of them loses its place. */
+    @Test
+    fun theDevicesBeforeAVaultGoesThereInEachLanguage() = LANGUAGES.forEach { language ->
+        screenshot("storage-devices-$language", then = {
+            press(CONNECT.getValue(language))
+            val fields = compose.onAllNodes(hasSetTextAction())
+            val count = fields.fetchSemanticsNodes().size
+            fields[count - 2].performTextReplacement("coffre.example.org")
+            fields[count - 1].performTextReplacement("fictive-code")
+            press(NEXT.getValue(language))
+            typeAll()
+            compose.onAllNodes(hasText("Chambre", substring = true) and hasClickAction()).onLast().performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitForIdle()
+        }) { Storage(language, VaultState.OPEN) }
+    }
+
+    private fun toTheAnswers(language: String) {
+        press(JOIN.getValue(language))
+        compose.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("coffre.example.org")
+        press(BY_WORDS.getValue(language))
+        typeAll()
+    }
+
+    private fun keep(device: String, language: String) = answer(device, KEEPS.getValue(language))
+
+    private fun answer(device: String, answer: String) {
+        // By its whole name: the button under the remote comes after the other one.
+        compose.onAllNodes(hasContentDescription("$device, $answer") and hasClickAction()).onLast().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
+    /** With all that is said of it. One of them keeps its place, the other one, which was taken out already, is still to answer for. */
+    @Test
+    fun theDevicesOfASpoiledStorageInEachLanguage() = LANGUAGES.forEach { language ->
+        screenshot("storage-spoiled-$language", then = {
+            toTheAnswers(language)
+            keep("Chambre · Fire TV", language)
+        }) { Storage(language, VaultState.NONE) }
+    }
+
+    private fun takenOut(name: String, language: String, direction: LayoutDirection = LayoutDirection.Ltr) {
+        isTakenOut = true
+        screenshot(name, then = { toTheAnswers(language) }) { Storage(language, VaultState.NONE, direction = direction) }
+    }
+
+    @Test
+    fun whoeverTookThisDeviceOutInEachLanguage() = LANGUAGES.forEach { takenOut("storage-taken-out-$it", it) }
+
+    @Test
+    fun whoeverTookThisDeviceOutRightToLeft() = takenOut("storage-taken-out-rtl", "fr", LayoutDirection.Rtl)
+
+    @Test
+    fun whoeverTookThisDeviceOutInLargerTexts() {
+        RuntimeEnvironment.setFontScale(2f)
+        takenOut("storage-taken-out-large", "de")
+    }
+
+    @Test
+    fun aSuspectToKeepInEachLanguage() = LANGUAGES.forEach { language ->
+        isTakenOut = true
+        screenshot("storage-suspect-$language", then = {
+            toTheAnswers(language)
+            press("Téléphone · Android")
+        }) { Storage(language, VaultState.NONE) }
+    }
+
+    @Test
+    fun whoeverLetInTheOneThatTookThisDeviceOutInEachLanguage() = LANGUAGES.forEach { language ->
+        isTakenOut = true
+        screenshot("storage-let-in-$language", then = {
+            toTheAnswers(language)
+            repeat(2) { press("Salon · Android TV") }
+        }) { Storage(language, VaultState.NONE) }
+    }
+
+    /** The first one is taken out: of the one that it let in, the user is asked whether it stays. */
+    private fun aGuest(name: String, language: String) {
+        isChain = true
+        screenshot(name, then = {
+            toTheAnswers(language)
+            press("Salon · Android TV")
+            press("Chambre · Fire TV")
+        }) { Storage(language, VaultState.NONE) }
+    }
+
+    @Test
+    fun aGuestOfOneThatIsTakenOut() = listOf("fr", "de").forEach { aGuest("storage-guest-$it", it) }
+
+    @Test
+    fun aGuestOfOneThatIsTakenOutInLargerTexts() {
+        RuntimeEnvironment.setFontScale(2f)
+        aGuest("storage-guest-large", "de")
+    }
+
+    /** What going with it looks like, in the list. */
+    @Test
+    fun thoseThatGoWithOneThatIsTakenOut() {
+        isChain = true
+        screenshot("storage-along", then = {
+            toTheAnswers("fr")
+            press("Salon · Android TV")
+        }) { Storage("fr", VaultState.NONE) }
+    }
+
+    /** The longest question there is: the two answers are still on the screen. */
+    @Test
+    fun aQuestionAboutOneOfTwoOfTheSameNameInLargerTexts() {
+        isTakenOut = true
+        isNamedTwice = true
+        RuntimeEnvironment.setFontScale(2f)
+        screenshot("storage-same-name-large", then = {
+            toTheAnswers("de")
+            repeat(2) { press("Salon · Android TV") }
+        }) { Storage("de", VaultState.NONE) }
+    }
+
+    @Test
+    fun aDeviceToPutBackInEachLanguage() = LANGUAGES.forEach { language ->
+        screenshot("storage-back-$language", then = {
+            toTheAnswers(language)
+            keep("Salon · Android TV", language)
+        }) { Storage(language, VaultState.NONE) }
+    }
+
+    private fun refused(name: String, reading: JoinReading, language: String, direction: LayoutDirection = LayoutDirection.Ltr) {
+        refusal = reading.asRefusal()
+        screenshot(name, then = { toTheAnswers(language) }) { Storage(language, VaultState.NONE, direction = direction) }
+    }
+
+    @Test
+    fun aVaultOfALaterVersionInEachLanguage() = LANGUAGES.forEach { refused("storage-newer-$it", JoinReading.NewerFormat, it) }
+
+    @Test
+    fun wordsThatChangedSinceInEachLanguage() = LANGUAGES.forEach { refused("storage-former-$it", JoinReading.FormerWords, it) }
+
+    /** What the words found wrong, where it takes the most room. */
+    @Test
+    fun whatTheWordsFoundWrongInLargerTexts() {
+        RuntimeEnvironment.setFontScale(2f)
+        screenshot("storage-spoiled-large", then = { toTheAnswers("de") }) { Storage("de", VaultState.NONE) }
+        screenshot("storage-back-large", then = { toTheAnswers("de"); keep("Salon · Android TV", "de") }) { Storage("de", VaultState.NONE) }
+        refused("storage-newer-large", JoinReading.NewerFormat, "de")
+        refused("storage-former-large", JoinReading.FormerWords, "de")
+    }
+
+    @Test
+    fun whatTheWordsFoundWrongRightToLeft() {
+        val direction = LayoutDirection.Rtl
+        screenshot("storage-spoiled-rtl", then = { toTheAnswers("fr"); keep("Chambre · Fire TV", "fr") }) { Storage("fr", VaultState.NONE, direction = direction) }
+        screenshot("storage-back-rtl", then = { toTheAnswers("fr"); keep("Salon · Android TV", "fr") }) { Storage("fr", VaultState.NONE, direction = direction) }
+        refused("storage-newer-rtl", JoinReading.NewerFormat, "fr", direction)
+        refused("storage-former-rtl", JoinReading.FormerWords, "fr", direction)
+    }
+
+    /** The storage stopped answering once the others were cut off. */
+    private fun othersOut(name: String, language: String, direction: LayoutDirection = LayoutDirection.Ltr) = screenshot(name, then = {
+        toTheAnswers(language)
+        answer("Salon · Android TV", LOSES.getValue(language))
+        answer("Chambre · Fire TV", LOSES.getValue(language))
+        press(GO.getValue(language))
+    }) { Storage(language, VaultState.NONE, direction = direction) }
+
+    @Test
+    fun theOthersCutOffAloneInEachLanguage() = LANGUAGES.forEach { othersOut("storage-others-$it", it) }
+
+    @Test
+    fun theOthersCutOffAloneWhereItTakesTheMostRoom() {
+        othersOut("storage-others-rtl", "fr", LayoutDirection.Rtl)
+        RuntimeEnvironment.setFontScale(2f)
+        othersOut("storage-others-large", "de")
+    }
+
+    /** The answer was lost as they were being cut off. */
+    @Test
+    fun theOthersWhoMayBeCutOffInEachLanguage() {
+        outcome = RestoreOutcome.OTHERS_MAY_BE_OUT
+        LANGUAGES.forEach { othersOut("storage-maybe-$it", it) }
+    }
+
+    @Test
+    fun theOthersWhoMayBeCutOffWhereItTakesTheMostRoom() {
+        outcome = RestoreOutcome.OTHERS_MAY_BE_OUT
+        othersOut("storage-maybe-rtl", "fr", LayoutDirection.Rtl)
+        RuntimeEnvironment.setFontScale(2f)
+        othersOut("storage-maybe-large", "de")
+    }
+
+    @Test
+    fun whatAStorageIsInEachLanguage() = LANGUAGES.forEach { screenshot("storage-new-$it") { Storage(it, VaultState.OPEN) } }
+
+    /** With what is said of an address that is no good. */
+    @Test
+    fun theAddressInEachLanguage() = LANGUAGES.forEach { language ->
+        screenshot("storage-address-$language", then = {
+            press(CONNECT.getValue(language))
+            press(NEXT.getValue(language))
+        }) { Storage(language, VaultState.OPEN) }
+    }
+
+    @Test
+    fun aWrongClockInEachLanguage() = LANGUAGES.forEach { language ->
+        screenshot("storage-refused-$language") { Storage(language, VaultState.OPEN, UsedStorage("https://coffre.example.org", SyncState.REFUSED)) }
+        screenshot("storage-clock-$language") { Storage(language, VaultState.OPEN, UsedStorage("https://coffre.example.org", SyncState.WRONG_CLOCK)) }
+    }
+
+    @Test
+    fun aShortCodeInEachLanguage() = LANGUAGES.forEach { language ->
+        screenshot("storage-code-$language", then = { toTheShortCode(language) }) { Storage(language, VaultState.NONE) }
+    }
+
+    /** With the longest of what it says. */
+    @Test
+    fun theCodesToCompareInEachLanguage() = LANGUAGES.forEach { language ->
+        screenshot("storage-compare-$language", then = { toTheComparison(language) }) { Storage(language, VaultState.UNREADABLE) }
+    }
+
+    @Test
+    fun theCodesToCompareInLargerTexts() {
+        RuntimeEnvironment.setFontScale(2f)
+        screenshot("storage-compare-large", then = { toTheComparison("fr") }) { Storage("fr", VaultState.UNREADABLE) }
+    }
+
+    private companion object {
+        val CONNECT = mapOf(
+            "en" to "Connect a storage", "fr" to "Connecter un stockage", "nl" to "Een opslag verbinden", "de" to "Sync-Speicher verbinden", "es" to "Conectar un almacenamiento",
+        )
+        val JOIN = mapOf(
+            "en" to "Join my vault", "fr" to "Rejoindre mon coffre", "nl" to "Naar mijn kluis", "de" to "Meinem Tresor beitreten", "es" to "Unirme a mi caja fuerte",
+        )
+        val KEEPS = mapOf(
+            "en" to "Keeps its place", "fr" to "Garde sa place", "nl" to "Behoudt zijn plaats", "de" to "Behält seinen Platz", "es" to "Conserva su lugar",
+        )
+        val LOSES = mapOf(
+            "en" to "Loses its place", "fr" to "Perd sa place", "nl" to "Verliest zijn plaats", "de" to "Verliert seinen Platz", "es" to "Pierde su lugar",
+        )
+        val GO = mapOf(
+            "en" to "Join the vault", "fr" to "Rejoindre le coffre", "nl" to "Bij de kluis komen", "de" to "Dem Tresor beitreten", "es" to "Unirse a la caja fuerte",
+        )
+        val NEXT = mapOf("en" to "Continue", "fr" to "Continuer", "nl" to "Doorgaan", "de" to "Weiter", "es" to "Continuar")
+        val BY_WORDS = mapOf(
+            "en" to "With my 24 words", "fr" to "Avec mes 24 mots", "nl" to "Met mijn 24 woorden", "de" to "Mit meinen 24 Wörtern", "es" to "Con mis 24 palabras",
+        )
+        val BY_CODE = mapOf(
+            "en" to "With a short code from another device", "fr" to "Avec le code court d’un autre appareil", "nl" to "Met de korte code van een ander apparaat",
+            "de" to "Mit dem kurzen Code eines anderen Geräts", "es" to "Con el código corto de otro dispositivo",
+        )
+        val LANGUAGES = JOIN.keys
+    }
+}

@@ -1,0 +1,3 @@
+-- RENAME COLUMN needs SQLite 3.25, with or without the COLUMN keyword.
+ALTER TABLE sample RENAME COLUMN value TO label;
+ALTER TABLE sample RENAME label TO caption;
