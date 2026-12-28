@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "countries": {
+    "FR": {
+      "families": ["France 3"],
+      "regional": ["France 3"]
+    },
+    "CH": {
+      "names": ["RTS 1", "RTS Un", "RTS 2", "RTS Deux", "SRF 1", "SRF zwei", "RSI LA 1", "3+"]
+    },
+    "GB": {
+      "names": ["BBC Two", "ITV", "Channel 4", "Channel 5", "S4C"],
+      "families": ["BBC One", "ITV1", "STV", "UTV"]
+    },
+    "DE": {
+      "names": ["Das Erste", "ARD", "ZDF", "RTL", "Sat.1", "ProSieben", "VOX", "kabel eins", "RTL Zwei"],
+      "families": ["BR", "HR", "MDR", "NDR", "RBB", "SR", "SWR", "WDR"]
+    },
+    "ES": {
+      "names": [
+        "La 1", "TVE La 1", "La 2", "Antena 3", "Cuatro", "Telecinco", "laSexta", "TV3", "Telemadrid", "Canal Sur", "À Punt",
+        "ETB 2", "TVG"
+      ]
+    },
+    "IT": {
+      "names": ["Rai 1", "Rai 2", "Canale 5", "Italia 1", "Rete 4", "La7", "TV8", "Nove"],
+      "families": ["Rai 3"]
+    },
+    "NL": {
+      "names": ["NPO 1", "NPO 2", "NPO 3", "RTL 4", "RTL 5", "SBS6", "Net5", "Veronica"]
+    }
+  }
+}
