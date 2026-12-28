@@ -1,0 +1,10 @@
+package io.github.zimbrel.qorvel.core.vault
+
+/** What the user said of the devices [shown] of [vault] by a try that came to nothing: those of [leaving] were to lose their place, and the storage may refuse them already. */
+data class PlacesChosen(val vault: String, val shown: Set<String>, val leaving: Set<String>) {
+    /** Those of [devices] of [vault] that are to lose their place by the next try as well, unless the user says otherwise. Another vault may have the same devices. */
+    fun leavingAmong(vault: String, devices: Set<String>): Set<String> = if (vault == this.vault) devices.filterTo(LinkedHashSet()) { it in leaving } else emptySet()
+
+    /** Those of them that need no other answer where nothing is proposed: none once a device came or went, as the user looked at other ones. */
+    fun answeredAmong(vault: String, devices: Set<String>): Set<String> = if (devices == shown) leavingAmong(vault, devices) else emptySet()
+}
