@@ -1,0 +1,276 @@
+package io.github.zimbrel.qorvel.tv.vault
+
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import io.github.zimbrel.qorvel.core.backup.AutomaticBackup
+import io.github.zimbrel.qorvel.core.backup.BackupFile
+import io.github.zimbrel.qorvel.core.backup.BackupFiles
+import io.github.zimbrel.qorvel.core.backup.FolderCalls
+import io.github.zimbrel.qorvel.core.backup.VaultBackup
+import io.github.zimbrel.qorvel.core.backup.VaultRestore
+import io.github.zimbrel.qorvel.core.db.DeviceSettingStore
+import io.github.zimbrel.qorvel.core.db.QorvelDatabase
+import io.github.zimbrel.qorvel.core.overlay.DeviceIdentity
+import io.github.zimbrel.qorvel.core.profile.PinPass
+import io.github.zimbrel.qorvel.core.secret.CipherSecretVault
+import io.github.zimbrel.qorvel.core.sync.ChangeJournal
+import io.github.zimbrel.qorvel.core.sync.JournalWarning
+import io.github.zimbrel.qorvel.core.sync.RecordReceiver
+import io.github.zimbrel.qorvel.core.sync.SyncState
+import io.github.zimbrel.qorvel.core.sync.VaultExchange
+import io.github.zimbrel.qorvel.core.sync.Viewing
+import io.github.zimbrel.qorvel.core.vault.DeviceDescription
+import io.github.zimbrel.qorvel.core.vault.HouseholdVault
+import io.github.zimbrel.qorvel.core.vault.JoinByShortCode
+import io.github.zimbrel.qorvel.core.vault.JoinByWords
+import io.github.zimbrel.qorvel.core.vault.SeenDevices
+import io.github.zimbrel.qorvel.core.vault.ShownWords
+import io.github.zimbrel.qorvel.core.vault.VaultOnStorage
+import io.github.zimbrel.qorvel.core.vault.VaultState
+import io.github.zimbrel.qorvel.core.vault.WordsCheck
+import io.github.zimbrel.qorvel.resources.Res
+import io.github.zimbrel.qorvel.resources.vault_file_unread
+import io.github.zimbrel.qorvel.tv.Opening as LateOpening
+import kotlin.coroutines.CoroutineContext
+import kotlin.time.Clock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+
+/** The vault of this device, as its screen needs it. Nothing is opened before the first call. */
+interface VaultAccess {
+    suspend fun state(): VaultState
+
+    /**
+     * The words of a new vault, of which nothing is written yet; null when none can be made, or by the profile in use without [pass], that of a child's.
+     * Who may is looked at again as they are typed back.
+     */
+    suspend fun prepare(pass: PinPass?): ShownWords?
+
+    /** Where it is exchanged with the other devices; null where nothing leads there. */
+    val storage: HouseholdStorage? get() = null
+
+    /** Where it is taken back from on a device that has none, or that cannot read its own any more; null where nothing leads there. */
+    val backups: HouseholdBackups? get() = null
+}
+
+/**
+ * The storage of the vault of this device, as its screen needs it: the one it exchanges through, at [origin], null when there is none, how that goes, [exchange], and
+ * the way to any other, [storages], for whoever gave a PIN or none. Nothing is opened nor asked before the first call. [warnings]: what is wrong with what it gives.
+ */
+class HouseholdStorage internal constructor(
+    internal val storages: (PinPass?) -> Storages,
+    internal val origin: suspend () -> String?,
+    internal val exchange: StateFlow<SyncState>,
+    internal val warnings: StateFlow<Set<JournalWarning>>,
+)
+
+/** The backups that a vault is taken back from, by [restores], for whoever gave a PIN or none. Nothing is opened, nor any folder made, before the first call. */
+class HouseholdBackups internal constructor(internal val restores: (PinPass?) -> Restores)
+
+/** Those that [made] gives, once one is asked for something. */
+private class LateStorages(private val made: LateOpening<Storages>) : Storages {
+    override suspend fun connect(origin: String, code: String, words: String, seen: SeenDevices?, without: Set<String>) = made.await().connect(origin, code, words, seen, without)
+
+    override suspend fun find(origin: String, words: String, isInPlace: Boolean) = made.await().find(origin, words, isInPlace)
+
+    override suspend fun meet(origin: String, code: String, isInPlace: Boolean) = made.await().meet(origin, code, isInPlace)
+}
+
+/** Those that [made] gives, once one is asked for something. */
+private class LateRestores(private val made: LateOpening<Restores>) : Restores {
+    override suspend fun isOwn() = made.await().isOwn()
+
+    override suspend fun place() = made.await().place()
+
+    override suspend fun choose(folder: Uri) = made.await().choose(folder)
+
+    override suspend fun useOwn() = made.await().useOwn()
+
+    override suspend fun files() = made.await().files()
+
+    override suspend fun backupPlace() = made.await().backupPlace()
+
+    override suspend fun read(name: String, words: String) = made.await().read(name, words)
+
+    override suspend fun toKeep() = made.await().toKeep()
+
+    override suspend fun keep() = made.await().keep()
+}
+
+/** That of [household], in which the other devices see this one as [description]. Whoever asks gets its words, its storages and its backups: [GuardedVault] says who may. */
+private class DeviceVault(
+    private val household: LateOpening<HouseholdVault>,
+    override val storage: HouseholdStorage,
+    override val backups: HouseholdBackups,
+    private val description: () -> DeviceDescription,
+) : VaultAccess {
+    override suspend fun state(): VaultState = household.await().state()
+
+    override suspend fun prepare(pass: PinPass?): ShownWords? = household.await().prepare(description())
+}
+
+/** [vault], of which only the profiles that may make one get words, or reach a storage or a backup. [isOpenTo]: whether the one in use does. */
+private class GuardedVault(private val vault: VaultAccess, private val isOpenTo: suspend (PinPass?) -> Boolean) : VaultAccess by vault {
+    override val storage = vault.storage?.run { HouseholdStorage({ pass -> storages(pass).guarded { isOpenTo(pass) } }, origin, exchange, warnings) }
+
+    override val backups = vault.backups?.run { HouseholdBackups { pass -> restores(pass).guarded { isOpenTo(pass) } } }
+
+    override suspend fun prepare(pass: PinPass?): ShownWords? =
+        if (isOpenTo(pass)) vault.prepare(pass)?.let { prepared -> GuardedWords(prepared) { isOpenTo(pass) } } else null
+}
+
+/** Those [prepared], that make nothing once whoever types them may not: [isOpen]. */
+private class GuardedWords(private val prepared: ShownWords, private val isOpen: suspend () -> Boolean) : ShownWords by prepared {
+    override suspend fun confirm(typed: List<String>): WordsCheck = if (isOpen()) prepared.confirm(typed) else WordsCheck.REFUSED
+}
+
+/**
+ * [identity] is the very one that dates the records of the device. [isOpenTo]: whether the profile in use makes a vault, with its PIN or without.
+ * [vaultOf] gives what is asked in the place of the one of the device. [client] talks to the storages, for the files as the app is [inFront] alone, and [exchangeOf] makes the
+ * exchange over it, given what opens the vault and the one journal of it, which [journalOf] makes. [receiver] is what merges what comes of the household. [behind] is where what nobody
+ * waits for reads and writes the database, and [viewing] what the automatic backup gives way to.
+ */
+internal fun deviceVault(
+    scope: CoroutineScope,
+    context: Context,
+    database: suspend () -> QorvelDatabase,
+    secrets: suspend () -> CipherSecretVault,
+    identity: suspend () -> DeviceIdentity,
+    isOpenTo: suspend (PinPass?) -> Boolean,
+    clock: Clock,
+    ioContext: CoroutineContext,
+    vaultOf: (VaultAccess) -> VaultAccess,
+    client: StorageClient,
+    inFront: Flow<Boolean>,
+    receiver: suspend () -> RecordReceiver,
+    behind: CoroutineContext,
+    viewing: Flow<Viewing>,
+    onBackupFailed: (Exception) -> Unit,
+    journalOf: suspend (household: HouseholdVault, deviceName: String) -> ChangeJournal,
+    exchangeOf: (household: suspend () -> HouseholdVault, client: StorageClient, journal: suspend () -> ChangeJournal) -> VaultExchange,
+): HeldVault {
+    val household = LateOpening(scope) { HouseholdVault(database(), secrets(), identity(), clock, ioContext) }
+    val journal = LateOpening(scope) { journalOf(household.await(), descriptionOf(context).name) }
+    val exchange = exchangeOf(household::await, client, journal::await)
+    val storages = LateOpening(scope) {
+        val opened = household.await()
+        deviceStorages(
+            exchange, VaultOnStorage(opened, ioContext), JoinByWords(database(), opened, clock, ioContext), JoinByShortCode(database(), opened, clock, ioContext),
+            descriptionOf(context), client::creationAt, client::recoveryAt, client::guestAt,
+        )
+    }
+    val late = LateStorages(storages)
+    val storage = HouseholdStorage({ late }, { household.await().place()?.origin }, exchange.state, exchange.warnings)
+    // One for all that asks the folders: what one of them is silent to is not asked of it again beside.
+    val calls by lazy { FolderCalls(Dispatchers.IO.limitedParallelism(FolderCalls.THREADS)) }
+    val kept = LateOpening(scope) { BackupFolders(context, DeviceSettingStore(database(), clock), ioContext, calls) }
+    val restores = LateOpening(scope) {
+        val folders = kept.await()
+        val folder = ReadFolder(context, folders, ioContext)
+        val files = BackupFiles(database(), identity().id, clock, ioContext, folder::current, calls)
+        deviceRestores(exchange, folders, folder, files, VaultRestore(household.await(), receiver(), ioContext), descriptionOf(context))
+    }
+    val lateRestores = LateRestores(restores)
+    val backup = KeptBackup(inFront, { household.await().keptAs() }, onBackupFailed) { id ->
+        val folders = kept.await()
+        val backup = VaultBackup(database(), household.await(), journal.await(), receiver(), secrets(), behind)
+        val isPlaying = viewing.map { it != Viewing.NOTHING }
+        folders.forEach(AutomaticBackup(database(), backup, DeviceSettingStore(database(), clock), id, clock, behind, folders::current, calls, isPlaying)::run)
+    }
+    return HeldVault(
+        GuardedVault(vaultOf(DeviceVault(household, storage, HouseholdBackups { lateRestores }) { descriptionOf(context) }), isOpenTo), exchange,
+        ReceivedSources(scope, database, household::await, secrets, attachmentsOf(household::await, client, inFront), ioContext), backup,
+    )
+}
+
+/**
+ * The vault of the device, as its screen needs it by [access], its [exchange] with the storage, of which nothing runs before it is followed, and the sources
+ * [received] by it, and its [backup], of which nothing runs either before it is followed.
+ */
+internal class HeldVault(val access: VaultAccess, val exchange: VaultExchange, val received: ReceivedSources, val backup: KeptBackup)
+
+/** The name its owner gave the device, or else its model. */
+private fun descriptionOf(context: Context) = DeviceDescription(
+    Settings.Global.getString(context.contentResolver, DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL,
+    if (Build.MANUFACTURER.equals("Amazon", ignoreCase = true)) "fire-tv" else "android-tv",
+)
+
+/** `Settings.Global.DEVICE_NAME`, which Android 7.0 has no name for. */
+private const val DEVICE_NAME = "device_name"
+
+/** No vault is taken back from here. */
+internal object NoRestores : Restores {
+    override suspend fun read(name: String, words: String): FoundReading = FoundReading.Refused(Opening.Refused(Res.string.vault_file_unread))
+
+    override suspend fun isOwn(): Boolean = true
+
+    override suspend fun place(): BackupPlace = BackupPlace.Own
+
+    override suspend fun choose(folder: Uri): Boolean = false
+
+    override suspend fun useOwn() = Unit
+
+    override suspend fun files(): List<BackupFile>? = null
+
+    override suspend fun backupPlace(): BackupPlace = BackupPlace.Own
+
+    override suspend fun toKeep(): String? = null
+
+    override suspend fun keep(): Boolean = false
+}
+
+/**
+ * The screen of [vault], and that of its storage behind it. What there is is read as it opens, then again once a vault or a storage came. [pass] is the PIN that the profile in use gave.
+ * [onFailed]: it cannot be read; [onTop], the screen is left.
+ */
+@Composable
+internal fun VaultHost(vault: VaultAccess, pass: PinPass?, onFailed: () -> Unit, onTop: () -> Unit) {
+    val currentOnFailed by rememberUpdatedState(onFailed)
+    var state by remember(vault) { mutableStateOf<VaultState?>(null) }
+    var origin by remember(vault) { mutableStateOf<String?>(null) }
+    var isAtStorage by remember(vault) { mutableStateOf(false) }
+    val storage = vault.storage
+    val restores = remember(vault, pass) { vault.backups?.restores?.invoke(pass) ?: NoRestores }
+    var made by remember(vault) { mutableIntStateOf(0) }
+    var hasFailed by remember(vault) { mutableStateOf(false) }
+    LaunchedEffect(vault, made) {
+        try {
+            val read = vault.state()
+            origin = storage?.origin()
+            state = read
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // What it says is not told: it is about secrets. Once one is made, the screen says so without it.
+            if (made == 0) hasFailed = true
+        }
+    }
+    if (hasFailed) {
+        // Once the screen is gone: it takes the remote as it comes up, maybe after this was found, and would leave with it.
+        LaunchedEffect(vault) { currentOnFailed() }
+        return
+    }
+    if (storage != null && isAtStorage) {
+        val exchange by storage.exchange.collectAsState()
+        val storages = remember(storage, pass) { storage.storages(pass) }
+        StorageScreen(state, origin?.let { UsedStorage(it, exchange) }, storages, onChanged = { made++ }, onTop = { isAtStorage = false })
+    } else {
+        val warnings = storage?.warnings?.collectAsState()?.value.orEmpty()
+        VaultScreen(state, { vault.prepare(pass) }, restores, onMade = { made++ }, onTop = onTop, warnings = warnings, onStorage = { isAtStorage = true }.takeIf { storage != null })
+    }
+}
