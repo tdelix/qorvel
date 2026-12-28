@@ -1,0 +1,162 @@
+package io.github.zimbrel.qorvel.ui.vault
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import io.github.zimbrel.qorvel.core.vault.wordsStartingWith
+import io.github.zimbrel.qorvel.resources.Res
+import io.github.zimbrel.qorvel.resources.vault_check_ask
+import io.github.zimbrel.qorvel.resources.vault_check_erase
+import io.github.zimbrel.qorvel.resources.vault_word_place
+import io.github.zimbrel.qorvel.resources.vault_words_help
+import io.github.zimbrel.qorvel.resources.vault_words_try
+import io.github.zimbrel.qorvel.resources.vault_words_wrong
+import io.github.zimbrel.qorvel.tv.ui.theme.CadranColors
+import io.github.zimbrel.qorvel.tv.vault.TypedWords
+import io.github.zimbrel.qorvel.ui.LocalUiAppColors
+import io.github.zimbrel.qorvel.ui.WidthClass
+import io.github.zimbrel.qorvel.ui.guide.GuideButton
+import io.github.zimbrel.qorvel.ui.live.text
+import io.github.zimbrel.qorvel.ui.rememberWindowSizeClass
+import io.github.zimbrel.qorvel.ui.settings.ROUND
+import org.jetbrains.compose.resources.stringResource
+
+/**
+ * The 24 words, one after the other. They are typed on the letters of the screen, not on the keyboard of the device: that one may be anybody's, learn what is
+ * typed and send it. The keys of a computer, which learn nothing, type them too, and Enter takes the only word left.
+ */
+@Composable
+internal fun WordsTyping(words: TypedWords, onChoose: (String) -> Unit) {
+    val letters = words.letters
+    val found = remember(letters) { wordsStartingWith(letters) }
+    TypedKeys(
+        turn = words.place, onErase = words::erase, onEnter = { found.singleOrNull()?.let(onChoose) },
+        onCharacter = { character -> character.lowercaseChar().takeIf { it in 'a'..'z' }?.let(words::type) },
+    ) {
+        BasicText(stringResource(Res.string.vault_check_ask, words.place), Modifier.said(), style = text(18, CadranColors.Text, FontWeight.Bold))
+        BasicText(stringResource(Res.string.vault_word_place, words.place, TypedWords.COUNT), style = text(13, CadranColors.TextSecondary))
+        GivenWords(words)
+        WordSoFar(letters, found, words::type, onChoose, words::erase)
+        Help(stringResource(Res.string.vault_words_help))
+    }
+}
+
+/** The [letters] of a word, those of the list that are [found] by them, and the keys. */
+@Composable
+internal fun WordSoFar(letters: String, found: List<String>, onType: (Char) -> Unit, onChoose: (String) -> Unit, onErase: () -> Unit) {
+    BasicText(letters.ifEmpty { NOTHING_TYPED }, Modifier.secret(), style = text(28, if (letters.isEmpty()) CadranColors.TextSecondary else CadranColors.Text, FontWeight.Bold))
+    // Room for them from the start, on two lines where they need them: the letters under them stay in place.
+    FlowRow(Modifier.heightIn(min = if (rememberWindowSizeClass().width == WidthClass.COMPACT) 104.dp else 48.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+        if (letters.isNotEmpty()) found.take(SUGGESTED).forEach { word -> SecretButton(word) { onChoose(word) } }
+    }
+    Characters('a'..'z', leadsOn = { wordsStartingWith(letters + it).isNotEmpty() }, onType)
+    GuideButton(stringResource(Res.string.vault_check_erase), isMain = false, onErase)
+}
+
+/** A mark for each of the 24, lit once it is there: the texts tell it. */
+@Composable
+private fun GivenWords(words: TypedWords) = Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, Arrangement.spacedBy(3.dp)) {
+    for (place in 1..TypedWords.COUNT) {
+        val color = if (words.isGiven(place)) LocalUiAppColors.current.accent else if (place == words.place) CadranColors.Text else CadranColors.HairlineStrong
+        Box(Modifier.weight(1f).height(4.dp).background(color, ROUND))
+    }
+}
+
+/** The 24 words as they were typed, for the one that is not as on the paper to be found. */
+@Composable
+internal fun WordsReview(words: TypedWords, onAttempt: () -> Unit) {
+    val inARow = if (rememberWindowSizeClass().width == WidthClass.COMPACT) 2 else 4
+    Fault(stringResource(Res.string.vault_words_wrong))
+    words.given.withIndex().chunked(inARow).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            row.forEach { (index, word) -> SecretButton("${index + 1}. $word", Modifier.weight(1f)) { words.correct(index + 1) } }
+        }
+    }
+    GuideButton(stringResource(Res.string.vault_words_try), isMain = true, onAttempt)
+}
+
+/** The keys that type the words or a short code: those that lead nowhere are pale, and stay where they are. */
+@Composable
+internal fun Characters(characters: Iterable<Char>, leadsOn: (Char) -> Boolean, onType: (Char) -> Unit) =
+    FlowRow(Modifier.widthIn(max = KEYS_WIDTH), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
+        characters.forEach { character ->
+            val isPale = !leadsOn(character)
+            Box(
+                Modifier.size(48.dp).clip(ROUND).background(CadranColors.Surface).border(1.dp, CadranColors.Hairline, ROUND).clickable(role = Role.Button) { onType(character) }.secret(),
+                Alignment.Center,
+            ) { BasicText(character.uppercase(), if (isPale) Modifier.alpha(0.35f) else Modifier, style = text(17, CadranColors.Text, FontWeight.Bold)) }
+        }
+    }
+
+@Composable
+private fun SecretButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Box(
+    modifier.heightIn(min = 48.dp).clip(ROUND).border(1.dp, CadranColors.HairlineStrong, ROUND).clickable(role = Role.Button, onClick = onClick).secret().padding(horizontal = 14.dp),
+    Alignment.CenterStart,
+) { BasicText(label, style = text(15, CadranColors.Text, FontWeight.Bold), maxLines = 1) }
+
+/**
+ * [content], over which the keys of a computer type as well: none of the shortcuts of the app is heard meanwhile.
+ *
+ * @param turn what is typed is of another word, or of another code, once it changes: what had the focus may be gone.
+ */
+@Composable
+internal fun TypedKeys(turn: Any, onCharacter: (Char) -> Unit, onErase: () -> Unit, onEnter: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(turn) { focus.requestFocus() }
+    Column(
+        Modifier.focusRequester(focus).onKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return@onKeyEvent false
+            val character = event.utf16CodePoint.toChar()
+            when {
+                event.key == Key.Backspace -> onErase()
+                event.key == Key.Enter || event.key == Key.NumPadEnter -> onEnter()
+                character.isLetterOrDigit() -> onCharacter(character)
+                else -> return@onKeyEvent false
+            }
+            true
+        }.focusable(),
+        Arrangement.spacedBy(12.dp), content = content,
+    )
+}
+
+private const val NOTHING_TYPED = "…"
+private const val SUGGESTED = 5
+
+/** Nine in a row at most, for the way from one to another to stay short. */
+private val KEYS_WIDTH = 480.dp

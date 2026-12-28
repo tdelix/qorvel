@@ -1,0 +1,283 @@
+package io.github.zimbrel.qorvel.ui.vault
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import io.github.zimbrel.qorvel.core.sync.SyncState
+import io.github.zimbrel.qorvel.core.vault.VaultState
+import io.github.zimbrel.qorvel.resources.Res
+import io.github.zimbrel.qorvel.resources.desktop_key_out_of_reach
+import io.github.zimbrel.qorvel.resources.settings_vault
+import io.github.zimbrel.qorvel.resources.settings_vault_about
+import io.github.zimbrel.qorvel.resources.vault_backup_failed
+import io.github.zimbrel.qorvel.resources.vault_backup_title
+import io.github.zimbrel.qorvel.resources.vault_key_in_file
+import io.github.zimbrel.qorvel.resources.vault_keys_not_kept
+import io.github.zimbrel.qorvel.resources.vault_new_about
+import io.github.zimbrel.qorvel.resources.vault_new_backup
+import io.github.zimbrel.qorvel.resources.vault_new_start
+import io.github.zimbrel.qorvel.resources.vault_new_title
+import io.github.zimbrel.qorvel.resources.vault_open
+import io.github.zimbrel.qorvel.resources.vault_restore_go
+import io.github.zimbrel.qorvel.resources.vault_storage_about
+import io.github.zimbrel.qorvel.resources.vault_storage_address
+import io.github.zimbrel.qorvel.resources.vault_storage_at
+import io.github.zimbrel.qorvel.resources.vault_storage_behind
+import io.github.zimbrel.qorvel.resources.vault_storage_by_code
+import io.github.zimbrel.qorvel.resources.vault_storage_by_words
+import io.github.zimbrel.qorvel.resources.vault_storage_clock
+import io.github.zimbrel.qorvel.resources.vault_storage_code
+import io.github.zimbrel.qorvel.resources.vault_storage_connect
+import io.github.zimbrel.qorvel.resources.vault_storage_exchanging
+import io.github.zimbrel.qorvel.resources.vault_storage_join
+import io.github.zimbrel.qorvel.resources.vault_storage_join_about
+import io.github.zimbrel.qorvel.resources.vault_storage_next
+import io.github.zimbrel.qorvel.resources.vault_storage_refused
+import io.github.zimbrel.qorvel.resources.vault_storage_stopped
+import io.github.zimbrel.qorvel.resources.vault_storage_title
+import io.github.zimbrel.qorvel.resources.vault_storage_up_to_date
+import io.github.zimbrel.qorvel.resources.vault_storage_waiting
+import io.github.zimbrel.qorvel.resources.vault_storage_was_at
+import io.github.zimbrel.qorvel.resources.vault_unreadable
+import io.github.zimbrel.qorvel.resources.vault_unreadable_start
+import io.github.zimbrel.qorvel.tv.ui.theme.CadranColors
+import io.github.zimbrel.qorvel.tv.vault.StorageFlow
+import io.github.zimbrel.qorvel.tv.vault.StorageGoal
+import io.github.zimbrel.qorvel.tv.vault.StorageStep
+import io.github.zimbrel.qorvel.tv.vault.Storages
+import io.github.zimbrel.qorvel.ui.BackStep
+import io.github.zimbrel.qorvel.ui.OnDeparture
+import io.github.zimbrel.qorvel.ui.guide.GuideButton
+import io.github.zimbrel.qorvel.ui.live.text
+import io.github.zimbrel.qorvel.ui.settings.SettingsPage
+import kotlinx.coroutines.CancellationException
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+/**
+ * What this device has of the vault: [state], null when it could not be read, and [origin], that of the storage it exchanges through, null without one.
+ *
+ * @param isOfAComputer whether the keys of this device are for the keychain of a computer to keep, and not for Android.
+ * @param isKeyInFile whether what protects them is in a file, for want of such a keychain.
+ */
+internal data class HeldVault(val state: VaultState?, val origin: String?, val isOfAComputer: Boolean = false, val isKeyInFile: Boolean = false)
+
+/**
+ * The vault of the [household] on a phone, a tablet or a PC. While it is there, the system takes no picture of the screen where it can be asked not to.
+ *
+ * @param isAllowed whether whoever is there now may make a vault: not a child whose PIN was not given since the app was left.
+ * @param isChild whether that is a child, whose PIN was given.
+ */
+@Composable
+internal fun VaultPage(household: DeviceHousehold, isAllowed: () -> Boolean, isChild: Boolean, onClose: () -> Unit) {
+    DisposableEffect(household) {
+        household.isOnScreen.value = true
+        onDispose { household.isOnScreen.value = false }
+    }
+    // Bumped to read again what this page changed.
+    var changes by remember(household) { mutableIntStateOf(0) }
+    val held by produceState<HeldVault?>(null, household, changes) { value = heldBy(household) }
+    val storages by produceState<Storages?>(null, household) {
+        value = try {
+            household.storages()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Said by the state, which is read from the same place.
+            null
+        }
+    }
+    val scope = rememberCoroutineScope()
+    val flow = remember(storages) { storages?.let { StorageFlow(scope, it) { changes++ } } }
+    val mayMake by rememberUpdatedState(isAllowed)
+    val making = remember(household) { NewVaultFlow(scope, { household.prepare { mayMake() } }) { changes++ } }
+    val backups by produceState<DeviceBackups?>(null, household, changes) {
+        value = try {
+            household.backups()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+    val backup = remember(backups) { backups?.let { BackupFlow(scope, it) } }
+    val restores by produceState<Restores?>(null, household) {
+        value = try {
+            household.restores()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+    val restoring = remember(restores) { restores?.let { RestoreFlow(scope, it) { changes++ } } }
+    VaultPane(held, household.exchangeState.collectAsState().value, flow, making, onClose, backup, isChild, restoring)
+}
+
+private suspend fun heldBy(household: DeviceHousehold): HeldVault = try {
+    HeldVault(household.state(), household.storage(), household.isOnAComputer, household.isKeyInFile())
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    HeldVault(state = null, origin = null)
+}
+
+/**
+ * The vault that is [held], null until it is read, and the storage by which the devices of the household exchange. A device that has a vault puts it there; one that
+ * has none, or that lost the keys of its own, joins the one that is there. What is typed is forgotten as the app is left.
+ *
+ * @param flow the way to a storage, null until one can be asked.
+ * @param making that of a new vault.
+ * @param backup that of its backups, null until they can be asked for, and where none is written.
+ * @param isChild as [BackupSection] has it.
+ * @param restoring the way back from a backup, null until it can be asked for, and where none is read.
+ */
+@Composable
+internal fun VaultPane(held: HeldVault?, exchange: SyncState, flow: StorageFlow?, making: NewVaultFlow, onClose: () -> Unit, backup: BackupFlow? = null, isChild: Boolean = false, restoring: RestoreFlow? = null) {
+    DisposableEffect(flow) { onDispose { flow?.close() } }
+    DisposableEffect(making) { onDispose { making.close() } }
+    DisposableEffect(restoring) { onDispose { restoring?.close() } }
+    OnDeparture { flow?.forget(); making.restart(); backup?.keep(); restoring?.forget() }
+    val toKeep = restoring?.toKeep
+    BackStep(restoring != null && (restoring.isShown || toKeep != null)) { restoring?.back() }
+    if (restoring != null && toKeep != null) return FolderToKeepPage(toKeep, restoring)
+    if (restoring != null && restoring.isShown) return RestorePage(restoring, isChild)
+    BackStep(backup?.asked != null) { backup?.keep() }
+    var makes by remember(making) { mutableStateOf(false) }
+    if (makes && making.step != NewVaultStep.Made) return NewVaultPage(making, onLeave = { makes = false })
+    val step = flow?.step ?: StorageStep.START
+    BackStep(step != StorageStep.START) { flow?.back() }
+    if (flow == null || step == StorageStep.START) return SettingsPage(stringResource(Res.string.settings_vault), onClose) {
+        Column(Modifier.widthIn(max = LINE_WIDTH), Arrangement.spacedBy(12.dp)) {
+            Help(stringResource(Res.string.settings_vault_about))
+            // Until what was just made is read.
+            val state = if (held?.state == VaultState.NONE && making.step == NewVaultStep.Made) VaultState.OPEN else held?.state
+            val origin = held?.origin ?: flow?.connected
+            if (state == VaultState.OPEN) Told(stringResource(Res.string.vault_open))
+            if (state == VaultState.UNREADABLE) Told(stringResource(Res.string.vault_unreadable))
+            // Whichever way the vault comes.
+            if (held?.isKeyInFile == true && (state == VaultState.NONE || state == VaultState.UNREADABLE)) Told(stringResource(Res.string.vault_key_in_file))
+            Heading(Res.string.vault_storage_title)
+            when {
+                held == null -> Unit
+                state == null -> Fault(stringResource(Res.string.vault_backup_failed))
+                origin != null -> Used(origin, exchange) { flow?.start(it, origin) }
+                else -> Start(state, held.isOfAComputer) { flow?.start(it) }
+            }
+            if (state == VaultState.OPEN && backup != null) {
+                // Whatever ended may have written one, or changed the folder.
+                LaunchedEffect(backup, backup.backups.automatic.collectAsState().value, backup.work.ended) { backup.look() }
+                Heading(Res.string.vault_backup_title)
+                BackupSection(backup, isChild)
+            }
+            if (restoring != null && (state == VaultState.NONE || state == VaultState.UNREADABLE)) {
+                val isInPlace = state == VaultState.UNREADABLE
+                Heading(Res.string.vault_backup_title)
+                Help(stringResource(Res.string.vault_new_backup))
+                GuideButton(stringResource(if (isInPlace) Res.string.vault_unreadable_start else Res.string.vault_restore_go), isMain = false) { restoring.show(isInPlace) }
+            }
+            if (state == VaultState.NONE) {
+                Heading(Res.string.vault_new_title)
+                Help(stringResource(Res.string.vault_new_about))
+                GuideButton(stringResource(Res.string.vault_new_start), isMain = false) { making.restart(); makes = true }
+            }
+        }
+    }
+    // Each step is a page of its own: it starts at its top.
+    key(flow.pane) { SettingsPage(stringResource(Res.string.vault_storage_title), onClose = { flow.back() }) { StorageSteps(flow) } }
+}
+
+@Composable
+private fun Heading(what: StringResource) =
+    BasicText(stringResource(what), Modifier.padding(top = 4.dp).semantics { heading() }, style = text(17, CadranColors.Text, FontWeight.Bold))
+
+/** What tells a step from the next one. */
+private val StorageFlow.pane: Any
+    get() = listOf(step, found, seen, met, places.toConfirm?.id, words.isComplete)
+
+@Composable
+private fun StorageSteps(flow: StorageFlow) = Column(Modifier.widthIn(max = LINE_WIDTH), Arrangement.spacedBy(12.dp)) {
+    when {
+        flow.step == StorageStep.CODE -> ShortCodeStep(flow)
+        flow.work.isBusy -> Busy()
+        flow.found != null || flow.seen != null -> DevicesStep(flow)
+        flow.step == StorageStep.ADDRESS -> Address(flow)
+        !flow.words.isComplete -> WordsTyping(flow.words, flow::choose)
+        else -> WordsReview(flow.words, flow::attempt)
+    }
+}
+
+@Composable
+private fun Start(state: VaultState, isOfAComputer: Boolean, onStart: (StorageGoal) -> Unit) {
+    val goal = when (state) {
+        VaultState.OPEN -> StorageGoal.CONNECT
+        VaultState.NONE -> StorageGoal.JOIN
+        VaultState.UNREADABLE -> StorageGoal.JOIN_IN_PLACE
+        VaultState.KEYS_NOT_KEPT -> null
+    }
+    val isToConnect = goal == StorageGoal.CONNECT
+    if (goal == null) return Told(stringResource(if (isOfAComputer) Res.string.desktop_key_out_of_reach else Res.string.vault_keys_not_kept))
+    Help(stringResource(if (isToConnect) Res.string.vault_storage_about else Res.string.vault_storage_join_about))
+    GuideButton(stringResource(if (isToConnect) Res.string.vault_storage_connect else Res.string.vault_storage_join), isMain = true) { onStart(goal) }
+}
+
+@Composable
+private fun Used(origin: String, exchange: SyncState, onStart: (StorageGoal) -> Unit) {
+    val isRefused = exchange == SyncState.REFUSED
+    Told(stringResource(if (isRefused) Res.string.vault_storage_was_at else Res.string.vault_storage_at, origin.removePrefix("https://")))
+    when (exchange) {
+        SyncState.STOPPED -> Going(Res.string.vault_storage_stopped)
+        SyncState.EXCHANGING -> Going(Res.string.vault_storage_exchanging)
+        SyncState.UP_TO_DATE -> Going(Res.string.vault_storage_up_to_date)
+        SyncState.WAITING -> Going(Res.string.vault_storage_waiting)
+        SyncState.WRONG_CLOCK -> Fault(stringResource(Res.string.vault_storage_clock))
+        SyncState.KEYRING_BEHIND -> Fault(stringResource(Res.string.vault_storage_behind))
+        SyncState.REFUSED -> {
+            Fault(stringResource(Res.string.vault_storage_refused))
+            Choices {
+                GuideButton(stringResource(Res.string.vault_storage_join), isMain = true) { onStart(StorageGoal.RETURN) }
+                // It may have lost the vault itself, which nobody can then join.
+                GuideButton(stringResource(Res.string.vault_storage_connect), isMain = false) { onStart(StorageGoal.CONNECT) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Address(flow: StorageFlow) {
+    val hasCode = flow.goal == StorageGoal.CONNECT
+    WhatIsSaid(flow.work)
+    StorageField(flow.address, stringResource(Res.string.vault_storage_address), isAddress = true, isLast = !hasCode)
+    if (hasCode) {
+        StorageField(flow.code, stringResource(Res.string.vault_storage_code), isAddress = false, isLast = true, onGo = KeyboardActionHandler { flow.next() })
+        GuideButton(stringResource(Res.string.vault_storage_next), isMain = true, flow::next)
+    } else Choices {
+        // Ten characters rather than 24 words, for whoever has another device at hand.
+        GuideButton(stringResource(Res.string.vault_storage_by_code), isMain = true, flow::useCode)
+        GuideButton(stringResource(Res.string.vault_storage_by_words), isMain = false, flow::next)
+    }
+}
+
+/** What is as wide as this at most is read without losing the line. */
+internal val LINE_WIDTH = 560.dp
