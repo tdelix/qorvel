@@ -1,0 +1,139 @@
+package io.github.zimbrel.qorvel.tv.vault
+
+import io.github.zimbrel.qorvel.core.backup.DevicesFrom
+import io.github.zimbrel.qorvel.core.backup.VaultDevice
+import io.github.zimbrel.qorvel.core.sync.DevicesAtStake
+import io.github.zimbrel.qorvel.core.sync.KeyringIssue
+import io.github.zimbrel.qorvel.core.sync.TakeBackOutcome
+import io.github.zimbrel.qorvel.core.sync.TakeBackReading
+import io.github.zimbrel.qorvel.core.vault.Confirmed
+import io.github.zimbrel.qorvel.core.vault.DeviceInvitation
+import io.github.zimbrel.qorvel.core.vault.DevicesShown
+import io.github.zimbrel.qorvel.core.vault.HouseholdDevices
+import io.github.zimbrel.qorvel.core.vault.InvitationReading
+import io.github.zimbrel.qorvel.core.vault.InvitedDevice
+import io.github.zimbrel.qorvel.core.vault.LetInOutcome
+import io.github.zimbrel.qorvel.core.vault.PairingUnderWayException
+import io.github.zimbrel.qorvel.core.vault.PlacesChosen
+import io.github.zimbrel.qorvel.core.vault.VaultMember
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withTimeout
+
+/** A household that no storage knows. Its codes open nothing. */
+internal class FakeHouseholdDevices(vararg members: VaultMember = arrayOf(TV, PHONE, KITCHEN)) : HouseholdDevices {
+    override val shown = MutableStateFlow(DevicesShown(members.toList(), origin = "https://coffre.example.org"))
+    val removals = mutableListOf<String>()
+    val allowed = mutableListOf<KeyringIssue>()
+
+    /** Holds back what the storage is asked for. */
+    var gate: CompletableDeferred<Unit>? = null
+    var reading: TakeBackReading = TakeBackReading.Found(
+        DevicesAtStake("v1", listOf(VaultDevice("b2", "Téléphone", "Android"), VaultDevice("c3", "Cuisine", "Fire TV")), DevicesFrom.STORAGE),
+    )
+    /** Every request takes too long. */
+    var isTooSlow = false
+    var outcome: TakeBackOutcome? = TakeBackOutcome.Taken
+    var confirmed: Confirmed = emptyMap()
+        private set
+    private var formerChoice: PlacesChosen? = null
+    val takenBack = mutableListOf<Pair<String, Set<String>>>()
+
+    override suspend fun remove(device: String) {
+        removals += device
+        shown.value = shown.value.run { copy(leaving = leaving + device) }
+    }
+
+    /** The storage took it. */
+    fun settle() {
+        shown.value = shown.value.run { copy(members = members.map { if (it.id in leaving) it.copy(isActive = false) else it }, leaving = emptySet()) }
+    }
+
+    override fun allow(issue: KeyringIssue) {
+        allowed += issue
+    }
+
+    override suspend fun lookBeforeTakingBack(words: String): TakeBackReading {
+        gate?.await()
+        if (isTooSlow) withTimeout(1) { awaitCancellation() }
+        return (reading as? TakeBackReading.Found)?.let { TakeBackReading.Found(it.devices, formerChoice) } ?: reading
+    }
+
+    override suspend fun takeBack(words: String, seen: DevicesAtStake, without: Set<String>, confirmed: Confirmed, along: Set<String>): TakeBackOutcome {
+        takenBack += words to without
+        formerChoice = PlacesChosen(seen.vault, seen.devices.mapTo(HashSet()) { it.id }, without, confirmed, along)
+        this.confirmed = confirmed
+        return outcome ?: throw IOException("fictive")
+    }
+
+    fun forget() {
+        formerChoice = null
+    }
+
+    /** The other device answers to the code. */
+    var coming = CompletableDeferred<InvitationReading>()
+    var isUnreachable = false
+    var isUnderWay = false
+    val invitations = mutableListOf<Boolean>()
+
+    /** How many codes were left on the storage. */
+    var open = 0
+
+    override suspend fun invite(isTyped: Boolean): DeviceInvitation {
+        gate?.await()
+        if (isUnreachable) throw IOException("fictive")
+        if (isUnderWay) throw PairingUnderWayException()
+        invitations += isTyped
+        open++
+        return object : DeviceInvitation {
+            override val qrCode = QR.takeUnless { isTyped }
+            override val shortCode = "K7MP2 QX4Z9".takeIf { isTyped }
+
+            override suspend fun meet(): InvitationReading {
+                var isMet = false
+                try {
+                    return coming.await().also { isMet = it is InvitationReading.Met }
+                } finally {
+                    if (!isMet) open--
+                }
+            }
+        }
+    }
+
+    inner class Guest(override val name: String = "Chambre", private vararg val outcomes: LetInOutcome = arrayOf(LetInOutcome.ADMITTED)) : InvitedDevice {
+        override val id = "d4"
+        override val code = "042917"
+
+        /** The mailbox is gone. */
+        val end = CompletableDeferred<Unit>()
+        var asked = 0
+            private set
+        var isRefused = false
+            private set
+
+        override suspend fun awaitEnd() = end.await()
+
+        override suspend fun letIn(): LetInOutcome {
+            gate?.await()
+            val outcome = outcomes[asked.coerceAtMost(outcomes.lastIndex)]
+            asked++
+            if (outcome == LetInOutcome.ADMITTED || outcome == LetInOutcome.ADMITTED_WITHOUT_TOKEN) {
+                shown.value = shown.value.run { copy(members = members + VaultMember(id, name, "Android TV", isActive = true, isThisOne = false, addedBy = "a1")) }
+            }
+            return outcome
+        }
+
+        override suspend fun refuse() {
+            isRefused = true
+        }
+    }
+
+    companion object {
+        val TV = VaultMember("a1", "Salon", "Android TV", isActive = true, isThisOne = true, addedBy = null)
+        val PHONE = VaultMember("b2", "Téléphone", "Android", isActive = true, isThisOne = false, addedBy = "a1")
+        val KITCHEN = VaultMember("c3", "Cuisine", "Fire TV", isActive = true, isThisOne = false, addedBy = "b2")
+        const val QR = "https://qorvel.app/lier/#1.9y1kqk0mXx0f3kq9Y3Zr4AAbbCCddEEffGGhhIIjjKKll.coffre.example.org.fictive-fictive-fictive-fictive"
+    }
+}
