@@ -1,0 +1,31 @@
+-- The sources whose channels are to be classified again, by ChannelClassifier: written in the transaction of what makes
+-- their countries and themes stale, so that nothing that stops the app leaves them so for good.
+CREATE TABLE classification_due (
+    source_id TEXT NOT NULL PRIMARY KEY REFERENCES source(id),
+    -- Another one each time: work begun for a previous request can tell that it is stale.
+    request TEXT NOT NULL,
+    -- The channels up to this key are done, in the order of the keys.
+    after_key TEXT NOT NULL DEFAULT ''
+);
+
+-- From the first channel again if some were done. Nothing for a source deleted meanwhile.
+ask:
+INSERT OR REPLACE INTO classification_due (source_id, request)
+SELECT id, :request FROM source WHERE id = :source_id;
+
+askAll:
+INSERT OR REPLACE INTO classification_due (source_id, request)
+SELECT id, ? FROM source;
+
+-- The source asked for the longest time ago.
+selectNext:
+SELECT * FROM classification_due ORDER BY rowid LIMIT 1;
+
+selectBySource:
+SELECT * FROM classification_due WHERE source_id = ?;
+
+advance:
+UPDATE classification_due SET after_key = ? WHERE source_id = ?;
+
+deleteBySource:
+DELETE FROM classification_due WHERE source_id = ?;
