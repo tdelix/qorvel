@@ -1,0 +1,24 @@
+-- Version 10 to 11: the country and the theme of each channel, what they are read from, and the sources whose channels
+-- are to be classified. The .sq files repeat the text these statements leave in sqlite_master.
+
+ALTER TABLE channel ADD COLUMN tvg_country TEXT;
+ALTER TABLE channel ADD COLUMN tvg_language TEXT;
+ALTER TABLE channel ADD COLUMN country TEXT;
+ALTER TABLE channel ADD COLUMN country_origin TEXT;
+ALTER TABLE channel ADD COLUMN theme TEXT;
+ALTER TABLE channel ADD COLUMN theme_origin TEXT;
+
+ALTER TABLE channel_import ADD COLUMN tvg_country TEXT;
+ALTER TABLE channel_import ADD COLUMN tvg_language TEXT;
+ALTER TABLE channel_import ADD COLUMN country TEXT;
+ALTER TABLE channel_import ADD COLUMN country_origin TEXT;
+ALTER TABLE channel_import ADD COLUMN theme TEXT;
+ALTER TABLE channel_import ADD COLUMN theme_origin TEXT;
+
+CREATE TABLE classification_due (
+    source_id TEXT NOT NULL PRIMARY KEY REFERENCES source(id),
+    -- Another one each time: work begun for a previous request can tell that it is stale.
+    request TEXT NOT NULL,
+    -- The channels up to this key are done, in the order of the keys.
+    after_key TEXT NOT NULL DEFAULT ''
+);
