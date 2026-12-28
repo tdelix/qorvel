@@ -1,0 +1,17 @@
+-- Look-alikes valid on SQLite 3.9. INSERT OR REPLACE rather than UPSERT; no OVER (window) either.
+/* A block comment may say ON CONFLICT (key) DO UPDATE, json_extract(x) or RENAME COLUMN. */
+CREATE TABLE sample (
+    key TEXT NOT NULL PRIMARY KEY ON CONFLICT REPLACE,
+    a INTEGER NOT NULL,
+    b INTEGER NOT NULL,
+    overlay TEXT NOT NULL DEFAULT 'json_extract(x) OVER (y) -- not a comment'
+);
+
+replaceValue:
+INSERT OR REPLACE INTO sample (key, a, b, overlay) VALUES (?, ?, ?, 'it''s fine');
+
+selectSome:
+SELECT * FROM sample WHERE a IN (1, 2) AND coalesce(a, b) = ? AND max(a, b) > 0;
+
+selectOverlay:
+SELECT overlay FROM sample WHERE key = ?;

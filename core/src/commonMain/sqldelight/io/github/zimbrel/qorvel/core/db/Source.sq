@@ -1,0 +1,133 @@
+import io.github.zimbrel.qorvel.core.model.SourceType;
+import io.github.zimbrel.qorvel.core.model.Subscription;
+import io.github.zimbrel.qorvel.core.refresh.RefreshFailure;
+import io.github.zimbrel.qorvel.core.sources.xtream.XtreamStreamFormat;
+
+-- A playlist source. Non-secret fields only: credentials, MAC and full addresses live in source_secret.
+--
+-- The last line is written as ALTER TABLE ADD COLUMN leaves it (migration 2): the text of a
+-- migrated database must equal this one. A column added later continues it, after its own migration.
+-- - scheme, base_path: with host, the provider's address without credentials.
+-- - stream_format: Xtream format chosen from the account, null until it is read;
+--   stream_format_override: the user's choice, which wins.
+-- - offset_minutes: added, with that of the guide, to the times of the programmes at display only.
+-- - failure: why the last refresh gave nothing, null once one ends well.
+-- - shrunk_to: how many channels the last list had when it was not believed, having lost most of them; null once one is.
+-- - subscription: what the Xtream account last said of its end, null until it is read; subscription_end: the end it gave,
+--   UTC milliseconds, null for an account without one or refused as expired without a date.
+CREATE TABLE source (
+    id TEXT NOT NULL PRIMARY KEY,
+    type TEXT AS SourceType NOT NULL,
+    name TEXT NOT NULL,
+    host TEXT,
+    -- Simultaneous streams the provider allows (Xtream reports it; M3U and Stalker default to 1).
+    max_connections INTEGER NOT NULL DEFAULT 1,
+    -- Scheduled refresh interval, 24 h by default (6 h minimum, enforced by the scheduler).
+    refresh_interval_ms INTEGER NOT NULL DEFAULT 86400000,
+    -- Conditional request validators of the last download, as the server sent them.
+    etag TEXT,
+    last_modified TEXT,
+    last_checked_at INTEGER,
+    last_refreshed_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+, scheme TEXT NOT NULL DEFAULT 'http', base_path TEXT NOT NULL DEFAULT '', stream_format TEXT AS XtreamStreamFormat, stream_format_override TEXT AS XtreamStreamFormat, offset_minutes INTEGER NOT NULL DEFAULT 0, failure TEXT AS RefreshFailure, shrunk_to INTEGER, subscription TEXT AS Subscription, subscription_end INTEGER);
+
+-- Secrets of a source, encrypted by the vault (AES-GCM); never readable without the device key.
+CREATE TABLE source_secret (
+    source_id TEXT NOT NULL PRIMARY KEY REFERENCES source(id),
+    cipher BLOB NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+insert:
+INSERT INTO source (id, type, name, host, scheme, base_path, stream_format_override, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectById:
+SELECT * FROM source WHERE id = ?;
+
+-- In the order they were added; the identifier parts those of the same millisecond, on every device alike.
+selectAll:
+SELECT * FROM source ORDER BY created_at, id;
+
+-- What the user sets; the rest belongs to the refresh and the account.
+update:
+UPDATE source
+SET name = ?, host = ?, scheme = ?, base_path = ?, stream_format_override = ?, updated_at = ?
+WHERE id = ?;
+
+updateOffset:
+UPDATE source SET offset_minutes = ?, updated_at = ? WHERE id = ?;
+
+-- Never below six hours: SourceRegistry and RefreshPlan see to it.
+updateRefreshInterval:
+UPDATE source SET refresh_interval_ms = ?, updated_at = ? WHERE id = ?;
+
+-- Only for a source whose account does not tell it: SourceRegistry sees to it.
+updateMaxConnections:
+UPDATE source SET max_connections = ?, updated_at = ? WHERE id = ?;
+
+-- What the account of an Xtream source told.
+updateAccount:
+UPDATE source SET max_connections = ?, stream_format = ?, subscription = ?, subscription_end = ? WHERE id = ?;
+
+-- The account of an Xtream source was refused as expired.
+updateExpired:
+UPDATE source SET subscription = 'EXPIRED', subscription_end = ? WHERE id = ?;
+
+-- The list of the source was put in place, its channels the same or not. The validators were those of the previous one;
+-- last_checked_at comes back once the channels are matched (updateMatched), which an app killed in between never does.
+updateRefreshedAt:
+UPDATE source SET last_refreshed_at = ?, last_checked_at = NULL, etag = NULL, last_modified = NULL WHERE id = ?;
+
+-- The channels of the list in place are matched to the guides.
+updateMatched:
+UPDATE source SET last_checked_at = last_refreshed_at WHERE id = ? AND last_checked_at IS NULL;
+
+-- The last refresh that ended well, the list replaced or not: what the next scheduled one counts from.
+updateCheckedAt:
+UPDATE source SET last_checked_at = ? WHERE id = ?;
+
+-- How the last refresh ended; the list in place, if any, stays with its dates.
+updateOutcome:
+UPDATE source SET failure = ?, shrunk_to = ? WHERE id = ?;
+
+updateValidators:
+UPDATE source SET etag = ?, last_modified = ? WHERE id = ?;
+
+forgetAllValidators:
+UPDATE source SET etag = NULL, last_modified = NULL;
+
+-- What the last fetch of the source gave, void once its address or its secrets change. The limit of connections
+-- comes from the account of an Xtream source only: the other types have the one the user set.
+forgetLastFetch:
+UPDATE source
+SET etag = NULL, last_modified = NULL, last_checked_at = NULL, last_refreshed_at = NULL, stream_format = NULL,
+    failure = NULL, shrunk_to = NULL, subscription = NULL, subscription_end = NULL,
+    max_connections = CASE type WHEN 'XTREAM' THEN 1 ELSE max_connections END
+WHERE id = ?;
+
+countSources:
+SELECT count(*) FROM source;
+
+deleteById:
+DELETE FROM source WHERE id = ?;
+
+-- INSERT OR REPLACE rather than UPSERT, which needs SQLite 3.24 (Android 7 has 3.9).
+replaceSecret:
+INSERT OR REPLACE INTO source_secret (source_id, cipher, updated_at)
+VALUES (?, ?, ?);
+
+selectSecret:
+SELECT cipher FROM source_secret WHERE source_id = ?;
+
+-- Every row, read once when the vault opens.
+selectAllSecrets:
+SELECT source_id, cipher FROM source_secret;
+
+selectSecretUpdatedAt:
+SELECT updated_at FROM source_secret WHERE source_id = ?;
+
+deleteSecret:
+DELETE FROM source_secret WHERE source_id = ?;
