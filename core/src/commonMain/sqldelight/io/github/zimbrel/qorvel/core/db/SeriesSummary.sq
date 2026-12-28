@@ -1,0 +1,28 @@
+-- Cache: what the catalogue (get_series) tells of its series, cut short, a row for each one it tells something of. Apart from them, which
+-- are read many at a time.
+CREATE TABLE series_summary (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    PRIMARY KEY (source_id, key)
+);
+
+-- Nothing is written of one that is there already: a catalogue read again tells nearly all of them again.
+-- INSERT OR REPLACE: no UPSERT on Android 7 (SQLite 3.9).
+write:
+INSERT OR REPLACE INTO series_summary (source_id, key, summary)
+SELECT :source_id, :key, :summary
+WHERE NOT EXISTS (SELECT 1 FROM series_summary WHERE source_id = :source_id AND key = :key AND summary = :summary);
+
+selectOne:
+SELECT summary FROM series_summary WHERE source_id = ? AND key = ?;
+
+deleteOne:
+DELETE FROM series_summary WHERE source_id = ? AND key = ?;
+
+deleteBySource:
+DELETE FROM series_summary WHERE source_id = ?;
+
+-- Those of the series the catalogue no longer has.
+deleteLeft:
+DELETE FROM series_summary WHERE source_id = :source_id AND key NOT IN (SELECT key FROM series WHERE source_id = :source_id);
