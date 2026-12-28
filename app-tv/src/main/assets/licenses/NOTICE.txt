@@ -1,0 +1,19 @@
+What the vault of QorveL brings into its app for Android
+========================================================
+
+Each library with its version, its license and the files of this folder that hold its texts. The other libraries of the app are not told here.
+
+
+Libsodium bindings for Kotlin Multiplatform 0.9.6
+Copyright 2019 Ugljesa Jovanovic, Apache License 2.0: apache-2.0.txt
+They bring libsodium 1.0.20 (libsodium.so), Copyright (c) 2013-2024 Frank Denis, ISC license: libsodium.txt
+libsodium holds the SHA-256 and SHA-512 of Colin Percival, BSD license: libsodium-sha2.txt
+
+Resource Loader 2.0.2
+Copyright (c) Libly - Terl Tech Ltd, MIT license: resource-loader.txt
+Its source files say they are subject to the terms of the Mozilla Public License, v. 2.0: mpl-2.0.txt
+They are unchanged, in this app (OSGI-OPT/src) and at https://github.com/terl/resource-loader, tag 2.0.2.
+
+JNA 5.18.1
+Used under the Apache License, Version 2.0, one of the two it is offered under: apache-2.0.txt
+Its native part (libjnidispatch.so) holds libffi, Copyright (c) 1996-2022 Anthony Green, Red Hat, Inc and others: jna-libffi.txt

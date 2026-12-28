@@ -1,0 +1,18 @@
+-- Which run of the storage wrote each part of a journal: from [from_seq] on, up to the next row, the entries are of [generation]. A copy put back goes on
+-- with positions that were given already; those that a device holds from before then have another generation, and are refused.
+CREATE TABLE journal_generation (
+    vault TEXT NOT NULL REFERENCES vaults (id) ON DELETE CASCADE,
+    from_seq INTEGER NOT NULL,
+    generation TEXT NOT NULL,
+    PRIMARY KEY (vault, from_seq)
+);
+
+putGeneration:
+INSERT OR REPLACE INTO journal_generation (vault, from_seq, generation) VALUES (?, ?, ?);
+
+-- The generation of the entry at a position, there still or not.
+generationAt:
+SELECT generation FROM journal_generation WHERE vault = ? AND from_seq <= ? ORDER BY from_seq DESC LIMIT 1;
+
+deleteGenerations:
+DELETE FROM journal_generation;

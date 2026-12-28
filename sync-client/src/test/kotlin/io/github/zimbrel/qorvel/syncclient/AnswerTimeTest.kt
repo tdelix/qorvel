@@ -1,0 +1,67 @@
+package io.github.zimbrel.qorvel.syncclient
+
+import io.github.zimbrel.qorvel.core.sync.StorageException
+import io.github.zimbrel.qorvel.core.sync.StoredSnapshot
+import io.github.zimbrel.qorvel.spec.store.Limits
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.io.Buffer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/** How long the exchange with a storage may last. */
+class AnswerTimeTest {
+    @get:Rule
+    val trickling = TricklingServer()
+
+    private val id = "b".repeat(32)
+    private val time = AnswerTime(least = 300, bytesPerSecond = Long.MAX_VALUE)
+    private val journal get() = HttpJournalStorage(trickling.client, trickling.origin, "a".repeat(32), "token", time = time)
+    private val attachments get() = HttpAttachmentStorage(HttpSyncStore(trickling.client, trickling.origin, "a".repeat(32), "token", time = time))
+
+    @Test
+    fun noRequestOfTheExchangeIsWaitedForWithoutEnd() = runBlocking(Dispatchers.Default) {
+        val requests = mapOf<String, suspend () -> Any?>(
+            "append" to { journal.append(listOf(ByteArray(10))) },
+            "read" to { journal.readSince(null, 10) },
+            "snapshots" to { journal.snapshots() },
+            "attachment" to { journal.readAttachment(id) },
+            "publish" to { journal.publishSnapshot(StoredSnapshot(ByteArray(10), "1"), id, ByteArray(10)) },
+            "keyring" to { journal.keyring() },
+            "former keyring" to { journal.keyringsOf(1) },
+            "next keyring" to { journal.replaceKeyring(1, ByteArray(10)) },
+            "drop" to { journal.dropDevice(id) },
+            "put" to { attachments.put(id, ByteArray(10)) },
+            "read to" to { attachments.read(id, Buffer(), 1_000_000) },
+        )
+        for ((name, request) in requests) {
+            val failure = withTimeoutOrNull(5_000) { runCatching { request() }.exceptionOrNull() }
+            assertTrue("$name: $failure", failure is StorageException)
+        }
+    }
+
+    /** It is open for as long as the app is in front: its silence alone ends it. */
+    @Test
+    fun theStreamOfTheChangesHasNoEnd() = runBlocking(Dispatchers.Default) {
+        var connections = 0
+        assertNull(withTimeoutOrNull(1_500) { journal.changes { connections++ }.collect() })
+        assertEquals(1, connections)
+    }
+
+    @Test
+    fun aLargeSnapshotHasTheTimeThatASlowLineTakes() {
+        val given = AnswerTime()
+        assertEquals(60.seconds.inWholeMilliseconds, given.millisFor(0))
+        // Half a megabit per second.
+        val slow = Limits.BLOB_BYTES * 8 * 1_000 / 500_000
+        assertTrue(given.millisFor(Limits.BLOB_BYTES) > slow)
+        assertTrue(given.millisFor(Limits.BLOB_BYTES) < 30.minutes.inWholeMilliseconds)
+    }
+}
