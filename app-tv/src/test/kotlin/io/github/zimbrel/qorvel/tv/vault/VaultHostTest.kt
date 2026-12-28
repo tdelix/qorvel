@@ -1,0 +1,189 @@
+package io.github.zimbrel.qorvel.tv.vault
+
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.performTextInput
+import io.github.zimbrel.qorvel.core.backup.DevicesFrom
+import io.github.zimbrel.qorvel.core.profile.PinPass
+import io.github.zimbrel.qorvel.core.sync.SyncState
+import io.github.zimbrel.qorvel.core.vault.PutOutcome
+import io.github.zimbrel.qorvel.core.vault.SeenDevices
+import io.github.zimbrel.qorvel.core.vault.ShownWords
+import io.github.zimbrel.qorvel.core.vault.VaultState
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** What the settings show of the vault, whose words open nothing. */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class VaultHostTest {
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private val remote by lazy { RemoteRobot(compose) }
+    private val words = FakeWords()
+    private val vault = object : VaultAccess {
+        /** Each state it is read in; it cannot be read once there is none left. */
+        val states = ArrayDeque<VaultState>()
+        var reads = 0
+        var prepared = 0
+
+        override var storage: HouseholdStorage? = null
+
+        override suspend fun state(): VaultState {
+            reads++
+            return states.removeFirst()
+        }
+
+        override suspend fun prepare(pass: PinPass?): ShownWords {
+            prepared++
+            return words
+        }
+    }
+    private val restores = FakeRestores().apply { from = DevicesFrom.STORAGE }
+    private var origin: String? = null
+    private val exchange = MutableStateFlow(SyncState.STOPPED)
+    private val connections = mutableListOf<List<String>>()
+
+    /** Each gives this device its place there, as the real ones do. */
+    private val storages = object : Storages {
+        override suspend fun connect(origin: String, code: String, words: String, seen: SeenDevices?, without: Set<String>): PutOutcome {
+            connections += listOf(origin, code, words)
+            this@VaultHostTest.origin = origin
+            return PutOutcome.Done
+        }
+
+        override suspend fun find(origin: String, words: String, isInPlace: Boolean): FoundReading = restores.read(origin, words).also { this@VaultHostTest.origin = origin }
+
+        override suspend fun meet(origin: String, code: String, isInPlace: Boolean): Meeting = error("no short code here")
+    }
+    private var failed = 0
+    private var left = 0
+
+    private fun open(vararg states: VaultState) {
+        vault.states += states
+        remote.open { VaultHost(vault, pass = null, onFailed = { failed++ }, onTop = { left++ }) }
+    }
+
+    private fun openWithAStorage(vararg states: VaultState) {
+        vault.storage = HouseholdStorage({ storages }, { origin }, exchange)
+        open(*states)
+    }
+
+    private fun type(text: String) {
+        compose.onNode(isFocused() and hasSetTextAction()).performTextInput(text)
+        compose.waitForIdle()
+    }
+
+    private fun make() {
+        remote.ok()
+        remote.ok(24)
+        listOf("window", "garden", "act").forEach(remote::word)
+    }
+
+    @Test
+    fun itIsReadAgainOnceOneIsMade() {
+        open(VaultState.NONE, VaultState.OPEN)
+        assertEquals("it opens on what there is", 1, vault.reads)
+        assertEquals("nothing is made by itself", 0, vault.prepared)
+        make()
+        remote.shows("Votre coffre est sur cet appareil")
+        remote.showsNot("n’ouvrent pas ce coffre")
+        assertEquals(2, vault.reads)
+        assertTrue(words.isClosed)
+        remote.back()
+        assertEquals(1, left)
+        assertEquals(0, failed)
+    }
+
+    /** It is written: nobody is to be told that nothing was. */
+    @Test
+    fun whatIsMadeIsSaidThoughItCannotBeReadAgain() {
+        open(VaultState.NONE)
+        make()
+        remote.shows("Votre coffre est sur cet appareil")
+        assertEquals(2, vault.reads)
+        assertEquals(0, failed)
+    }
+
+    @Test
+    fun whatCannotBeReadIsToldOnce() {
+        open()
+        assertEquals(1, failed)
+        assertEquals(0, vault.prepared)
+    }
+
+    /** The whole way of the first device: its vault, then its storage, and how the exchange with it goes. */
+    @Test
+    fun aVaultThatWasMadeGoesToAStorageThenSaysHowItGoes() {
+        openWithAStorage(VaultState.NONE, VaultState.OPEN, VaultState.OPEN)
+        make()
+        remote.shows("Votre coffre est sur cet appareil")
+        remote.press(Key.DirectionDown)
+        remote.focusIsOn("Stockage")
+        remote.ok()
+        remote.focusIsOn("Connecter un stockage")
+        remote.ok()
+        type("coffre.example.org")
+        remote.press(Key.DirectionDown)
+        type("fictive-code")
+        remote.press(Key.DirectionDown)
+        remote.ok()
+        FakeWords.WORDS.forEach(remote::word)
+        assertEquals(listOf(listOf("https://coffre.example.org", "fictive-code", FakeWords.WORDS.joinToString(" "))), connections)
+        assertEquals("what there is now is read", 3, vault.reads)
+        remote.shows("coffre.example.org")
+        remote.shows("Aucune synchronisation en ce moment.")
+        exchange.value = SyncState.UP_TO_DATE
+        compose.waitForIdle()
+        remote.shows("Tout est synchronisé.")
+        remote.back()
+        remote.shows("Votre coffre est sur cet appareil")
+        assertEquals("one step at a time", 0, left)
+        remote.back()
+        assertEquals(1, left)
+    }
+
+    /** The second one: it makes no vault, and has that of the others from then on. */
+    @Test
+    fun aDeviceWithoutAVaultJoinsTheOneOfTheStorage() {
+        openWithAStorage(VaultState.NONE, VaultState.OPEN)
+        remote.press(Key.DirectionRight)
+        remote.focusIsOn("Rejoindre mon coffre")
+        remote.ok(2)
+        type("coffre.example.org")
+        remote.press(Key.DirectionDown)
+        remote.ok()
+        FakeWords.WORDS.forEach(remote::word)
+        remote.press(Key.DirectionDown, 2)
+        remote.focusIsOn("Rejoindre le coffre")
+        remote.ok()
+        remote.shows("coffre.example.org")
+        remote.back()
+        remote.shows("Votre coffre est sur cet appareil")
+        assertEquals(0, vault.prepared)
+    }
+
+    /** The keys of the device are gone: the way back is there too. */
+    @Test
+    fun aVaultThatCannotBeReadIsTakenBackFromTheStorage() {
+        openWithAStorage(VaultState.UNREADABLE)
+        remote.focusIsOn("Rejoindre mon coffre")
+        remote.ok(2)
+        remote.shows("Adresse du stockage")
+    }
+
+    @Test
+    fun nothingLeadsToAStorageWhereThereIsNone() {
+        open(VaultState.OPEN)
+        remote.showsNot("Stockage")
+    }
+}
