@@ -1,0 +1,62 @@
+-- Version 4 to 5: the guides, their links to the sources, their channels and programmes.
+-- Each statement repeats its .sq text without the Kotlin types, as sqlite_master keeps it.
+
+CREATE TABLE epg_source (
+    id TEXT NOT NULL PRIMARY KEY,
+    -- Host of the address, in clear: what names the guide when the address no longer decrypts.
+    host TEXT,
+    url_cipher BLOB NOT NULL,
+    -- Added to the times at display only: programmes stay in UTC.
+    offset_minutes INTEGER NOT NULL DEFAULT 0,
+    refresh_interval_ms INTEGER NOT NULL,
+    -- Conditional request validators of the last download, as the server sent them.
+    etag TEXT,
+    last_modified TEXT,
+    last_checked_at INTEGER,
+    last_refreshed_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE source_epg (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    epg_source_id TEXT NOT NULL REFERENCES epg_source(id),
+    origin TEXT NOT NULL,
+    PRIMARY KEY (source_id, epg_source_id)
+);
+
+CREATE INDEX source_epg_by_guide ON source_epg(epg_source_id);
+
+CREATE TABLE epg_channel (
+    id INTEGER NOT NULL PRIMARY KEY,
+    epg_source_id TEXT NOT NULL REFERENCES epg_source(id),
+    xmltv_id TEXT NOT NULL,
+    -- The display-name elements, one per line, in the order of the guide.
+    display_names TEXT NOT NULL,
+    icon_url TEXT,
+    UNIQUE (epg_source_id, xmltv_id)
+);
+
+CREATE TABLE programme (
+    id INTEGER NOT NULL PRIMARY KEY,
+    epg_channel_id INTEGER NOT NULL REFERENCES epg_channel(id),
+    start INTEGER NOT NULL,
+    -- Null when the guide gives none.
+    stop INTEGER,
+    -- The category elements, one per line, in the order of the guide.
+    categories TEXT,
+    -- The rating elements, one per line: the system (empty when unknown), a tab, the value.
+    ratings TEXT,
+    icon_url TEXT,
+    UNIQUE (epg_channel_id, start)
+);
+
+CREATE TABLE programme_text (
+    programme_id INTEGER NOT NULL REFERENCES programme(id),
+    -- As the guide writes it, empty when it gives none.
+    lang TEXT NOT NULL,
+    title TEXT,
+    sub_title TEXT,
+    description TEXT,
+    PRIMARY KEY (programme_id, lang)
+);
