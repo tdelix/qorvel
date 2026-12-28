@@ -1,0 +1,10 @@
+-- Version 17 to 18: the guide the user chose for a channel takes the place of the one found for it, which stays beside: taken back, the
+-- choice leaves it as it was without matching the whole list again.
+
+ALTER TABLE epg_match ADD COLUMN found_epg_source_id TEXT;
+ALTER TABLE epg_match ADD COLUMN found_xmltv_id TEXT;
+ALTER TABLE epg_match ADD COLUMN found_method TEXT;
+ALTER TABLE epg_match ADD COLUMN found_score INTEGER;
+
+-- The few channels with a guide chosen.
+CREATE INDEX epg_match_by_found ON epg_match(found_epg_source_id, found_xmltv_id) WHERE found_epg_source_id IS NOT NULL;

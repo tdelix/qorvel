@@ -1,0 +1,105 @@
+import type { ComponentChildren } from 'preact'
+import type { Icon } from './navigation.ts'
+
+// Drawn here rather than typed as symbols: a phone shows some of those as coloured emoji.
+const Drawing = ({ children }: { children: ComponentChildren }) => (
+  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+    {children}
+  </svg>
+)
+
+const gearTeeth = 'M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1'
+
+const drawings: Record<Icon | 'sources' | 'playlists' | 'devices' | 'hidden', ComponentChildren> = {
+  home: <path d="M4 11.5 12 4l8 7.5V20H4z" />,
+  list: <path d="M4 5.5h16M4 12h16M4 18.5h16" />,
+  search: (
+    <>
+      <circle cx="10.5" cy="10.5" r="6" />
+      <path d="m15 15 5.5 5.5" />
+    </>
+  ),
+  sources: <path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4 16.5v4h16v-4" />,
+  // The dial that tells a playlist on the TV.
+  playlists: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="m12 12 4-4M12 3v2M21 12h-2M12 21v-2M3 12h2" />
+    </>
+  ),
+  devices: <path d="M3 5h18v11H3zM8 20h8" />,
+  hidden: (
+    <>
+      <path d="M3 12c2-3.8 5.2-6 9-6s7 2.2 9 6c-2 3.8-5.2 6-9 6s-7-2.2-9-6z" />
+      <circle cx="12" cy="12" r="2.6" />
+      <path d="m4.5 19.5 15-15" />
+    </>
+  ),
+  manage: (
+    <>
+      <circle cx="12" cy="12" r="6.5" />
+      <circle cx="12" cy="12" r="1.8" />
+      <path d={gearTeeth} />
+    </>
+  ),
+}
+
+export const IconDrawing = ({ name }: { name: keyof typeof drawings }) => <Drawing>{drawings[name]}</Drawing>
+export const BackArrow = () => (
+  <Drawing>
+    <path d="m14.5 6-6 6 6 6" />
+  </Drawing>
+)
+export const More = () => (
+  <Drawing>
+    <circle cx="5.5" cy="12" r="1.2" />
+    <circle cx="12" cy="12" r="1.2" />
+    <circle cx="18.5" cy="12" r="1.2" />
+  </Drawing>
+)
+export const Grip = () => (
+  <Drawing>
+    {[6, 12, 18].map((y) => [9, 15].map((x) => <circle key={`${x} ${y}`} cx={x} cy={y} r="1.2" />))}
+  </Drawing>
+)
+export const Chevron = () => (
+  <Drawing>
+    <path d="m9.5 6 6 6-6 6" />
+  </Drawing>
+)
+export const Up = () => (
+  <Drawing>
+    <path d="m6 14.5 6-6 6 6" />
+  </Drawing>
+)
+export const Down = () => (
+  <Drawing>
+    <path d="m6 9.5 6 6 6-6" />
+  </Drawing>
+)
+export const Cross = () => (
+  <Drawing>
+    <path d="m6 6 12 12M18 6 6 18" />
+  </Drawing>
+)
+
+/** The sign of QorveL in its ring: the same outlines as in the app. */
+export const Brand = () => (
+  <svg class="brand" viewBox="0 0 120 120" aria-hidden="true">
+    <circle class="ring" cx="60" cy="60" r="52" />
+    <circle class="arc" cx="60" cy="60" r="52" pathLength="100" stroke-dasharray="72 100" transform="rotate(-90 60 60)" />
+    <g class="sign" transform="translate(20 18) scale(.8)">
+      <path d="M20 19h60a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3h-60a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3z" />
+      <path d="M17 36h15l18 29 18-29h15L50 85z" />
+    </g>
+  </svg>
+)
+
+/** The ring of the vault, whole once it is open. */
+export const VaultRing = () => (
+  <svg class="brand vault" viewBox="0 0 120 120" aria-hidden="true">
+    <circle class="arc" cx="60" cy="60" r="52" />
+    <path class="sign" d="M42 56h36a5 5 0 0 1 5 5v22a5 5 0 0 1-5 5H42a5 5 0 0 1-5-5V61a5 5 0 0 1 5-5z" />
+    <path class="shackle" d="M46 56V44a14 14 0 0 1 27-5" />
+  </svg>
+)
