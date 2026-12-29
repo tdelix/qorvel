@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "profile": "formuler",
+  "overrides": [],
+  "global": [],
+  "toSurvey": ["PROG_RED", "PROG_GREEN", "PROG_YELLOW", "PROG_BLUE", "MY"]
+}
