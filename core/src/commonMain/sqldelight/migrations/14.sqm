@@ -1,0 +1,4 @@
+-- Version 14 to 15: the favourites and the personal groups keep the channels of a hidden group. The lists made before miss them: they
+-- are to be made again, and show until then.
+
+UPDATE effective_list SET made_for = NULL;
