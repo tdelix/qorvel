@@ -1,0 +1,57 @@
+-- Cache: the channels of a guide, written by its import. An import writes its rows beside the
+-- previous ones, under an epg_source_id no guide has, then swaps both: a row whose epg_source_id is not
+-- in epg_source is being written, or is to be deleted, and every read of a guide goes by its own id.
+-- The integer id stands for the guide and
+-- the xmltv_id in programme, which would repeat both texts on every row. It changes when a row is
+-- replaced: nothing outside the content of the guide may keep it.
+-- icon_url is always null: nothing shows it, and it may hold credentials, as any address a panel gives.
+CREATE TABLE epg_channel (
+    id INTEGER NOT NULL PRIMARY KEY,
+    epg_source_id TEXT NOT NULL REFERENCES epg_source(id),
+    xmltv_id TEXT NOT NULL,
+    -- The display-name elements, one per line, in the order of the guide.
+    display_names TEXT NOT NULL,
+    icon_url TEXT,
+    UNIQUE (epg_source_id, xmltv_id)
+);
+
+-- The channels of the guides linked to a source, the guide added first coming first.
+selectBySource:
+SELECT epg_channel.epg_source_id, epg_channel.xmltv_id, epg_channel.display_names FROM source_epg
+JOIN epg_source ON epg_source.id = source_epg.epg_source_id
+JOIN epg_channel ON epg_channel.epg_source_id = epg_source.id
+WHERE source_epg.source_id = ?
+ORDER BY epg_source.created_at, epg_source.id, epg_channel.id;
+
+-- The same, the staged channels :staged_id standing for those of the guide :guide_id.
+selectBySourceWithStaged:
+SELECT epg_source.id, epg_channel.xmltv_id, epg_channel.display_names FROM source_epg
+JOIN epg_source ON epg_source.id = source_epg.epg_source_id
+JOIN epg_channel ON epg_channel.epg_source_id = CASE epg_source.id WHEN :guide_id THEN :staged_id ELSE epg_source.id END
+WHERE source_epg.source_id = :source_id
+ORDER BY epg_source.created_at, epg_source.id, epg_channel.id;
+
+-- A channel the guide gives twice keeps its first row, and the id its programmes refer to.
+insert:
+INSERT OR IGNORE INTO epg_channel (epg_source_id, xmltv_id, display_names) VALUES (?, ?, ?);
+
+selectIds:
+SELECT xmltv_id, id FROM epg_channel WHERE epg_source_id = ?;
+
+-- The channels of a guide with a programme that is over at :from, as in Programme.sq.
+selectWithOver:
+SELECT id, xmltv_id FROM epg_channel WHERE epg_source_id = :epg_source_id AND EXISTS (
+    SELECT 1 FROM programme
+    WHERE epg_channel_id = epg_channel.id AND start < :from AND coalesce(stop, start + :longest) <= :from
+);
+
+-- Gives every channel of one owner to another, programmes included: they refer to the id, which stays.
+changeOwner:
+UPDATE epg_channel SET epg_source_id = :new_owner WHERE epg_source_id = :old_owner;
+
+selectOrphans:
+SELECT id FROM epg_channel WHERE epg_source_id NOT IN (SELECT id FROM epg_source);
+
+-- After their programmes.
+deleteOrphans:
+DELETE FROM epg_channel WHERE epg_source_id NOT IN (SELECT id FROM epg_source);
