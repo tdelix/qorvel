@@ -1,0 +1,365 @@
+package io.github.zimbrel.qorvel.tv
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import io.github.zimbrel.qorvel.core.profile.Pin
+import io.github.zimbrel.qorvel.core.sources.SourceEntry
+import io.github.zimbrel.qorvel.core.sources.SourceSecrets
+import io.github.zimbrel.qorvel.core.sync.TwinMerge
+import io.github.zimbrel.qorvel.core.sync.TwinStore
+import io.github.zimbrel.qorvel.teststreams.WatchedConnections
+import io.github.zimbrel.qorvel.tv.profiles.PIN_FIELD_TAG
+import io.github.zimbrel.qorvel.tv.sources.SourceState
+import io.github.zimbrel.qorvel.tv.sources.SourceTestApp.Companion.PASSWORD
+import io.github.zimbrel.qorvel.tv.sources.SourceTestApp.Companion.TIMEOUT_MS
+import io.github.zimbrel.qorvel.tv.sources.SourceTestApp.Companion.USER
+import io.github.zimbrel.qorvel.tv.vault.DeviceTwins
+import io.github.zimbrel.qorvel.tv.vault.TwinParts
+import io.github.zimbrel.qorvel.tv.vault.TwinsInTheApp
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** What a household has twice, from its sources, with the remote alone over the whole app. Fictive values only. */
+@OptIn(ExperimentalTestApi::class)
+class TwinsAppTest : ProfilesAppTest() {
+    private var connections: WatchedConnections? = null
+    private val relay get() = checkNotNull(connections)
+
+    @After
+    fun letGo() {
+        connections?.close()
+    }
+
+    private fun openVault() = runBlocking { graph.database.await().vaultQueries.insert(ByteArray(16), ByteArray(32), ByteArray(32), 1L) }
+
+    private fun openSources() {
+        openSettings("Profils et sources")
+        press(Remote.RIGHT)
+        downTo("Sources et guides")
+        press(Remote.OK)
+    }
+
+    private fun isThere(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+
+    /** What [block] gives, the screens going on meanwhile as in the app: one of them may be opening a source, and nothing else opens one before it is done. */
+    private fun <T> away(block: suspend CoroutineScope.() -> T): T {
+        val given = CoroutineScope(Dispatchers.IO).async(block = block)
+        compose.waitUntil(TIMEOUT_MS) { given.isCompleted }
+        return runBlocking { given.await() }
+    }
+
+    private fun sources() = runBlocking { graph.sources.await().all() }
+
+    /** As another device brought it: its list was read. */
+    private fun addPanel(name: String, password: String): String = away {
+        app.answer("/panel/live/$USER/$password/7.ts") { app.heldStream() }
+        val entry = SourceEntry.Xtream(relay.url("/panel"), USER, password).resolve()
+        graph.sources.await().add(name, entry.addresses.single(), entry.secrets).also { graph.importer.await().import(it) }
+    }
+
+    /** The app on the first source, a vault in it, once [before] is done. */
+    private fun startOnPanel(before: () -> Unit = {}) {
+        graph = app.start(offersVault = true)
+        connections = WatchedConnections(app.server.port)
+        app.serveXtream()
+        source = addPanel("Panneau", PASSWORD)
+        openVault()
+        before()
+        show()
+        awaitCursor("Gamma")
+    }
+
+    private fun openTwins(first: String = "Panneau") {
+        openSources()
+        awaitFocus(first)
+        await(ENTRY)
+        downTo(ENTRY)
+        press(Remote.OK)
+        awaitFocus(KEEP)
+    }
+
+    private fun merge() {
+        awaitFocus(KEEP)
+        press(Remote.LEFT)
+        awaitFocus(MERGE)
+        press(Remote.OK)
+    }
+
+    /**
+     * What the panel sees open each time that a merge reads something, but for what only waits for the next request: a programme may have been asked for as
+     * the channel started, and answered once it was stopped. Closed connections take a moment to be seen so, which is waited for once: the database is held meanwhile.
+     */
+    private fun watchMerges() = CopyOnWriteArrayList<Int>().also { open ->
+        app.beforeQuery = {
+            if (Throwable().stackTrace.any { it.className.startsWith(TwinStore::class.java.name) && "merge" in it.className + it.methodName }) {
+                val until = System.nanoTime() + 1_000_000_000
+                var now = openButIdle()
+                while (now > 0 && open.all { it == 0 } && System.nanoTime() < until) {
+                    Thread.sleep(5)
+                    now = openButIdle()
+                }
+                open += now
+            }
+        }
+    }
+
+    /** Though a vault may have been there. */
+    @Test
+    fun nothingOfItShowsWhileTheVaultIsNotOffered() {
+        graph = app.start(offersVault = false)
+        connections = WatchedConnections(app.server.port)
+        app.serveXtream()
+        source = addPanel("Panneau", PASSWORD)
+        addPanel("Panneau du salon", PASSWORD)
+        openVault()
+        show()
+        awaitCursor("Gamma")
+        assertNull(graph.twins)
+        openSources()
+        awaitFocus("Panneau")
+        app.awaitIdle()
+        compose.waitForIdle()
+        assertFalse(isThere(ENTRY))
+    }
+
+    /** The remote stays on what it was on as the line comes. */
+    @Test
+    fun theLineComesWithTheSecondSourceAndGoesWithTheLastProposal() {
+        startOnPanel()
+        openSources()
+        awaitFocus("Panneau")
+        downTo("Ajouter une source")
+        app.awaitIdle()
+        assertFalse(isThere(ENTRY))
+        addPanel("Panneau du salon", PASSWORD)
+        await(ENTRY)
+        awaitFocus("Ajouter une source")
+        downTo(ENTRY)
+        press(Remote.OK)
+        awaitFocus(KEEP)
+        back()
+        awaitFocus(ENTRY)
+        press(Remote.OK)
+        awaitFocus(KEEP)
+        press(Remote.OK)
+        await("Aucun doublon.")
+        assertEquals("both are kept", 2, sources().size)
+        back()
+        awaitFocus("Panneau")
+        compose.waitUntil(TIMEOUT_MS) { !isThere(ENTRY) }
+        assertEquals(false, away { graph.twins!!.isThere.first() })
+    }
+
+    /** What the panel sees open, those that only wait for the next request being closed first: a guide may have been asked for once nothing played. */
+    private fun openButIdle(): Int {
+        graph.okHttp.connectionPool.evictAll()
+        return relay.openNow()
+    }
+
+    private fun awaitNoStream() = compose.waitUntil(TIMEOUT_MS) { openButIdle() == 0 }
+
+    /** One connection is all that the account may allow: what plays of either is closed before anything of them is looked at. */
+    @Test
+    fun whatPlaysIsStoppedAndItsConnectionClosedBeforeTheMerge() {
+        startOnPanel { addPanel("Panneau du salon", OTHER_PASSWORD) }
+        // A guide without a programme is asked for whatever plays: that of each source is, first.
+        val asked = mutableListOf<String>()
+        compose.waitUntil(TIMEOUT_MS) { asked += app.routes(); asked.count { it.endsWith("/xmltv.php") } == 2 }
+        awaitNoStream()
+        press(Remote.OK)
+        compose.waitUntil(TIMEOUT_MS) { relay.openNow() == 1 }
+        openTwins()
+        assertEquals("it plays on until something is decided", 1, relay.openNow())
+        val open = watchMerges()
+        merge()
+        await("Quel mot de passe est le bon ?")
+        assertEquals(2, sources().size)
+        press(Remote.DOWN, Remote.DOWN)
+        awaitFocus("Panneau du salon")
+        press(Remote.OK)
+        await("Aucun doublon.")
+        assertTrue(open.isNotEmpty())
+        assertEquals(setOf(0), open.toSet())
+        assertEquals("Panneau", sources().single().name)
+        assertEquals(OTHER_PASSWORD, away { (graph.sources.await().open(source)!!.secrets as SourceSecrets.Xtream).password })
+        app.awaitIdle()
+        compose.waitForIdle()
+        awaitNoStream()
+        asked += app.routes()
+        assertEquals("nothing plays by itself", 1, asked.count { it.endsWith(".ts") })
+    }
+
+    /** Another device had the same source, and tells it while a channel of the one here plays: that one goes on, by its one connection, and nothing is read of the other. */
+    @Test
+    fun aSourceThatComesTwiceLeavesTheChannelThatPlaysAlone() {
+        startOnPanel()
+        val asked = mutableListOf<String>()
+        compose.waitUntil(TIMEOUT_MS) { asked += app.routes(); asked.any { it.endsWith("/xmltv.php") } }
+        awaitNoStream()
+        press(Remote.OK)
+        compose.waitUntil(TIMEOUT_MS) { relay.openNow() == 1 }
+        away {
+            val entry = SourceEntry.Xtream(relay.url("/panel"), USER, PASSWORD).resolve()
+            val id = graph.sources.await().add("Panneau du salon", entry.addresses.single(), entry.secrets)
+            // One that the household told of, and not one just typed here, which is taken back when its first import fails.
+            Thread.sleep(5)
+            graph.sources.await().setOffset(id, 60)
+            val work = graph.exchangeParts().sources!!()
+            work.onChanged()
+            assertFalse(work.unlessPlaying { work.importer.import(id) })
+        }
+        app.awaitIdle()
+        compose.waitForIdle()
+        assertEquals(2, sources().size)
+        assertEquals(1, openButIdle())
+        openTwins()
+        assertEquals("it is for the user to say", 1, openButIdle())
+        asked += app.routes()
+        assertEquals("it was never stopped", 1, asked.count { it.endsWith(".ts") })
+    }
+
+    /** Something is played as the merge ends, which gives up what waited for silence: the merge is done all the same, and the app knows of it before anything plays. */
+    @Test
+    fun aMergeThatIsGivenUpOnceBegunIsDoneAndSaidSo() {
+        startOnPanel { addPanel("Panneau du salon", PASSWORD) }
+        val told = CopyOnWriteArrayList<String>()
+        val here = object : TwinsInTheApp {
+            override fun pin(profileId: String) = error("nobody is asked")
+            override suspend fun aside(sources: Set<String>, merge: suspend () -> Unit) {
+                coroutineScope { launch(start = CoroutineStart.UNDISPATCHED) { merge() }.cancelAndJoin() }
+                told += "free"
+                throw CancellationException("something plays")
+            }
+            override suspend fun merged(keptId: String, goneId: String) { told += "merged" }
+            override suspend fun mergingProfiles(goneId: String, merge: suspend () -> Boolean) = error("no profile")
+        }
+        away {
+            val parts = graph.exchangeParts()
+            val twins = DeviceTwins(this, here, { null }, graph.clock, Dispatchers.IO) { TwinParts(parts.database, parts.secrets, parts.registry, parts.matcher, parts.records, parts.guard) }
+            assertEquals(TwinMerge.DONE, twins.merge(checkNotNull(twins.find()).pairs.single().twins, null, emptyList()).await())
+        }
+        assertEquals(listOf("merged", "free"), told.toList())
+        assertEquals(1, sources().size)
+    }
+
+    /** The one that goes is the one the screens are on: they go to the one that has all of it now. */
+    @Test
+    fun theScreensGoFromTheSourceThatGoesToTheOneThatStays() {
+        startOnPanel()
+        val older = addPanel("Panneau du salon", PASSWORD)
+        app.write("UPDATE source SET created_at = 1 WHERE id = '$older'")
+        // Not the first of all, which is where the deletion of a source leads.
+        app.serveList()
+        val first = away {
+            val entry = SourceEntry.M3u(app.address("/list.m3u")).resolve()
+            graph.sources.await().add("Liste", entry.addresses.single(), entry.secrets).also { graph.importer.await().import(it) }
+        }
+        app.write("UPDATE source SET created_at = 0 WHERE id = '$first'")
+        openTwins(first = "Liste")
+        merge()
+        compose.waitUntil(TIMEOUT_MS) { sources().map { it.id } == listOf(first, older) }
+        await("Les deux sources n’en font plus qu’une.")
+        awaitCursor("Gamma")
+        assertEquals(older, away { (graph.sourceFlow.state.first { it is SourceState.Watching } as SourceState.Watching).source.id })
+    }
+
+    /** As to open the sources from a child's profile: an adult who has a PIN gives it, one who has none does not. */
+    @Test
+    fun whereThereIsAChildAnAdultGivesThePin() {
+        startOnPanel {
+            addPanel("Panneau du salon", PASSWORD)
+            away {
+                assertTrue(graph.createProfile("Zoé", Pin.of("1234")).await())
+                checkNotNull(graph.createPin(inUse(), Pin.of(CODE)!!).await())
+            }
+        }
+        openTwins()
+        merge()
+        awaitPin()
+        // Whoever comes back may be somebody else: nothing goes on by itself.
+        leaveAndComeBack()
+        assertFalse(compose.onAllNodes(hasTestTag(PIN_FIELD_TAG)).fetchSemanticsNodes().isNotEmpty())
+        assertEquals(2, sources().size)
+        awaitFocus(MERGE)
+        press(Remote.OK)
+        awaitPin()
+        pin(CODE)
+        await("Aucun doublon.")
+        assertEquals(source, sources().single().id)
+    }
+
+    @Test
+    fun aChildWhoseCodeOpenedTheSourcesIsNotAskedForItAgain() {
+        startOnPanel { addPanel("Panneau du salon", PASSWORD) }
+        val child = away {
+            assertTrue(graph.createProfile("Zoé", Pin.of(CODE)).await())
+            graph.profiles().first { all -> all.any { it.isChild } }.first { it.isChild }.id.also { assertTrue(graph.useProfile(it).await()) }
+        }
+        compose.waitUntil(TIMEOUT_MS) { graph.profile.value?.id == child }
+        awaitCursor("Gamma")
+        openSources()
+        awaitPin()
+        pin(CODE)
+        awaitFocus("Panneau")
+        downTo(ENTRY)
+        press(Remote.OK)
+        merge()
+        await("Aucun doublon.")
+        assertFalse(compose.onAllNodes(hasTestTag(PIN_FIELD_TAG)).fetchSemanticsNodes().isNotEmpty())
+        assertEquals(1, sources().size)
+    }
+
+    /** The profile that goes is in use, and each has its PIN: both are asked for, told apart by their dates. */
+    @Test
+    fun twoProfilesOfOneNameAreOneOnceTheirPinsAreGiven() {
+        var kept = ""
+        startOnPanel {
+            kept = inUse()
+            away {
+                assertTrue(graph.renameProfile(kept, "Léa").await())
+                assertTrue(graph.createProfile("Léa").await())
+                val gone = graph.profiles().first { it.size == 2 }.first { it.id != kept }.id
+                // Each its own, while it is in use.
+                checkNotNull(graph.createPin(kept, Pin.of(CODE)!!).await())
+                assertTrue(graph.useProfile(gone).await())
+                checkNotNull(graph.createPin(gone, Pin.of("2580")!!).await())
+            }
+        }
+        app.write("UPDATE profile SET created_at = 1000000000000 WHERE id = '$kept'")
+        openTwins()
+        merge()
+        await("Code PIN de « Léa », créé le 9 sept. 2001")
+        pin(CODE)
+        // The code is looked at behind the screen: the first question is there until then.
+        compose.waitUntil(TIMEOUT_MS) { isThere("Code PIN de « Léa », créé le") && !isThere("9 sept. 2001") }
+        pin("2580")
+        compose.waitUntil(TIMEOUT_MS) { graph.profile.value?.id == kept }
+        await("Les deux profils n’en font plus qu’un.")
+        assertEquals(listOf(kept), away { graph.profiles().first { it.size == 1 } }.map { it.id })
+        assertFalse(compose.onAllNodes(isFocused()).fetchSemanticsNodes().isEmpty())
+    }
+
+    private companion object {
+        const val ENTRY = "Doublons"
+        const val KEEP = "Garder les deux"
+        const val MERGE = "Réunir"
+        const val OTHER_PASSWORD = "fictive-other"
+    }
+}

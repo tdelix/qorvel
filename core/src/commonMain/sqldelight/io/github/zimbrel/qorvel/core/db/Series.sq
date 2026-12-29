@@ -1,0 +1,141 @@
+-- Cache: the series an Xtream source delivers (get_series_categories, get_series), without their episodes. As the movies: never an address,
+-- nor a credential, the poster address being encrypted by the vault. The catalogue belongs to the source, not to a profile.
+-- What they are sorted by is that of the movies too, added_at being when the provider last changed the series.
+CREATE TABLE series_category (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    sort_order INTEGER NOT NULL,
+    PRIMARY KEY (source_id, key)
+);
+
+CREATE TABLE series (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    category_key TEXT,
+    poster_cipher BLOB, added_at INTEGER, year INTEGER, rating REAL, sort_order INTEGER, sort_name TEXT,
+    PRIMARY KEY (source_id, key)
+);
+
+CREATE INDEX series_by_category ON series(source_id, category_key, sort_name, name COLLATE NOCASE);
+
+-- For the order the lists open in. A title without a date comes last: SQLite holds a null for the smallest of all.
+CREATE INDEX series_by_added ON series(source_id, category_key, added_at DESC, sort_name, name COLLATE NOCASE);
+
+-- Staging of a write, as movie_import.
+CREATE TABLE series_import (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    category_key TEXT,
+    poster_cipher BLOB, added_at INTEGER, year INTEGER, rating REAL, sort_order INTEGER, sort_name TEXT,
+    PRIMARY KEY (source_id, key)
+);
+
+-- INSERT OR REPLACE: no UPSERT on Android 7 (SQLite 3.9).
+insertStaged:
+INSERT OR REPLACE INTO series_import (source_id, key, name, category_key, poster_cipher, added_at, year, rating, sort_order, sort_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+countStaged:
+SELECT count(*) FROM series_import WHERE source_id = ?;
+
+countBySource:
+SELECT count(*) FROM series WHERE source_id = ?;
+
+deleteStagedBySource:
+DELETE FROM series_import WHERE source_id = ?;
+
+deleteAllStaged:
+DELETE FROM series_import;
+
+-- The staged series become those of the source: after deleteBySource.
+promoteStaged:
+INSERT INTO series (source_id, key, name, category_key, poster_cipher, added_at, year, rating, sort_order, sort_name)
+SELECT source_id, key, name, category_key, poster_cipher, added_at, year, rating, sort_order, sort_name FROM series_import WHERE source_id = ?;
+
+deleteBySource:
+DELETE FROM series WHERE source_id = ?;
+
+insertCategory:
+INSERT OR REPLACE INTO series_category (source_id, key, name, sort_order) VALUES (?, ?, ?, ?);
+
+deleteCategoriesBySource:
+DELETE FROM series_category WHERE source_id = ?;
+
+-- In the provider's order.
+selectCategories:
+SELECT key, name, sort_order FROM series_category WHERE source_id = ? ORDER BY sort_order;
+
+-- Served by series_by_category; the order, the limit and the poster left out are those of the movies.
+selectByCategory:
+SELECT key, name, category_key FROM series
+WHERE source_id = :source_id AND category_key IS :category_key
+ORDER BY sort_name, name COLLATE NOCASE, key
+LIMIT :limit;
+
+-- The same from the other end.
+selectByNameDown:
+SELECT key, name, category_key FROM series
+WHERE source_id = :source_id AND category_key IS :category_key
+ORDER BY sort_name DESC, name COLLATE NOCASE DESC, key DESC
+LIMIT :limit;
+
+-- The latest first, served by series_by_added. In this order as in those that follow, what lacks the value comes last, by name.
+selectByAdded:
+SELECT key, name, category_key FROM series
+WHERE source_id = :source_id AND category_key IS :category_key
+ORDER BY added_at DESC, sort_name, name COLLATE NOCASE, key
+LIMIT :limit;
+
+-- No NULLS LAST in SQLite 3.9: whether there is a value is sorted first.
+selectByYear:
+SELECT key, name, category_key FROM series
+WHERE source_id = :source_id AND category_key IS :category_key
+ORDER BY year IS NULL, year, sort_name, name COLLATE NOCASE, key
+LIMIT :limit;
+
+-- The latest year first.
+selectByYearDown:
+SELECT key, name, category_key FROM series
+WHERE source_id = :source_id AND category_key IS :category_key
+ORDER BY year DESC, sort_name, name COLLATE NOCASE, key
+LIMIT :limit;
+
+-- The best first.
+selectByRating:
+SELECT key, name, category_key FROM series
+WHERE source_id = :source_id AND category_key IS :category_key
+ORDER BY rating DESC, sort_name, name COLLATE NOCASE, key
+LIMIT :limit;
+
+-- As the provider lists them.
+selectByRank:
+SELECT key, name, category_key FROM series
+WHERE source_id = :source_id AND category_key IS :category_key
+ORDER BY sort_order IS NULL, sort_order, sort_name, name COLLATE NOCASE, key
+LIMIT :limit;
+
+-- Every name of a source, as that of the movies.
+selectNames:
+SELECT key, name FROM series WHERE source_id = ?;
+
+selectByKey:
+SELECT key, name, category_key FROM series WHERE source_id = ? AND key = ?;
+
+-- Those of :keys that are there, in no order: no more of them than ChannelStore.KEYS_AT_ONCE.
+selectAmong:
+SELECT key, name, category_key FROM series WHERE source_id = :source_id AND key IN :keys;
+
+selectPoster:
+SELECT poster_cipher FROM series WHERE source_id = ? AND key = ?;
+
+selectKeys:
+SELECT key FROM series WHERE source_id = :source_id LIMIT :limit;
+
+-- For a first read, whose series show as they come. INSERT OR REPLACE: no UPSERT on Android 7 (SQLite 3.9).
+replace:
+INSERT OR REPLACE INTO series (source_id, key, name, category_key, poster_cipher, added_at, year, rating, sort_order, sort_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+deleteOne:
+DELETE FROM series WHERE source_id = ? AND key = ?;
