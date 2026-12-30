@@ -1,0 +1,522 @@
+{
+  "version": 4,
+  "themes": {
+    "sport": {
+      "fr": [
+        "sport",
+        "sports",
+        "foot",
+        "football"
+      ],
+      "en": [
+        "sport",
+        "sports",
+        "football",
+        "soccer"
+      ],
+      "nl": [
+        "sport",
+        "voetbal"
+      ],
+      "de": [
+        "sport",
+        "fussball",
+        "fußball",
+        "bundesliga"
+      ],
+      "es": [
+        "deporte",
+        "deportes",
+        "fútbol",
+        "futbol",
+        "liga"
+      ],
+      "it": [
+        "calcio"
+      ],
+      "pt": [
+        "desporto",
+        "esporte",
+        "esportes"
+      ],
+      "tr": [
+        "spor"
+      ],
+      "ru": [
+        "спорт"
+      ],
+      "sh": [
+        "sportski"
+      ],
+      "ar": [
+        "riyadiya"
+      ],
+      "fa": [
+        "varzesh"
+      ]
+    },
+    "news": {
+      "fr": [
+        "info",
+        "infos",
+        "information",
+        "actualités",
+        "journal"
+      ],
+      "en": [
+        "news"
+      ],
+      "nl": [
+        "nieuws",
+        "journaal"
+      ],
+      "de": [
+        "nachrichten",
+        "news"
+      ],
+      "es": [
+        "noticias",
+        "informativo"
+      ],
+      "it": [
+        "notizie"
+      ],
+      "tr": [
+        "haberler",
+        "haber"
+      ],
+      "ar": [
+        "akhbar",
+        "ekhbariya",
+        "mubasher"
+      ],
+      "fa": [
+        "khabar"
+      ],
+      "sq": [
+        "lajme"
+      ],
+      "pl": [
+        "wiadomości"
+      ],
+      "sw": [
+        "habari"
+      ]
+    },
+    "kids": {
+      "fr": [
+        "enfants",
+        "jeunesse",
+        "dessins animés",
+        "enfance",
+        "dessin animé"
+      ],
+      "en": [
+        "kids",
+        "children",
+        "cartoon",
+        "cartoons"
+      ],
+      "nl": [
+        "kinderen",
+        "kids",
+        "tekenfilms"
+      ],
+      "de": [
+        "kinder",
+        "kids"
+      ],
+      "es": [
+        "infantil",
+        "niños",
+        "dibujos"
+      ],
+      "it": [
+        "bambini"
+      ],
+      "tr": [
+        "çocuklar",
+        "çocuk"
+      ],
+      "ar": [
+        "atfal"
+      ],
+      "sq": [
+        "fëmijë"
+      ],
+      "pl": [
+        "dzieci"
+      ]
+    },
+    "movies": {
+      "fr": [
+        "cinéma",
+        "cinema",
+        "films",
+        "film",
+        "téléfilm",
+        "action",
+        "thriller",
+        "polar",
+        "comédie",
+        "western",
+        "horreur"
+      ],
+      "en": [
+        "movies",
+        "movie",
+        "cinema",
+        "films"
+      ],
+      "nl": [
+        "films",
+        "film"
+      ],
+      "de": [
+        "filme",
+        "kino"
+      ],
+      "es": [
+        "cine",
+        "películas",
+        "peliculas"
+      ],
+      "pt": [
+        "filmes"
+      ],
+      "tr": [
+        "filmler",
+        "sinema"
+      ],
+      "ru": [
+        "кино"
+      ],
+      "sh": [
+        "filmski"
+      ],
+      "ar": [
+        "aflam"
+      ],
+      "fa": [
+        "tamasha",
+        "namayesh"
+      ]
+    },
+    "music": {
+      "fr": [
+        "musique"
+      ],
+      "en": [
+        "music"
+      ],
+      "nl": [
+        "muziek"
+      ],
+      "de": [
+        "musik"
+      ],
+      "es": [
+        "música",
+        "musica"
+      ],
+      "tr": [
+        "müzik"
+      ],
+      "ru": [
+        "музык"
+      ],
+      "sh": [
+        "muzički"
+      ],
+      "ar": [
+        "aghani"
+      ]
+    },
+    "documentary": {
+      "fr": [
+        "documentaire",
+        "documentaires",
+        "découverte",
+        "doc",
+        "docs",
+        "voyages",
+        "gastro",
+        "nature",
+        "histoire"
+      ],
+      "en": [
+        "documentary",
+        "documentaries"
+      ],
+      "nl": [
+        "documentaire",
+        "documentaires"
+      ],
+      "de": [
+        "dokumentation",
+        "doku"
+      ],
+      "es": [
+        "documental",
+        "documentales"
+      ],
+      "it": [
+        "cultura"
+      ],
+      "tr": [
+        "belgeseller"
+      ],
+      "ru": [
+        "познават"
+      ],
+      "sh": [
+        "dokumentarni"
+      ],
+      "fa": [
+        "amoozesh",
+        "mostanad"
+      ]
+    },
+    "general": {
+      "fr": [
+        "généraliste",
+        "généralistes"
+      ],
+      "en": [
+        "general",
+        "generalist"
+      ],
+      "nl": [
+        "algemeen"
+      ],
+      "de": [
+        "vollprogramm",
+        "allgemein"
+      ],
+      "es": [
+        "generalista",
+        "generalistas"
+      ],
+      "pt": [
+        "abertos"
+      ]
+    },
+    "entertainment": {
+      "fr": [
+        "divertissement",
+        "variétés",
+        "jeu",
+        "jeux",
+        "télé-réalité",
+        "style de vie",
+        "famille",
+        "humour"
+      ],
+      "en": [
+        "entertainment",
+        "comedy",
+        "life",
+        "family",
+        "humor"
+      ],
+      "nl": [
+        "entertainment",
+        "amusement"
+      ],
+      "de": [
+        "unterhaltung",
+        "comedy"
+      ],
+      "es": [
+        "entretenimiento",
+        "variedades"
+      ],
+      "it": [
+        "intrattenimento"
+      ],
+      "ru": [
+        "развлекат"
+      ]
+    },
+    "series": {
+      "fr": [
+        "séries",
+        "feuilletons",
+        "crime",
+        "mystère",
+        "enquête",
+        "novelas"
+      ],
+      "en": [
+        "series"
+      ],
+      "nl": [
+        "series"
+      ],
+      "de": [
+        "serien"
+      ],
+      "es": [
+        "series"
+      ],
+      "pt": [
+        "novela"
+      ],
+      "tr": [
+        "dizi"
+      ],
+      "ar": [
+        "musalsalat"
+      ],
+      "pl": [
+        "seriale"
+      ]
+    },
+    "religion": {
+      "fr": [
+        "religion",
+        "religieux",
+        "chrétien"
+      ],
+      "en": [
+        "religion",
+        "religious",
+        "christian",
+        "gospel"
+      ],
+      "nl": [
+        "religie",
+        "geloof"
+      ],
+      "de": [
+        "religion",
+        "kirche"
+      ],
+      "es": [
+        "religión",
+        "religioso",
+        "cristiano"
+      ],
+      "tr": [
+        "diyanet"
+      ],
+      "ar": [
+        "quran",
+        "sunnah"
+      ]
+    },
+    "other": {
+      "fr": [
+        "téléachat",
+        "shopping",
+        "autres"
+      ],
+      "en": [
+        "shopping",
+        "teleshopping"
+      ],
+      "nl": [
+        "shopping",
+        "telewinkel"
+      ],
+      "de": [
+        "shopping",
+        "teleshopping",
+        "einkaufen"
+      ],
+      "es": [
+        "teletienda",
+        "compras"
+      ]
+    },
+    "radio": {},
+    "regional": {
+      "fr": [
+        "régional",
+        "régionale",
+        "régionales",
+        "outre-mer",
+        "locales"
+      ],
+      "en": [
+        "regional"
+      ],
+      "nl": [
+        "regionaal",
+        "regionale"
+      ],
+      "de": [
+        "regional",
+        "regionalsender"
+      ],
+      "es": [
+        "regional",
+        "regionales"
+      ],
+      "it": [
+        "regionali"
+      ]
+    },
+    "vod_entertainment": {},
+    "vod_kids": {},
+    "pluto_tv": {},
+    "samsung_tv_plus": {},
+    "rakuten_tv": {},
+    "tf1_plus": {},
+    "molotov": {},
+    "m6_plus": {}
+  },
+  "guide": {
+    "series": [
+      "série",
+      "serie",
+      "drama"
+    ],
+    "kids": [
+      "youth"
+    ],
+    "news": [
+      "current affairs"
+    ],
+    "documentary": [
+      "arts",
+      "factual"
+    ],
+    "entertainment": [
+      "game show",
+      "leisure"
+    ]
+  },
+  "categories": {
+    "general": "general",
+    "public": "general",
+    "entertainment": "entertainment",
+    "lifestyle": "entertainment",
+    "comedy": "entertainment",
+    "family": "entertainment",
+    "cooking": "entertainment",
+    "series": "series",
+    "movies": "movies",
+    "classic": "movies",
+    "sports": "sport",
+    "auto": "sport",
+    "news": "news",
+    "legislative": "news",
+    "business": "news",
+    "weather": "news",
+    "kids": "kids",
+    "animation": "kids",
+    "music": "music",
+    "documentary": "documentary",
+    "education": "documentary",
+    "culture": "documentary",
+    "travel": "documentary",
+    "outdoor": "documentary",
+    "science": "documentary",
+    "religious": "religion",
+    "shop": "other",
+    "relax": "other",
+    "interactive": "other",
+    "xxx": "adult"
+  }
+}
