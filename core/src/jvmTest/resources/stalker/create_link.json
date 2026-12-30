@@ -1,0 +1,1 @@
+{"js":{"id":"101","cmd":"ffmpeg http://stream.example.invalid/play/live.php?stream=101&play_token=FICTIVE0PLAY"}}
