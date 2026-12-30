@@ -1,0 +1,82 @@
+# The libraries in the packages: name, version, license, its texts here. What they hold of others is told in NOTICE.txt.
+androidx.annotation:annotation-jvm	1.9.1	Apache-2.0	apache-2.0.txt
+androidx.arch.core:core-common	2.2.0	Apache-2.0	apache-2.0.txt
+androidx.collection:collection-jvm	1.5.0	Apache-2.0	apache-2.0.txt
+androidx.compose.runtime:runtime-annotation-jvm	1.12.1	Apache-2.0	apache-2.0.txt
+androidx.compose.runtime:runtime-desktop	1.12.1	Apache-2.0	apache-2.0.txt
+androidx.compose.runtime:runtime-retain-desktop	1.12.1	Apache-2.0	apache-2.0.txt
+androidx.compose.runtime:runtime-saveable-desktop	1.12.1	Apache-2.0	apache-2.0.txt
+androidx.lifecycle:lifecycle-common-jvm	2.11.0	Apache-2.0	apache-2.0.txt
+androidx.lifecycle:lifecycle-runtime-compose-desktop	2.11.0	Apache-2.0	apache-2.0.txt
+androidx.lifecycle:lifecycle-runtime-desktop	2.11.0	Apache-2.0	apache-2.0.txt
+androidx.lifecycle:lifecycle-viewmodel-compose-desktop	2.11.0	Apache-2.0	apache-2.0.txt
+androidx.lifecycle:lifecycle-viewmodel-desktop	2.11.0	Apache-2.0	apache-2.0.txt
+androidx.lifecycle:lifecycle-viewmodel-savedstate-desktop	2.11.0	Apache-2.0	apache-2.0.txt
+androidx.navigationevent:navigationevent-compose-desktop	1.1.1	Apache-2.0	apache-2.0.txt
+androidx.navigationevent:navigationevent-desktop	1.1.1	Apache-2.0	apache-2.0.txt
+androidx.savedstate:savedstate-compose-desktop	1.4.0	Apache-2.0	apache-2.0.txt
+androidx.savedstate:savedstate-desktop	1.4.0	Apache-2.0	apache-2.0.txt
+app.cash.sqldelight:async-extensions-jvm	2.4.1	Apache-2.0	apache-2.0.txt
+app.cash.sqldelight:coroutines-extensions-jvm	2.4.1	Apache-2.0	apache-2.0.txt
+app.cash.sqldelight:jdbc-driver	2.4.1	Apache-2.0	apache-2.0.txt
+app.cash.sqldelight:runtime-jvm	2.4.1	Apache-2.0	apache-2.0.txt
+app.cash.sqldelight:sqlite-driver	2.4.1	Apache-2.0	apache-2.0.txt
+com.google.zxing:core	3.5.4	Apache-2.0	apache-2.0.txt
+com.goterl:resource-loader	2.0.2	MIT AND MPL-2.0	resource-loader.txt mpl-2.0.txt
+com.ionspin.kotlin:multiplatform-crypto-libsodium-bindings-jvm	0.9.6	Apache-2.0 AND ISC AND BSD-2-Clause	apache-2.0.txt libsodium.txt libsodium-scrypt.txt
+com.squareup.okhttp3:okhttp-jvm	5.5.1	Apache-2.0 AND MPL-2.0	apache-2.0.txt mpl-2.0.txt
+com.squareup.okio:okio-jvm	3.18.2	Apache-2.0	apache-2.0.txt
+io.coil-kt.coil3:coil-core-jvm	3.6.3	Apache-2.0	apache-2.0.txt
+io.github.pdvrieze.xmlutil:core-jvm	1.0.2	Apache-2.0	apache-2.0.txt
+io.ktor:ktor-client-core-jvm	3.6.2	Apache-2.0	apache-2.0.txt
+io.ktor:ktor-client-encoding-jvm	3.6.2	Apache-2.0	apache-2.0.txt
+io.ktor:ktor-client-okhttp-jvm	3.6.2	Apache-2.0	apache-2.0.txt
+io.ktor:ktor-events-jvm	3.6.2	Apache-2.0	apache-2.0.txt
+io.ktor:ktor-http-cio-jvm	3.6.2	Apache-2.0	apache-2.0.txt
+io.ktor:ktor-http-jvm	3.6.2	Apache-2.0	apache-2.0.txt
+io.ktor:ktor-io-jvm	3.6.2	Apache-2.0	apache-2.0.txt
+io.ktor:ktor-network-jvm	3.6.2	Apache-2.0	apache-2.0.txt
+io.ktor:ktor-serialization-jvm	3.6.2	Apache-2.0	apache-2.0.txt
+io.ktor:ktor-sse-jvm	3.6.2	Apache-2.0	apache-2.0.txt
+io.ktor:ktor-utils-jvm	3.6.2	Apache-2.0	apache-2.0.txt
+io.ktor:ktor-websocket-serialization-jvm	3.6.2	Apache-2.0	apache-2.0.txt
+io.ktor:ktor-websockets-jvm	3.6.2	Apache-2.0	apache-2.0.txt
+net.java.dev.jna:jna	5.19.1	Apache-2.0 AND MIT	apache-2.0.txt jna-libffi.txt
+org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose-desktop	2.9.6	Apache-2.0	apache-2.0.txt
+org.jetbrains.androidx.navigationevent:navigationevent-compose-desktop	1.1.0	Apache-2.0	apache-2.0.txt
+org.jetbrains.androidx.savedstate:savedstate-compose-desktop	1.3.6	Apache-2.0	apache-2.0.txt
+org.jetbrains.compose.animation:animation-core-desktop	1.12.2	Apache-2.0	apache-2.0.txt
+org.jetbrains.compose.animation:animation-desktop	1.12.2	Apache-2.0	apache-2.0.txt
+org.jetbrains.compose.components:components-resources-desktop	1.12.2	Apache-2.0	apache-2.0.txt
+org.jetbrains.compose.desktop:desktop-jvm	1.12.2	Apache-2.0	apache-2.0.txt
+org.jetbrains.compose.foundation:foundation-desktop	1.12.2	Apache-2.0	apache-2.0.txt
+org.jetbrains.compose.foundation:foundation-layout-desktop	1.12.2	Apache-2.0	apache-2.0.txt
+org.jetbrains.compose.material:material-desktop	1.12.2	Apache-2.0	apache-2.0.txt
+org.jetbrains.compose.material:material-ripple-desktop	1.12.2	Apache-2.0	apache-2.0.txt
+org.jetbrains.compose.runtime:runtime-desktop	1.12.2	Apache-2.0	apache-2.0.txt
+org.jetbrains.compose.runtime:runtime-saveable-desktop	1.12.2	Apache-2.0	apache-2.0.txt
+org.jetbrains.compose.ui:ui-desktop	1.12.2	Apache-2.0	apache-2.0.txt
+org.jetbrains.compose.ui:ui-geometry-desktop	1.12.2	Apache-2.0	apache-2.0.txt
+org.jetbrains.compose.ui:ui-graphics-desktop	1.12.2	Apache-2.0	apache-2.0.txt
+org.jetbrains.compose.ui:ui-text-desktop	1.12.2	Apache-2.0	apache-2.0.txt
+org.jetbrains.compose.ui:ui-tooling-preview-desktop	1.12.2	Apache-2.0	apache-2.0.txt
+org.jetbrains.compose.ui:ui-unit-desktop	1.12.2	Apache-2.0	apache-2.0.txt
+org.jetbrains.compose.ui:ui-util-desktop	1.12.2	Apache-2.0	apache-2.0.txt
+org.jetbrains.kotlin:kotlin-stdlib	2.4.21	Apache-2.0 AND BSL-1.0 AND BSD-3-Clause	apache-2.0.txt kotlin-boost.txt kotlin-threetenbp.txt
+org.jetbrains.kotlin:kotlin-stdlib-jdk7	2.4.21	Apache-2.0	apache-2.0.txt
+org.jetbrains.kotlin:kotlin-stdlib-jdk8	2.4.21	Apache-2.0	apache-2.0.txt
+org.jetbrains.kotlinx:atomicfu-jvm	0.28.0	Apache-2.0	apache-2.0.txt
+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm	1.11.0	Apache-2.0	apache-2.0.txt
+org.jetbrains.kotlinx:kotlinx-coroutines-slf4j	1.11.0	Apache-2.0	apache-2.0.txt
+org.jetbrains.kotlinx:kotlinx-coroutines-swing	1.11.0	Apache-2.0	apache-2.0.txt
+org.jetbrains.kotlinx:kotlinx-io-bytestring-jvm	0.9.3	Apache-2.0	apache-2.0.txt
+org.jetbrains.kotlinx:kotlinx-io-core-jvm	0.9.3	Apache-2.0	apache-2.0.txt
+org.jetbrains.kotlinx:kotlinx-serialization-core-jvm	1.13.0	Apache-2.0	apache-2.0.txt
+org.jetbrains.kotlinx:kotlinx-serialization-json-jvm	1.13.0	Apache-2.0	apache-2.0.txt
+org.jetbrains.runtime:jbr-api	1.9.0	Apache-2.0	apache-2.0.txt
+org.jetbrains.skiko:skiko-awt	0.150.2	Apache-2.0	apache-2.0.txt
+org.jetbrains.skiko:skiko-awt-runtime-linux-x64	0.150.2	Apache-2.0 AND BSD-3-Clause AND FTL AND IJG AND Unicode-3.0 AND MIT AND MIT-Modern-Variant AND Libpng AND Zlib AND LicenseRef-Adobe-DNG-SDK	apache-2.0.txt skia.txt skia-dng-sdk.txt skia-expat.txt skia-freetype.txt skia-freetype-ftl.txt skia-harfbuzz.txt skia-icu.txt skia-libjpeg-turbo.txt skia-libjpeg-turbo-ijg.txt skia-libpng.txt skia-libwebp.txt skia-libwebp-patents.txt skia-zlib.txt
+org.jetbrains:annotations	23.0.0	Apache-2.0	apache-2.0.txt
+org.jspecify:jspecify	1.0.0	Apache-2.0	apache-2.0.txt
+org.slf4j:slf4j-api	2.0.20	MIT	slf4j.txt
+org.xerial:sqlite-jdbc	3.53.4.0	Apache-2.0 AND BSD-2-Clause	apache-2.0.txt sqlite-jdbc-zentus.txt
