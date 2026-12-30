@@ -1,0 +1,48 @@
+Essai des moteurs vidéo de QorveL sur PC Linux (x86_64)
+=======================================================
+
+1. Installer ce qu'il faut (Java 21 ou plus avec affichage, libmpv, VLC)
+
+   Debian 13, Ubuntu 24.04 et suivantes, Mint 22 :
+       sudo apt install openjdk-21-jre libmpv2 vlc
+   Ubuntu 22.04, Mint 21 :
+       sudo apt install openjdk-21-jre libmpv1 vlc
+   Debian 12 : libmpv2 et vlc par apt ; Java 21 n'y est pas, le prendre sur https://adoptium.net
+   Fedora :
+       sudo dnf install java-21-openjdk mpv-libs vlc
+       (Fedora 42 et suivantes : java-latest-openjdk si java-21 n'existe plus ;
+        h264 et hevc demandent RPM Fusion : sudo dnf swap ffmpeg-free ffmpeg --allowerasing)
+   Arch, Manjaro, EndeavourOS :
+       sudo pacman -S jre21-openjdk mpv vlc vlc-plugins-all
+   openSUSE Tumbleweed :
+       sudo zypper install java-21-openjdk libmpv2 vlc
+       (h264 et hevc demandent le dépôt Packman)
+
+   Un moteur qui manque est noté dans le fichier et l'essai continue avec l'autre.
+
+2. Lancer
+
+       tar xf qorvel-essai-moteurs.tar.xz
+       cd qorvel-essai-moteurs
+       ./lancer.sh
+
+   Quatre fenêtres s'ouvrent l'une après l'autre. Dans chacune, une mire à gros bruit joue six flux
+   pendant 1 min 30 : ne pas toucher au PC, fermer les autres programmes lourds. Compter 10 min en tout.
+   Pour n'en refaire qu'un :  ./lancer.sh mpv-image   (ou mpv-fenetre, vlc-image, vlc-fenetre ; cela efface le fichier précédent)
+
+3. Regarder et répondre
+
+   Après les mesures, l'image continue et des questions s'affichent dessous. Le plus important :
+   - le bandeau BLEU (et l'ORANGE, pour les fenêtres natives) se voit-il par-dessus l'image, et compte-t-il les clics ?
+   - l'image reste-t-elle fluide, suit-elle la taille de la fenêtre et le plein écran ?
+   « Terminer ce moteur » passe au suivant.
+
+   À regarder en premier : la 2e fenêtre, « libmpv, fenêtre native ». Son image passe par OpenGL ; avant cet envoi,
+   sur une machine sans carte graphique, elle s'est affichée à certains essais et est restée noire à d'autres. Si elle reste noire : laisser les mesures finir,
+   répondre « Non » à « L'image se voit-elle ? », puis « Terminer ce moteur ». Le fichier le note et l'essai continue.
+
+4. Renvoyer le fichier  resultats-moteurs.txt
+
+   Il contient le modèle du processeur, la distribution, les versions et les mesures ; ni nom, ni adresse, ni dossier.
+   Rien ne sort du PC : les flux sont dans le dossier « flux » et servis par le programme lui-même.
+   Pour tout retirer, effacer le dossier.
