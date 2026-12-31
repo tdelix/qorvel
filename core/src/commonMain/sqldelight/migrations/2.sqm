@@ -1,0 +1,7 @@
+-- Version 2 to 3: the provider's address beyond its host, and the Xtream stream format.
+-- The CREATE TABLE of Source.sq repeats the text these statements leave in sqlite_master.
+
+ALTER TABLE source ADD COLUMN scheme TEXT NOT NULL DEFAULT 'http';
+ALTER TABLE source ADD COLUMN base_path TEXT NOT NULL DEFAULT '';
+ALTER TABLE source ADD COLUMN stream_format TEXT;
+ALTER TABLE source ADD COLUMN stream_format_override TEXT;
