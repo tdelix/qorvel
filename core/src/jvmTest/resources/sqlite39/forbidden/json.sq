@@ -1,0 +1,8 @@
+-- JSON1 is not compiled into the SQLite of Android 7.
+CREATE TABLE sample (id INTEGER NOT NULL PRIMARY KEY, payload TEXT NOT NULL);
+
+selectName:
+SELECT json_extract(payload, '$.name') FROM sample;
+
+selectNormalised:
+SELECT json(payload) FROM sample;
