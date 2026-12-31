@@ -1,0 +1,4 @@
+-- Version 24 to 25: how the last refresh of a source and of a guide ended, when it gave nothing to put in place.
+ALTER TABLE source ADD COLUMN failure TEXT AS io.github.zimbrel.qorvel.core.refresh.RefreshFailure;
+ALTER TABLE source ADD COLUMN shrunk_to INTEGER;
+ALTER TABLE epg_source ADD COLUMN failure TEXT AS io.github.zimbrel.qorvel.core.refresh.RefreshFailure;
