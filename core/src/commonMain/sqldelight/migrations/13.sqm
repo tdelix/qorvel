@@ -1,0 +1,10 @@
+-- Version 13 to 14: since when the channels that came after the first list of their source are there. Empty until the next refresh.
+
+-- The channels a refresh brought to a source whose previous list was of the same account: what a channel that is gone may have
+-- become. None for a first list, nor for that of another address or other secrets.
+CREATE TABLE channel_appeared (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    appeared_at INTEGER NOT NULL,
+    PRIMARY KEY (source_id, key)
+) WITHOUT ROWID;

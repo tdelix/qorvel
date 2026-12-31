@@ -1,0 +1,9 @@
+-- The provider's id: this apostrophe must not hide the next statement.
+CREATE TABLE sample (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL);
+
+replaceValue:
+INSERT INTO sample (key, value) VALUES (?, ?)
+ON CONFLICT (key) DO UPDATE SET value = excluded.value;
+
+dashInLiteral:
+SELECT '--' AS dash, json_extract(value, '$.a') FROM sample;
