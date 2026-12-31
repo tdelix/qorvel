@@ -1,0 +1,1230 @@
+{
+  "version": 1,
+  "attempts": [
+    {
+      "name": "A phone reads the code on a TV, and says where the mailbox is",
+      "case": 2,
+      "vault": "03f1545b7349670f468fcdce92aeaec9",
+      "origin": "https://vault.example.org",
+      "mailbox": "9df127db589faa9d5240fa497207e3f2",
+      "host": {
+        "id": "0d30a2f9bafac37e33752e76af0b0bd5",
+        "name": "Living room",
+        "platform": "android-tv",
+        "x25519": "1a383382f24c78b45a3275577b8dcf7dbc79b15e1ca26ecde145c6fb9ce5d316",
+        "ed25519": "0ed48055e2a7f0b4ce3ecb23b12f2b816b760c6fd3e815554fcb6a5b7bd6f4ef"
+      },
+      "guest": {
+        "id": "d0be663c6a024b693b270e88f65a3721",
+        "name": "T\u00e9l\u00e9phone \u00e9",
+        "platform": "android",
+        "x25519": "cefb790f82c9bcc4c9c30d32c96bf8809ffd990dc7f1455b4b03ff44841a6052",
+        "ed25519": "67f9cf9cff3d2ccfbb46c5f26f156cfc2d7807f7bd95e95dcb85731e8f3bb263"
+      },
+      "hostRandom": [
+        "9df127db589faa9d5240fa497207e3f2",
+        "038c8abd92816fa44d2d5d75e748aeb2e4ea469e636be45b368445c3a5b7e5d4",
+        "547a451db5d5af798abf94103004bacb14ac88cdd73e13d7",
+        "148c9b1255c93139ff0cf11630a05be6cb4791169c424d26f56cc0183f8a9f43",
+        "f1d762b264346084e252a93dec5a5e8504e7e753fcc377f7"
+      ],
+      "guestRandom": [
+        "267e0ef1bccb9485bb9a87b8376ac6d203ec6ed0803783ba4cb05c11c8ae5cf7",
+        "e083506ab7b93189ef472a33719f02a2",
+        "757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb4"
+      ],
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEsCoASg",
+      "lan": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408547a451db5d5af798abf94103004bacb14ac88cdd73e13d7ad1166758c7f3b2c12674acc7af05266902390eb30f943a94cca998918df4cb68673209de24480e6246a1ba3e5426906e880d6ff453f350dff6af2",
+      "commitment": "01b962a09e884788dcf718b2277de56370ea7a36339e4020e623df893ff114c052",
+      "response": "01f1d762b264346084e252a93dec5a5e8504e7e753fcc377f7796c309406ed1b92be686638ede6b998bf1227a8f3a9e6fbda1b9ad6b65135551147a4f70a4d75809d3acf71a6fcdc3b2ef4c32d7857504eb68529df7267952571887b83bdd8f56e18f3b78f4e08553581f93a3b0ddc4e4a524241cf8c3677d280f48865613ab2872dd8fd895d3427cd5fd1b83bbfaa1aa7083bad88a7b4ef8dc71849971cad8aba7d4096663ab963e90a7723d8c8ab0aefae3900d6066a3adc8b0473fcf0c1f30f7d758ade6fe3f32b",
+      "reveal": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb43aeeafdc58b327aac7be0a32a1aa892780fcccfb53fef7b11f3b81c430399a28aeb746c31381654dd7d265db97a043275c62029a0d13d25e8bb818880c82a05052f90349e71b0f850803fb181d54adf8c72d3203f9abc90bddd551be148873e0f409c9dba738f3cdfee8da72083a7035ddb388c038cd496a14",
+      "transcript": "7661756c74762f76312f706169722d7472616e7363726970740203f1545b7349670f468fcdce92aeaec9001968747470733a2f2f7661756c742e6578616d706c652e6f72679df127db589faa9d5240fa497207e3f2a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408148c9b1255c93139ff0cf11630a05be6cb4791169c424d26f56cc0183f8a9f43ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f257160d30a2f9bafac37e33752e76af0b0bd51a383382f24c78b45a3275577b8dcf7dbc79b15e1ca26ecde145c6fb9ce5d3160ed48055e2a7f0b4ce3ecb23b12f2b816b760c6fd3e815554fcb6a5b7bd6f4efd0be663c6a024b693b270e88f65a3721cefb790f82c9bcc4c9c30d32c96bf8809ffd990dc7f1455b4b03ff44841a605267f9cf9cff3d2ccfbb46c5f26f156cfc2d7807f7bd95e95dcb85731e8f3bb263000e54c3a96cc3a970686f6e6520c3a90007616e64726f6964",
+      "code": "646002",
+      "enrolmentToken": "38a0633a332099ce48a22b9c64d6d6816d21755a0e97dd605f74f26f3f0e8302",
+      "enrolmentTokenSha256": "1302fb3049945ee758e5bf67edeaa1ac7404f56486e6e31dfa49a0ee46b2f3f1"
+    },
+    {
+      "name": "The same code, the address typed on the TV",
+      "case": 4,
+      "vault": "03f1545b7349670f468fcdce92aeaec9",
+      "origin": "https://vault.example.org",
+      "mailbox": "e3460271f207f7467d2058865d2def1f",
+      "host": {
+        "id": "0d30a2f9bafac37e33752e76af0b0bd5",
+        "name": "Living room",
+        "platform": "android-tv",
+        "x25519": "1a383382f24c78b45a3275577b8dcf7dbc79b15e1ca26ecde145c6fb9ce5d316",
+        "ed25519": "0ed48055e2a7f0b4ce3ecb23b12f2b816b760c6fd3e815554fcb6a5b7bd6f4ef"
+      },
+      "guest": {
+        "id": "d0be663c6a024b693b270e88f65a3721",
+        "name": "T\u00e9l\u00e9phone \u00e9",
+        "platform": "android",
+        "x25519": "cefb790f82c9bcc4c9c30d32c96bf8809ffd990dc7f1455b4b03ff44841a6052",
+        "ed25519": "67f9cf9cff3d2ccfbb46c5f26f156cfc2d7807f7bd95e95dcb85731e8f3bb263"
+      },
+      "hostRandom": [
+        "4b80ed5ee6c40e335253ea5e7a09aad8e64f56451520efa2dcc4100570b2fa2a",
+        "517c3f4acdb6dd8d799cf47e2bebb5a9a66f52b6cc0d465bc4df4b40e13e476f",
+        "f1fe081c7cf34b3e960164412cf7fd0d086fa515ee1a8b2c"
+      ],
+      "guestRandom": [
+        "267e0ef1bccb9485bb9a87b8376ac6d203ec6ed0803783ba4cb05c11c8ae5cf7",
+        "e083506ab7b93189ef472a33719f02a2",
+        "c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168e"
+      ],
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEsCoASg",
+      "commitment": "01f673e59168f057cc9f92e1c320b7f07521878e6e12f2727a156050ac850f6668",
+      "response": "01f1fe081c7cf34b3e960164412cf7fd0d086fa515ee1a8b2c94332c4051b5777247321da161d7f59e946272ed23e42e8a2ce9e756ac1cb2d41d0df026f21fdc305394d9c2e2fabffc3cd90d7079b44d2d6dfda7066adb4381711369e29c66be40bb295001b6cf4b126b310f2e5d4065678a6c047ca1a0bf352d3ec9047744012388a87d4b333bf2840fdd5bd218c83a101fcf0aec78362510f5fb150c94ea6aa3d7724970c67c2f8af1d66e91d1dac13d95a2685884ca6416ef2ce36c3a28d8a7bd979e2711eff927",
+      "reveal": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168ef8c6ccb755710cbdf7f279b312f5785cf0ad53cca9a7e129257d95dea215472efdd42f6e3e0faf8b85bb916900562ae674396a27f2c76e65d0040825ce5b8cae34c5b885bfe68f2138b34ab6fd4bae120d022ceec77cd5dcaf8569ea7475b720e6f53eae6c706bfea7c6997f40ca32dac69241162f940844ed",
+      "transcript": "7661756c74762f76312f706169722d7472616e7363726970740403f1545b7349670f468fcdce92aeaec9001968747470733a2f2f7661756c742e6578616d706c652e6f7267e3460271f207f7467d2058865d2def1ffed9a39b428567000d8a792686bd81b10a893566a77eb48f9dc603c7ee246951517c3f4acdb6dd8d799cf47e2bebb5a9a66f52b6cc0d465bc4df4b40e13e476fae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f257160d30a2f9bafac37e33752e76af0b0bd51a383382f24c78b45a3275577b8dcf7dbc79b15e1ca26ecde145c6fb9ce5d3160ed48055e2a7f0b4ce3ecb23b12f2b816b760c6fd3e815554fcb6a5b7bd6f4efd0be663c6a024b693b270e88f65a3721cefb790f82c9bcc4c9c30d32c96bf8809ffd990dc7f1455b4b03ff44841a605267f9cf9cff3d2ccfbb46c5f26f156cfc2d7807f7bd95e95dcb85731e8f3bb263000e54c3a96cc3a970686f6e6520c3a90007616e64726f6964",
+      "code": "941975",
+      "enrolmentToken": "cbfdf882597a6f0e29fc4623dc08e816a609bb8f7003603c044649f17caf1a65",
+      "enrolmentTokenSha256": "03cfa01ac9c40c624e400dea5e98a160720e582b9d737d860a2344461be04b84"
+    },
+    {
+      "name": "Longest names, a port, a storage and a TV on private addresses",
+      "case": 2,
+      "vault": "03f1545b7349670f468fcdce92aeaec9",
+      "origin": "https://192.168.1.20:8443",
+      "mailbox": "b5f242f60fba01862faa188c1a7a8897",
+      "host": {
+        "id": "0d30a2f9bafac37e33752e76af0b0bd5",
+        "name": "Living room",
+        "platform": "android-tv",
+        "x25519": "1a383382f24c78b45a3275577b8dcf7dbc79b15e1ca26ecde145c6fb9ce5d316",
+        "ed25519": "0ed48055e2a7f0b4ce3ecb23b12f2b816b760c6fd3e815554fcb6a5b7bd6f4ef"
+      },
+      "guest": {
+        "id": "b09c00de19a37d6b46fd0d012de3e05e",
+        "name": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+        "platform": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+        "x25519": "3834798dfcd23b3a1f96ad616b4df6e60939a7d0d270e5f2ef83a0887b4cdd2a",
+        "ed25519": "c8cc5f2a6e0177b5efac2776242fcea62ec5a43b8c71409ae710dcc3bd11735f"
+      },
+      "hostRandom": [
+        "b5f242f60fba01862faa188c1a7a8897",
+        "6e27d93d97366f595a6b4ba4aaf775c0650d82235beb5e9438b698983b535a5c",
+        "4b6d470b4a97d1284da61ab241934f10e9695d932857d5cc",
+        "5f9cd052fc4dcf99f888d98db154a5dda80affc14d3794a72997880b50def54e",
+        "573352942ecc078a6f1dd1fa0c0d0eb5b1015fa097761c99"
+      ],
+      "guestRandom": [
+        "8bec293fe4a8778ac94839028914b099dc26504c0a1a8ad8a4677bce22ba2bb3",
+        "e0fff22955f570874e8a28d12622761d",
+        "5a299013c04d0987d6daca9e037de89bb4a8fde0eed32f84"
+      ],
+      "link": "QORVEL:AQLte5N7Uj0IAt-Qwkluq6PGRWfNsQTmoeZnZy44L7_ZIeD_8ilV9XCHTooo0SYidh3uR_0SNFZ4mgABAAAAAAAAAEA",
+      "lan": "01e73935a04e599fd270a573b8ee4f9097e08a1c438e8f33ac5db545c1010488094b6d470b4a97d1284da61ab241934f10e9695d932857d5ccd6700b357bd8561ab831a1d7feb9ddec18d5562d7fe5f196e0049d47aff85b46a827dddd0dfef73a23a537d3cd3d56cf6feb056d3c0f522c50662f",
+      "commitment": "013cb0efd2cb57cdad54e5edde90f51b86b6f24535561533fb4ac3989ee2cd8c15",
+      "response": "01573352942ecc078a6f1dd1fa0c0d0eb5b1015fa097761c9927c9498c2ea84c0fc29a1091b4555bdef1b275dfac4d2c3d1c31a62fd3718f44ee9110704eea477335bb72776a1767113dfb9dfb998b9dddda724fe704cf964e7b28e00a0de9a1eba82144dc663249f9b71241e43a0b47b03a0d9f3c240eff89cfe8ab2b59d69153145125aa50a4c49d82db503d531f90130488d7687f370e88b0a85168f167e1fcc77521ea19f261367ebf63254cc09089f7649f13c01fea5d125ba29960cdd3a44b1da29a04827b95",
+      "reveal": "01ed7b937b523d0802df90c2496eaba3c64567cdb104e6a1e667672e382fbfd9215a299013c04d0987d6daca9e037de89bb4a8fde0eed32f843d367647df403cf780fb874af7d228122d4bd86947734709a3bcdc9a1fa9cb3da1478ce57499a641d74ef45454b257acc1a266f8acc4c0b5a4bc348654235d743fdcc75994a977c9fc1ece27b0b705dee9c33dfb42344bb61dfe92b997fb0fe0ed55635be4105165ee997f48c39d89ac2dd1aca88c40f8c690283d5a2a91fbe8c81623ba7f8483de5d8c5273073fac1907fc172a2cdf91144746b1850af47d8d48767dbf932732a0662f2d58f6b833e6d44319f3d9a086cb53e4b0411e0c48e7a7f94df47578a4df63ea1fae873275d3039a25af0b1eb2a9fa5adcd2442a0e355aee72b5",
+      "transcript": "7661756c74762f76312f706169722d7472616e7363726970740203f1545b7349670f468fcdce92aeaec9001968747470733a2f2f3139322e3136382e312e32303a38343433b5f242f60fba01862faa188c1a7a8897e73935a04e599fd270a573b8ee4f9097e08a1c438e8f33ac5db545c1010488095f9cd052fc4dcf99f888d98db154a5dda80affc14d3794a72997880b50def54eed7b937b523d0802df90c2496eaba3c64567cdb104e6a1e667672e382fbfd9210d30a2f9bafac37e33752e76af0b0bd51a383382f24c78b45a3275577b8dcf7dbc79b15e1ca26ecde145c6fb9ce5d3160ed48055e2a7f0b4ce3ecb23b12f2b816b760c6fd3e815554fcb6a5b7bd6f4efb09c00de19a37d6b46fd0d012de3e05e3834798dfcd23b3a1f96ad616b4df6e60939a7d0d270e5f2ef83a0887b4cdd2ac8cc5f2a6e0177b5efac2776242fcea62ec5a43b8c71409ae710dcc3bd11735f0040c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9004070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070",
+      "code": "939957",
+      "enrolmentToken": "ab3dc8fd71c6346751e9a80c93d8357fd88bfc52a4993da655a9515a4b8501fc",
+      "enrolmentTokenSha256": "b75dbab95e1bac3cf8e265b2663273045ff97de185157e97474769b1e958c1a9"
+    },
+    {
+      "name": "A TV that cannot be reached",
+      "case": 4,
+      "vault": "03f1545b7349670f468fcdce92aeaec9",
+      "origin": "https://192.168.1.20:8443",
+      "mailbox": "ac62b2adf4bde2b0cd306c88ef06856e",
+      "host": {
+        "id": "0d30a2f9bafac37e33752e76af0b0bd5",
+        "name": "Living room",
+        "platform": "android-tv",
+        "x25519": "1a383382f24c78b45a3275577b8dcf7dbc79b15e1ca26ecde145c6fb9ce5d316",
+        "ed25519": "0ed48055e2a7f0b4ce3ecb23b12f2b816b760c6fd3e815554fcb6a5b7bd6f4ef"
+      },
+      "guest": {
+        "id": "b09c00de19a37d6b46fd0d012de3e05e",
+        "name": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+        "platform": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+        "x25519": "3834798dfcd23b3a1f96ad616b4df6e60939a7d0d270e5f2ef83a0887b4cdd2a",
+        "ed25519": "c8cc5f2a6e0177b5efac2776242fcea62ec5a43b8c71409ae710dcc3bd11735f"
+      },
+      "hostRandom": [
+        "cf72f09cf88ea10c161e1abe849fff6d955b0cc281e063a6c024f6b41676e273",
+        "4c205a27cdc1a3e1499de6a891e921dbc77f39451cccebf1b40765ef0af2b21f",
+        "d477c6b93b358cac26ec4d46591ffd70d80dfd85d16a9bc4"
+      ],
+      "guestRandom": [
+        "fafd3a7bfcf0e6ba14ef9388a34110e67d51df5149f8b50dd3991f3e63997835",
+        "89c2fab015c04e8cf1b79f7355a8b520",
+        "901a66c7259e168a3fa4b511141b1447566bcdfa266617d8"
+      ],
+      "link": "QORVEL:AQIfJyHgccngZyTX2CU5vgAlJ064F9RmX_D7s6OrWzxTO4nC-rAVwE6M8befc1WotSAAAA",
+      "commitment": "018218d07f21d5ad6311b660eec224134dc6c09dbd5b6db5a8ef8ee3dc8cc5ef67",
+      "response": "01d477c6b93b358cac26ec4d46591ffd70d80dfd85d16a9bc4ba63f5de5b0ed7b518acc5976e28038bac81f14de1a7ea6e9c841c2396adc8fe2398330d804d8c264089075ea43c519d58cb594d5f57e1bb356c689e4799e40f855e3b51bed2a00aa532f5bac8c682a763857cda8f9486c44db8179ce9dc5517c29a6b1bcf535f27e7134553b2771b0055fdabcda061ebafa08e85c8989ae9fef09ab6af9fbe9d340551da937b64494b2f16c094011875f8276acd765b1e2ca0a7b7e42358cd49567b3bd369fc75341d",
+      "reveal": "011f2721e071c9e06724d7d82539be0025274eb817d4665ff0fbb3a3ab5b3c533b901a66c7259e168a3fa4b511141b1447566bcdfa266617d8c5d087d36164a4d6f2eb5730fdc0bed005b4004f5393537d5ceb3f1c7bfd4733ec43f3fd0f0fd60c5d0a0e05a93fdfa1b7b27835cdf4c3ce44a66dc762ed782ee7fc6447bcb097066457ef15577ef4da1dc813bdce2d7aced2239b28443b6081892046772ec4dc49defcae9617b3d10f8225289914734a4642de52a852954edb8654757023c4d9e971700c09af1e233af9dcb4fe15ce22578219c406a21684a70ee1c961f93bd8deb2327fe0fd6754f00b4a3bc3a745b1eb0dee2c1e7c5c0a3fd8079ae5967d64c9a37b5c7c8c216177811f2dee1775058cb4a477b554024b63ca9efe95",
+      "transcript": "7661756c74762f76312f706169722d7472616e7363726970740403f1545b7349670f468fcdce92aeaec9001968747470733a2f2f3139322e3136382e312e32303a38343433ac62b2adf4bde2b0cd306c88ef06856e28dfcf01a5e08ae975ece20f2089a23b0f8deb30f9c93267c2989d6ebdc462464c205a27cdc1a3e1499de6a891e921dbc77f39451cccebf1b40765ef0af2b21f1f2721e071c9e06724d7d82539be0025274eb817d4665ff0fbb3a3ab5b3c533b0d30a2f9bafac37e33752e76af0b0bd51a383382f24c78b45a3275577b8dcf7dbc79b15e1ca26ecde145c6fb9ce5d3160ed48055e2a7f0b4ce3ecb23b12f2b816b760c6fd3e815554fcb6a5b7bd6f4efb09c00de19a37d6b46fd0d012de3e05e3834798dfcd23b3a1f96ad616b4df6e60939a7d0d270e5f2ef83a0887b4cdd2ac8cc5f2a6e0177b5efac2776242fcea62ec5a43b8c71409ae710dcc3bd11735f0040c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9004070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070",
+      "code": "285729",
+      "enrolmentToken": "02503d468991bb7fd1f3963165f6be07a6a34916d644dfad84477992cc61a63a",
+      "enrolmentTokenSha256": "0a65c899e6b75d7655ffc3f7a48ba39f7ade343ee2530ee3f00273389bc6e7a7"
+    }
+  ],
+  "links": [
+    {
+      "name": "An IPv4 address",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEsCoASg",
+      "port": 41234,
+      "address": "c0a80128"
+    },
+    {
+      "name": "An IPv6 address",
+      "link": "QORVEL:AQLte5N7Uj0IAt-Qwkluq6PGRWfNsQTmoeZnZy44L7_ZIeD_8ilV9XCHTooo0SYidh3uR_0SNFZ4mgABAAAAAAAAAEA",
+      "port": 60999,
+      "address": "fd123456789a00010000000000000040"
+    },
+    {
+      "name": "No address",
+      "link": "QORVEL:AQIfJyHgccngZyTX2CU5vgAlJ064F9RmX_D7s6OrWzxTO4nC-rAVwE6M8befc1WotSAAAA",
+      "port": 0,
+      "address": ""
+    },
+    {
+      "name": "The lowest port",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKAAAoAAAE",
+      "port": 32768,
+      "address": "0a000001"
+    },
+    {
+      "name": "The end of a private network",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqLDUKwf__4",
+      "port": 50000,
+      "address": "ac1ffffe"
+    },
+    {
+      "name": "Its start",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqLDUKwQAAE",
+      "port": 50000,
+      "address": "ac100001"
+    },
+    {
+      "name": "A link-local address",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqLDUKn-Bwk",
+      "port": 50000,
+      "address": "a9fe0709"
+    },
+    {
+      "name": "The start of the unique local ones",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqLDUPwAAAAAAAAAAAAAAAAAAAE",
+      "port": 50000,
+      "address": "fc000000000000000000000000000001"
+    }
+  ],
+  "linkRefused": [
+    {
+      "name": "Without its prefix",
+      "link": "AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEsCoASg",
+      "error": "content"
+    },
+    {
+      "name": "Prefix in small letters",
+      "link": "qorvel:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEsCoASg",
+      "error": "content"
+    },
+    {
+      "name": "The code of something else",
+      "link": "https://vault.example.org/",
+      "error": "content"
+    },
+    {
+      "name": "Empty",
+      "link": "",
+      "error": "content"
+    },
+    {
+      "name": "With padding",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEsCoASg=",
+      "error": "content"
+    },
+    {
+      "name": "In the other base64",
+      "link": "QORVEL:AQ+/",
+      "error": "content"
+    },
+    {
+      "name": "Bits left after the last byte",
+      "link": "QORVEL:AR",
+      "error": "content"
+    },
+    {
+      "name": "A space at the end",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEsCoASg ",
+      "error": "content"
+    },
+    {
+      "name": "Nothing after the prefix",
+      "link": "QORVEL:",
+      "error": "length"
+    },
+    {
+      "name": "The version alone",
+      "link": "QORVEL:AQ",
+      "error": "length"
+    },
+    {
+      "name": "Another version",
+      "link": "QORVEL:AgKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEsCoASg",
+      "error": "version"
+    },
+    {
+      "name": "Another version of the other case",
+      "link": "QORVEL:AgGue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEsCoASg",
+      "error": "version"
+    },
+    {
+      "name": "The code of a device of a vault",
+      "link": "QORVEL:AQH0eb1uY_odPlBWyADJR8BgjlFFACG8toXq38NeJytsDZySKmT3SKML_YjRWRs2RkH7ymNgSkEyZ0H_weU0xM7tABlodHRwczovL3ZhdWx0LmV4YW1wbGUub3Jn",
+      "error": "case"
+    },
+    {
+      "name": "The same, of a length of this one",
+      "link": "QORVEL:AQGue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEsCoASg",
+      "error": "case"
+    },
+    {
+      "name": "The case without a camera",
+      "link": "QORVEL:AQOue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEsCoASg",
+      "error": "content"
+    },
+    {
+      "name": "The case of the address typed",
+      "link": "QORVEL:AQSue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEsCoASg",
+      "error": "content"
+    },
+    {
+      "name": "Of 51 bytes",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKh",
+      "error": "length"
+    },
+    {
+      "name": "Of 53 bytes",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEsA",
+      "error": "length"
+    },
+    {
+      "name": "Of 55 bytes",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEsCoAQ",
+      "error": "length"
+    },
+    {
+      "name": "Of 57 bytes",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEsCoASgH",
+      "error": "length"
+    },
+    {
+      "name": "Of 67 bytes",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEsCoASgHBwcHBwcHBwcHBw",
+      "error": "length"
+    },
+    {
+      "name": "Of 69 bytes",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEsCoASgHBwcHBwcHBwcHBwcH",
+      "error": "length"
+    },
+    {
+      "name": "A port that is too low",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqJ__8CoASg",
+      "error": "port"
+    },
+    {
+      "name": "A port that is too high",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqLuSMCoASg",
+      "error": "port"
+    },
+    {
+      "name": "An address without a port",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqIAAMCoASg",
+      "error": "port"
+    },
+    {
+      "name": "A port without an address",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEg",
+      "error": "port"
+    },
+    {
+      "name": "A port that is too low, and a public address",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqJ__wgICAg",
+      "error": "port"
+    },
+    {
+      "name": "A public address",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEggICAg",
+      "error": "address"
+    },
+    {
+      "name": "Just after a private network",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEqwgAAE",
+      "error": "address"
+    },
+    {
+      "name": "Just before it",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEqwP__8",
+      "error": "address"
+    },
+    {
+      "name": "The device that reads",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEn8AAAE",
+      "error": "address"
+    },
+    {
+      "name": "No address at all",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEgAAAAA",
+      "error": "address"
+    },
+    {
+      "name": "Everybody",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEv____8",
+      "error": "address"
+    },
+    {
+      "name": "A group",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEuAAAPs",
+      "error": "address"
+    },
+    {
+      "name": "A public IPv6 address",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEiABDbgAAAAAAAAAAAAAAAE",
+      "error": "address"
+    },
+    {
+      "name": "A link-local IPv6 address",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEv6AAAAAAAAAAAAAAAAAAAE",
+      "error": "address"
+    },
+    {
+      "name": "The device that reads, in IPv6",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEgAAAAAAAAAAAAAAAAAAAAE",
+      "error": "address"
+    },
+    {
+      "name": "An IPv4 address written as an IPv6 one",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEgAAAAAAAAAAAAD__8CoASg",
+      "error": "address"
+    },
+    {
+      "name": "A group in IPv6",
+      "link": "QORVEL:AQKue8ZXbsRpp1Rxrv43djMiSk8INL1wpSgGk9_BIvJXFuCDUGq3uTGJ70cqM3GfAqKhEv8CAAAAAAAAAAAAAAAAAPs",
+      "error": "address"
+    },
+    {
+      "name": "A key that gives zero",
+      "link": "QORVEL:AQIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOCDUGq3uTGJ70cqM3GfAqKhEsCoASg",
+      "error": "publicKey"
+    },
+    {
+      "name": "A key that gives zero, and a public address",
+      "link": "QORVEL:AQIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOCDUGq3uTGJ70cqM3GfAqKhEggICAg",
+      "error": "address"
+    }
+  ],
+  "lanLongest": [
+    {
+      "name": "Of 1200 bytes",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcf0aee369dc081d252f2e919400d028288532ae36a32c3e1fc26559c5d2fffbcaf40ec9d84591bcce5cc22ab22c517796e77c103c803e3fd2e52f57547c29fabd6d313515c230ef085bf3f7994be1141ca61847ea97472afb30f7a5046c11c4053d1494d9240d9f50abce42711b89b2f2da7c6e9ea32651f27ea046c4f16c2691d0356e312ecdbdc08930c92bda1dbc0d37fee18ab36e3f8c737cec2ef6e363f32154a03d2eae23bfb4cd74d946a3337381546f99f2d66cd4f5045c55ed9f5d67097324289153c5cc94b76f88f8c4aba9de3faed2eeff654d981ea788fc5143d483b227e7598b50a9e2bf9423454cc2bde537d7c17a6c377db95987ed480a648ecaf25928739114b3e378289f60762528b6d90d84e520e093f6921752dc1ac4aaff3220f8097d7e3501e51fbdf62161a3e365c74d4820e47209a998bc1de284f45e0f11930fb4574fc5d7b7ef4863da3129db1c9521b1b9d1adbbb75204c1dfa61e7fb1096259fc0e5081920975549069de92f8261eed49cb9a5a2d8619b4e1cba8db1dd0f902763ccaaa05841f01971a15063aa1a69493555fdc8d88e29a00fa067b1f5d6cfe1a930242781997184c8d0f0f193cd30a71fc13f6b256474ce88743b8ca206a9c7d3f88c98ce3aac929bea7f673ff35525b0c5384f53f4401a49d54cd7c8bffc590bd68bad053e3d1baf5f22a0ad7fe6591f5cddb9826b1de371b2b708effba97ad194a7abbf4a2ab70d221a72dac08a5eda7a897c5463c6dda85341eda5c1aaea7ffb959a0bda76577129764ffd40cdcf4b9e7762e37f34d83cbc5ba797c071cad0e6db37d5490282980570f69d366121608faee9028cb060cf1a2ceab9865ad57ae1e9240ba0df9bcd433bc24cf542a1dd547a33ab54b3ed473d05ccaf5ac33769e3ac8d6a479f2fe348570fe4a34b47721fb96e2c0fb791b2668531f85e036e98c1ea92e6478a115aba415a16d3ce9b612accc8adb6866477bbe1f6b99105d9d6fd09d9ca36b057d0613bc82c77d6b6b2b59ed7656705570a4ceabd5371e309d8b252d66a665f3e6fcdfe82f07002d355e36d056c8693d7619765da70df6308ff97b90c1912ecbfabbf819afd7e3941595d51f0701941bade8624f172d3bdc6efc823d6b221b5c46f1ba5d1c446310bfed44b56514d113119f69f093e9797e05cdb89192eb7a011b16c3016ef2fb22414cb651eab7f997f570a91d026b2373d1e50666b063a04f701dd4681ccaa2a914c79c90c06d6de507ca2fd2cc9e8aefa3a44e30de3973ffa473f33e80aad2a3a54c6a737d4b3ecf47c9f2baf2921215a90a52d17ee5de6e03057b7a80226b5377eab5b6ff9fd1e0fad3308fe64b9dd5b0c3f5013c28d14e4b2806d44558737d55806b23458048653ed2322c4c5d92c6de6516ee5840679b51be56a9fb03bcbde0f56444f018fb5cf1c447de19f5d128320964390f61df5aa3c56e73f6f2d974b90dea6d0236fd8cb8979cd9ec0216ca166eed05fa628c969aaa774e6a4786937afb0f053a35d4e08e96086bc26c96c44c78fc3c99d890febd7ff828d43c792e41ac8013c607eb60538e4fac3e21ee1ca4c8d9ce08cf6ce17e97c1d512a1cdf03c"
+    }
+  ],
+  "lanRefused": [
+    {
+      "name": "Another version",
+      "error": "version",
+      "message": "02a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408547a451db5d5af798abf94103004bacb14ac88cdd73e13d7ad1166758c7f3b2c12674acc7af05266902390eb30f943a94cca998918df4cb68673209de24480e6246a1ba3e5426906e880d6ff453f350dff6af2"
+    },
+    {
+      "name": "Empty",
+      "error": "length",
+      "message": ""
+    },
+    {
+      "name": "Of 91 bytes",
+      "error": "length",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcf0aee369dc081d252f2e919400d02828816781f2b07faf44e7d8ca7e31ce9db209aa"
+    },
+    {
+      "name": "Of 1201 bytes",
+      "error": "length",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcf0aee369dc081d252f2e919400d028288531ae36a32c3e1fc26559c5d2fffbcaf40ec9d84591bcce5cc22ab22c517796e77c103c803e3fd2e52f57547c29fabd6d313515c230ef085bf3f7994be1141ca61847ea97472afb30f7a5046c11c4053d1494d9240d9f50abce42711b89b2f2da7c6e9ea32651f27ea046c4f16c2691d0356e312ecdbdc08930c92bda1dbc0d37fee18ab36e3f8c737cec2ef6e363f32154a03d2eae23bfb4cd74d946a3337381546f99f2d66cd4f5045c55ed9f5d67097324289153c5cc94b76f88f8c4aba9de3faed2eeff654d981ea788fc5143d483b227e7598b50a9e2bf9423454cc2bde537d7c17a6c377db95987ed480a648ecaf25928739114b3e378289f60762528b6d90d84e520e093f6921752dc1ac4aaff3220f8097d7e3501e51fbdf62161a3e365c74d4820e47209a998bc1de284f45e0f11930fb4574fc5d7b7ef4863da3129db1c9521b1b9d1adbbb75204c1dfa61e7fb1096259fc0e5081920975549069de92f8261eed49cb9a5a2d8619b4e1cba8db1dd0f902763ccaaa05841f01971a15063aa1a69493555fdc8d88e29a00fa067b1f5d6cfe1a930242781997184c8d0f0f193cd30a71fc13f6b256474ce88743b8ca206a9c7d3f88c98ce3aac929bea7f673ff35525b0c5384f53f4401a49d54cd7c8bffc590bd68bad053e3d1baf5f22a0ad7fe6591f5cddb9826b1de371b2b708effba97ad194a7abbf4a2ab70d221a72dac08a5eda7a897c5463c6dda85341eda5c1aaea7ffb959a0bda76577129764ffd40cdcf4b9e7762e37f34d83cbc5ba797c071cad0e6db37d5490282980570f69d366121608faee9028cb060cf1a2ceab9865ad57ae1e9240ba0df9bcd433bc24cf542a1dd547a33ab54b3ed473d05ccaf5ac33769e3ac8d6a479f2fe348570fe4a34b47721fb96e2c0fb791b2668531f85e036e98c1ea92e6478a115aba415a16d3ce9b612accc8adb6866477bbe1f6b99105d9d6fd09d9ca36b057d0613bc82c77d6b6b2b59ed7656705570a4ceabd5371e309d8b252d66a665f3e6fcdfe82f07002d355e36d056c8693d7619765da70df6308ff97b90c1912ecbfabbf819afd7e3941595d51f0701941bade8624f172d3bdc6efc823d6b221b5c46f1ba5d1c446310bfed44b56514d113119f69f093e9797e05cdb89192eb7a011b16c3016ef2fb22414cb651eab7f997f570a91d026b2373d1e50666b063a04f701dd4681ccaa2a914c79c90c06d6de507ca2fd2cc9e8aefa3a44e30de3973ffa473f33e80aad2a3a54c6a737d4b3ecf47c9f2baf2921215a90a52d17ee5de6e03057b7a80226b5377eab5b6ff9fd1e0fad3308fe64b9dd5b0c3f5013c28d14e4b2806d44558737d55806b23458048653ed2322c4c5d92c6de6516ee5840679b51be56a9fb03bcbde0f56444f018fb5cf1c447de19f5d128320964390f61df5aa3c56e73f6f2d974b90dea6d0236fd8cb8979cd9ec0216ca166eed05fa628c969aaa774e6a4786937afb0f053a35d4e08e96086bc26c96c44c78fc3c99d890febd7ff828d43c792e41ac8013c607eb60538e4fac3e21ee1ca4de66eb770c2a317c9b2fddc321f39fc6e9"
+    },
+    {
+      "name": "A key that gives zero",
+      "error": "publicKey",
+      "message": "010000000000000000000000000000000000000000000000000000000000000000547a451db5d5af798abf94103004bacb14ac88cdd73e13d7ad1166758c7f3b2c12674acc7af05266902390eb30f943a94cca998918df4cb68673209de24480e6246a1ba3e5426906e880d6ff453f350dff6af2"
+    },
+    {
+      "name": "Changed",
+      "error": "decryption",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408547a451db5d5af798abf94103004bacb14ac88cdd73e13d7ad1166758c7f3b2c12674acc7af05266902390eb30f943a94cca998918df4cb68673209de24480e6246a1ba3e5426906e880d6ff453f350dff6af3"
+    },
+    {
+      "name": "Cut by one byte",
+      "error": "decryption",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408547a451db5d5af798abf94103004bacb14ac88cdd73e13d7ad1166758c7f3b2c12674acc7af05266902390eb30f943a94cca998918df4cb68673209de24480e6246a1ba3e5426906e880d6ff453f350dff6a"
+    },
+    {
+      "name": "By somebody who did not see the secret",
+      "error": "decryption",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcb0f3efee6b0154a8a7b480629c5e34f5fb58ba97509379ba5813bfbfe16e50b8321af4a7eac28aa06be805452facf9249c2fcb9358f2cfb2c1f6b5"
+    },
+    {
+      "name": "To the key of another code",
+      "error": "decryption",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcfd48adf0594ab6ff9c815d537c1861fb2c689b551924831e53dadb28c3d7962b6c3390851ba8bd77ade59d18e2f18cf623c35a7bbd9167baf273b5"
+    },
+    {
+      "name": "In the other case",
+      "error": "decryption",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcf0aee369dc081d252f2e919400d02828817eae36a32c3e1fc2654ec5c6f2ee85f017c9d4549cb88152d12c13a2f0e82ccd3576185884493bba6529"
+    },
+    {
+      "name": "One byte left",
+      "error": "content",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcf0aee369dc081d252f2e919400d02828817eae36a32c3e1fc2654ec5c6f2ee85f017c9d4549cb88152d12cd31e72062c5f5cdf5d5f43529cdeca9d4a"
+    },
+    {
+      "name": "An origin longer than what is there",
+      "error": "content",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcf0aee369dc081d252f2e919400d0282881afae36a32c3e1fc2654ec5c6f2ee85f017c9d4549cb88152d12cac2c0ec74169e8d8d638a7f447236750"
+    },
+    {
+      "name": "An origin with a path",
+      "error": "content",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcf0aee369dc081d252f2e919400d02828817dae36a32c3e1fc2654ec5c6f2ee85f017c9d4549cb88152d12cfc849644000a6af28a4cb75adf030deef8"
+    },
+    {
+      "name": "An origin in capitals",
+      "error": "content",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcf0aee369dc081d252f2e919400d02828817eae36a32c3e1fc2656ec5c6f2ee85f017c9d4549cb88152d12cb6e3fdacd85e814c4302e1ac072c48f3"
+    },
+    {
+      "name": "In clear",
+      "error": "content",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcf0aee369dc081d252f2e919400d02828817fae36a32c770ac23c59d1dfeab4ceed0ec5c94895f3c04fc431d3ce226c405a6cd503a449030e003a"
+    },
+    {
+      "name": "In clear, on the device that reads",
+      "error": "content",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcf0aee369dc081d252f2e919400d028288172ae36a32c770ac22657c7d2f2f2c4e61b928114c8edcfb2f80affd851560da7b271d9820963"
+    },
+    {
+      "name": "The device that reads",
+      "error": "content",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcf0aee369dc081d252f2e919400d028288176ae36a32c3e1fc26554cbd0fff6c3fa1cdc59e836e384cf70c9e2c7ee5bacf2ee4f"
+    },
+    {
+      "name": "One of its names",
+      "error": "content",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcf0aee369dc081d252f2e919400d028288174ae36a32c3e1fc265598adff1f9caf907c7ca5093bfcbb263d412cfabdab7359fca5751"
+    },
+    {
+      "name": "Its address",
+      "error": "content",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcf0aee369dc081d252f2e919400d028288171ae36a32c3e1fc265099684b0aa85a54199831cc4e99c435f6e771b9b99d5950f7790acb8b4cd"
+    },
+    {
+      "name": "Another of its addresses",
+      "error": "content",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcf0aee369dc081d252f2e919400d028288175ae36a32c3e1fc265099684b0a285ac419989c5c7ede0c96eff1be6138168d4f1aa33"
+    },
+    {
+      "name": "No address",
+      "error": "content",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcf0aee369dc081d252f2e919400d028288168ae36a32c3e1fc265088a83b0aa85a5937344e120dd072048b50d6e893ad76f"
+    },
+    {
+      "name": "Its address in IPv6",
+      "error": "content",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcf0aee369dc081d252f2e919400d028288175ae36a32c3e1fc265639e89afc791ad5b9c8a3ce3e175e0ea6095d3cc749f9c2d048a"
+    },
+    {
+      "name": "No address in IPv6",
+      "error": "content",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcf0aee369dc081d252f2e919400d028288176ae36a32c3e1fc265639e89c3a093a15b9b3d9a7aef1d82b7856dd518ba42c76c3a"
+    },
+    {
+      "name": "An IPv4 address written as an IPv6 one",
+      "error": "content",
+      "message": "01a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfcf0aee369dc081d252f2e919400d02828817bae36a32c3e1fc265639e89f8fccdf3559fdf14c0e79e609973e779037c1e9e82bf98771a3907a232905df1b7"
+    }
+  ],
+  "refused": [
+    {
+      "name": "Another version",
+      "pairing": 0,
+      "step": "commitment",
+      "error": "version",
+      "message": "02b962a09e884788dcf718b2277de56370ea7a36339e4020e623df893ff114c052"
+    },
+    {
+      "name": "Empty",
+      "pairing": 0,
+      "step": "commitment",
+      "error": "length",
+      "message": ""
+    },
+    {
+      "name": "Cut by one byte",
+      "pairing": 0,
+      "step": "commitment",
+      "error": "length",
+      "message": "01b962a09e884788dcf718b2277de56370ea7a36339e4020e623df893ff114c0"
+    },
+    {
+      "name": "One byte too many",
+      "pairing": 0,
+      "step": "commitment",
+      "error": "length",
+      "message": "01b962a09e884788dcf718b2277de56370ea7a36339e4020e623df893ff114c05200"
+    },
+    {
+      "name": "Another version",
+      "pairing": 0,
+      "step": "response",
+      "error": "version",
+      "message": "02f1d762b264346084e252a93dec5a5e8504e7e753fcc377f7796c309406ed1b92be686638ede6b998bf1227a8f3a9e6fbda1b9ad6b65135551147a4f70a4d75809d3acf71a6fcdc3b2ef4c32d7857504eb68529df7267952571887b83bdd8f56e18f3b78f4e08553581f93a3b0ddc4e4a524241cf8c3677d280f48865613ab2872dd8fd895d3427cd5fd1b83bbfaa1aa7083bad88a7b4ef8dc71849971cad8aba7d4096663ab963e90a7723d8c8ab0aefae3900d6066a3adc8b0473fcf0c1f30f7d758ade6fe3f32b"
+    },
+    {
+      "name": "Empty",
+      "pairing": 0,
+      "step": "response",
+      "error": "length",
+      "message": ""
+    },
+    {
+      "name": "Cut by one byte",
+      "pairing": 0,
+      "step": "response",
+      "error": "length",
+      "message": "01f1d762b264346084e252a93dec5a5e8504e7e753fcc377f7796c309406ed1b92be686638ede6b998bf1227a8f3a9e6fbda1b9ad6b65135551147a4f70a4d75809d3acf71a6fcdc3b2ef4c32d7857504eb68529df7267952571887b83bdd8f56e18f3b78f4e08553581f93a3b0ddc4e4a524241cf8c3677d280f48865613ab2872dd8fd895d3427cd5fd1b83bbfaa1aa7083bad88a7b4ef8dc71849971cad8aba7d4096663ab963e90a7723d8c8ab0aefae3900d6066a3adc8b0473fcf0c1f30f7d758ade6fe3f3"
+    },
+    {
+      "name": "One byte too many",
+      "pairing": 0,
+      "step": "response",
+      "error": "length",
+      "message": "01f1d762b264346084e252a93dec5a5e8504e7e753fcc377f7796c309406ed1b92be686638ede6b998bf1227a8f3a9e6fbda1b9ad6b65135551147a4f70a4d75809d3acf71a6fcdc3b2ef4c32d7857504eb68529df7267952571887b83bdd8f56e18f3b78f4e08553581f93a3b0ddc4e4a524241cf8c3677d280f48865613ab2872dd8fd895d3427cd5fd1b83bbfaa1aa7083bad88a7b4ef8dc71849971cad8aba7d4096663ab963e90a7723d8c8ab0aefae3900d6066a3adc8b0473fcf0c1f30f7d758ade6fe3f32b00"
+    },
+    {
+      "name": "In clear, as without a QR code",
+      "pairing": 0,
+      "step": "response",
+      "error": "length",
+      "message": "0103f1545b7349670f468fcdce92aeaec9a5c8a2a19430c03ecae1aa88d9f6d6227f25291768fc4e3ebe52b354e5a0d408148c9b1255c93139ff0cf11630a05be6cb4791169c424d26f56cc0183f8a9f430d30a2f9bafac37e33752e76af0b0bd51a383382f24c78b45a3275577b8dcf7dbc79b15e1ca26ecde145c6fb9ce5d3160ed48055e2a7f0b4ce3ecb23b12f2b816b760c6fd3e815554fcb6a5b7bd6f4ef"
+    },
+    {
+      "name": "Changed",
+      "pairing": 0,
+      "step": "response",
+      "error": "decryption",
+      "message": "01f1d762b264346084e252a93dec5a5e8504e7e753fcc377f7796c309406ed1b92be686638ede6b998bf1227a8f3a9e6fbda1b9ad6b65135551147a4f70a4d75809d3acf71a6fcdc3b2ef4c32d7857504eb68529df7267952571887b83bdd8f56e18f3b78f4e08553581f93a3b0ddc4e4a524241cf8c3677d280f48865613ab2872dd8fd895d3427cd5fd1b83bbfaa1aa7083bad88a7b4ef8dc71849971cad8aba7d4096663ab963e90a7723d8c8ab0aefae3900d6066a3adc8b0473fcf0c1f30f7d758ade6fe3f32a"
+    },
+    {
+      "name": "By someone who did not see the code",
+      "pairing": 0,
+      "step": "response",
+      "error": "decryption",
+      "message": "01f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfca4bade350f94266c79e548339cf2ad5bf7ac5b37d0943ff783a36f70a73969c390feaaada714e90ed59016baf182415c03affbb9a27101fac57022efd0db8c6eafde6746d312bb11204538862b4e34a5289dccfbc6355b50b7d481a160fff081ab966be96e686f0adc397cc58bdb5abd4c07b18a53703529e7d2d74089344eb7efd6b2db5bb66f0980d28e914335f12f9d552ea4f95207479527a7a14c8aa25f0b655d315bb7dbdda016228f9f7c8432"
+    },
+    {
+      "name": "To another commitment",
+      "pairing": 0,
+      "step": "response",
+      "error": "decryption",
+      "message": "01f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfc6d0eefb76f9c7425aa514e78abc62b9e428a416e13d0f5b0e0b4e2a30aea8acb23e587aef11d9fa2fbcbb7669287babc621b7781213cc038b792ae81e4dfa1cb0e53e375ad971798fa642f38cf45d6d3c4a2192c569c8f4ae42a01e7846fc69db3c26fc5f1e87599c4318483a029c1535001d1dd2e1c678e00bcb329702498d246780a5223684a16dc74711b879405ee9214c70cdd690eb958f3bc7913201e0202895976192c8914f138f2b92b919114"
+    },
+    {
+      "name": "In another mailbox",
+      "pairing": 0,
+      "step": "response",
+      "error": "decryption",
+      "message": "01f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfc9c283d12765efb3b621c0d4a73799fb4148c973126c06434f8eb9681df9bba226dbe39e3041b43666af814d4745cb2ad32b0d63672c252a9da033cb8784fab9d0f4dc3f2fb3eae324ab0c098565e1426c35fb58ecdfc9271409769e36a9d14009379afec68286d127cb0d71118ed94ac666d968e70bdc7434c89026a7e5d170d56dfeec4259ee11eda8bf3d61ec27e68029f68186eda1db1acb9ebb041d920f52d2b9971f0ed2ac087a68af8ff84764f"
+    },
+    {
+      "name": "In the other case, in a mailbox of the same identifier",
+      "pairing": 0,
+      "step": "response",
+      "error": "decryption",
+      "message": "01f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfc6d0eefb76f9c7425aa514e78abc62b9e428a416e13d0f5b0e0b4e2a30aea8acb23e587aef11d9fa2fbcbb7669287babc621b7781213cc038b792ae81e4dfa1cb0e53e375ad971798fa642f38cf45d6d3c4a2192c569c8f4ae42a01e7846fc69db3c26fc5f1e87599c4318483a029c1535001d1dd2e1c678e00bcb329702498d246780a5223684a16dc74711b879405ee9214c70cdd690eb958f3bc7913201e022dc73abc474e708c8b4bef1f837fdebc"
+    },
+    {
+      "name": "Another ephemeral key than that of the local network",
+      "pairing": 0,
+      "step": "response",
+      "error": "content",
+      "message": "01f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfc6d0eefb76f9c7425aa514e78abc62b9e6a96397ffa2b763d4dd98422a4f66be8298a0f0fd11906c98577824824ddc69f621b7781213cc038b792ae81e4dfa1cb0e53e375ad971798fa642f38cf45d6d3c4a2192c569c8f4ae42a01e7846fc69db3c26fc5f1e87599c4318483a029c1535001d1dd2e1c678e00bcb329702498d246780a5223684a16dc74711b879405ee9214c70cdd690eb958f3bc7913201e02b683a3b94ff91dc2808665bec58d7fcc"
+    },
+    {
+      "name": "A key that gives zero",
+      "pairing": 0,
+      "step": "response",
+      "error": "content",
+      "message": "01f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfc6d0eefb76f9c7425aa514e78abc62b9ee742e3cf87e0358e2a55482bd31c5ce95cc0aeb999e1d19c4599043277276eb4621b7781213cc038b792ae81e4dfa1cb0e53e375ad971798fa642f38cf45d6d3c4a2192c569c8f4ae42a01e7846fc69db3c26fc5f1e87599c4318483a029c1535001d1dd2e1c678e00bcb329702498d246780a5223684a16dc74711b879405ee9214c70cdd690eb958f3bc7913201e0278c644ce0ad3e8a85e2e33b104c59db9"
+    },
+    {
+      "name": "The identifier of the recovery keys",
+      "pairing": 0,
+      "step": "response",
+      "error": "content",
+      "message": "01f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfc6d0eefb76f9c7425aa514e78abc62b9e428a416e13d0f5b0e0b4e2a30aea8acb23e587aef11d9fa2fbcbb7669287babc621b7781213cc038b792ae81e4dfa1cb0e53e375ad971798fa642f38cf45d6d3c992bbd5ec664c34d75f2f912b64cd48b3c26fc5f1e87599c4318483a029c1535001d1dd2e1c678e00bcb329702498d246780a5223684a16dc74711b879405ee9214c70cdd690eb958f3bc7913201e02df2d6fb8813cc4ab9311ee263a178309"
+    },
+    {
+      "name": "The identifier of the reader",
+      "pairing": 0,
+      "step": "response",
+      "error": "content",
+      "message": "01f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfc6d0eefb76f9c7425aa514e78abc62b9e428a416e13d0f5b0e0b4e2a30aea8acb23e587aef11d9fa2fbcbb7669287babc621b7781213cc038b792ae81e4dfa1cb0e53e375ad971798fa642f38cf45d6d3192cdde98664075dec782119dd3efa69b3c26fc5f1e87599c4318483a029c1535001d1dd2e1c678e00bcb329702498d246780a5223684a16dc74711b879405ee9214c70cdd690eb958f3bc7913201e020819ae1fbc36fb1da0f44fe2de04bb1d"
+    },
+    {
+      "name": "The X25519 key of the reader",
+      "pairing": 0,
+      "step": "response",
+      "error": "content",
+      "message": "01f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfc6d0eefb76f9c7425aa514e78abc62b9e428a416e13d0f5b0e0b4e2a30aea8acb23e587aef11d9fa2fbcbb7669287babc621b7781213cc038b792ae81e4dfa1cb0e53e375ad971798fa642f38cf45d6d3c4a2192c569c8f4ae42a01e7846fc69d67012548816db1e957c0fce612cff6ae7385f98ef54f4c18aafa8a9668db2b9646780a5223684a16dc74711b879405ee9214c70cdd690eb958f3bc7913201e0228f1389791023ca0b52a8bdef86e7df6"
+    },
+    {
+      "name": "An X25519 key of low order",
+      "pairing": 0,
+      "step": "response",
+      "error": "content",
+      "message": "01f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfc6d0eefb76f9c7425aa514e78abc62b9e428a416e13d0f5b0e0b4e2a30aea8acb23e587aef11d9fa2fbcbb7669287babc621b7781213cc038b792ae81e4dfa1cb0e53e375ad971798fa642f38cf45d6d3c4a2192c569c8f4ae42a01e7846fc69da9fa5c4703a40d2d9e03f1d4dba40e2eec78608332be0943e1f975d2ecc14bc446780a5223684a16dc74711b879405ee9214c70cdd690eb958f3bc7913201e0220594eb3ee96ca80be153a900d40591f"
+    },
+    {
+      "name": "Another version",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "version",
+      "message": "02ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb43aeeafdc58b327aac7be0a32a1aa892780fcccfb53fef7b11f3b81c430399a28aeb746c31381654dd7d265db97a043275c62029a0d13d25e8bb818880c82a05052f90349e71b0f850803fb181d54adf8c72d3203f9abc90bddd551be148873e0f409c9dba738f3cdfee8da72083a7035ddb388c038cd496a14"
+    },
+    {
+      "name": "Empty",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "length",
+      "message": ""
+    },
+    {
+      "name": "Shorter than any, and of another key",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "length",
+      "message": "01d1806ac0e52e6c279c534b7af263b7a67c3d123d953de83ef88d3f431defdf24757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb40000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "Longer than any",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "length",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb43aeeafdc58b327aac7be0a32a1aa892780fcccfb53fef7b11f3b81c430399a28aeb746c31381654dd7d265db97a043275c62029a0d13d25e8bb818880c82a05052f90349e71b0f850803fb181d54adf8c72d3203f9abc90bddd551be148873e0f409c9dba738f3cdfee8da72083a7035ddb388c038cd496a1400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "Another key than that of the code",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "shownKey",
+      "message": "01d1806ac0e52e6c279c534b7af263b7a67c3d123d953de83ef88d3f431defdf24757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb4686c379497d05f6c9ab8dd44eab9be28febd50b8e78973a14ef9e03b7cfb50813249dd3f8c9b3a6b204432d9a67169576163dfe7fd2e7a2cf3b1f352924e3826b3471600fc0974e893311d735feadf7a67315435c2590cc45a3ff76334850d66ab6148f837c932625a260e8785195ed4cb437920d8eac92b22"
+    },
+    {
+      "name": "The same, committed to",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "shownKey",
+      "message": "01d1806ac0e52e6c279c534b7af263b7a67c3d123d953de83ef88d3f431defdf24757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb4686c379497d05f6c9ab8dd44eab9be28febd50b8e78973a14ef9e03b7cfb50813249dd3f8c9b3a6b204432d9a67169576163dfe7fd2e7a2cf3b1f352924e3826b3471600fc0974e893311d735feadf7a67315435c2590cc45a3ff76334850d66ab6148f837c932625afa178a8d227e690e063996c49b1a6ae8",
+      "commitment": "01c2b79341c89b96990d441422ba49397ce9a1ef72d85daab4a619642b3920eb29"
+    },
+    {
+      "name": "A key that gives zero",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "shownKey",
+      "message": "010000000000000000000000000000000000000000000000000000000000000000757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb43aeeafdc58b327aac7be0a32a1aa892780fcccfb53fef7b11f3b81c430399a28aeb746c31381654dd7d265db97a043275c62029a0d13d25e8bb818880c82a05052f90349e71b0f850803fb181d54adf8c72d3203f9abc90bddd551be148873e0f409c9dba738f3cdfee8da72083a7035ddb388c038cd496a14"
+    },
+    {
+      "name": "Changed",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "decryption",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb43aeeafdc58b327aac7be0a32a1aa892780fcccfb53fef7b11f3b81c430399a28aeb746c31381654dd7d265db97a043275c62029a0d13d25e8bb818880c82a05052f90349e71b0f850803fb181d54adf8c72d3203f9abc90bddd551be148873e0f409c9dba738f3cdfee8da72083a7035ddb388c038cd496a15"
+    },
+    {
+      "name": "Cut by one byte",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "decryption",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb43aeeafdc58b327aac7be0a32a1aa892780fcccfb53fef7b11f3b81c430399a28aeb746c31381654dd7d265db97a043275c62029a0d13d25e8bb818880c82a05052f90349e71b0f850803fb181d54adf8c72d3203f9abc90bddd551be148873e0f409c9dba738f3cdfee8da72083a7035ddb388c038cd496a"
+    },
+    {
+      "name": "After another response",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "decryption",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb43aeeafdc58b327aac7be0a32a1aa892780fcccfb53fef7b11f3b81c430399a28aeb746c31381654dd7d265db97a043275c62029a0d13d25e8bb818880c82a05052f90349e71b0f850803fb181d54adf8c72d3203f9abc90bddd551be148873e0f409c9dba738f3cdfe5c20737b1112716869ad27c1216a513f"
+    },
+    {
+      "name": "With another secret than that of the code",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "decryption",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb4ca8b7e7f54622cb4c3d90d73c9bfedcbef5db783d8c571b14559111cce7e3d09e10ac90e51a0166b759f9b6971362f60d7dcdab348c804844a13a1a3ed993dcdd0cbca6e0145583161713e5e5af93eea3221836425c0cbf4749d18c9d60a521ac15403030c6871d1f807e2981c7ba5ef7a82cfa543b010f0d1"
+    },
+    {
+      "name": "In another mailbox",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "decryption",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb43aeeafdc58b327aac7be0a32a1aa892780fcccfb53fef7b11f3b81c430399a28aeb746c31381654dd7d265db97a043275c62029a0d13d25e8bb818880c82a05052f90349e71b0f850803fb181d54adf8c72d3203f9abc90bddd551be148873e0f409c9dba738f3cdfe72020a9ed0d9bdca47f5dce8a8217dd5"
+    },
+    {
+      "name": "In the other case, in a mailbox of the same identifier",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "decryption",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb43aeeafdc58b327aac7be0a32a1aa892780fcccfb53fef7b11f3b81c430399a28aeb746c31381654dd7d265db97a043275c62029a0d13d25e8bb818880c82a05052f90349e71b0f850803fb181d54adf8c72d3203f9abc90bddd551be148873e0f409c9dba738f3cdfea281630b9f880fb0022fb43a86c6e4e7"
+    },
+    {
+      "name": "The storage changed the commitment",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "decryption",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb43aeeafdc58b327aac7be0a32a1aa892780fcccfb53fef7b11f3b81c430399a28aeb746c31381654dd7d265db97a043275c62029a0d13d25e8bb818880c82a05052f90349e71b0f850803fb181d54adf8c72d3203f9abc90bddd551be148873e0f409c9dba738f3cdfee8da72083a7035ddb388c038cd496a14",
+      "commitment": "014af1fbded4d690b451a126f1c4a9fbed58fca149f3510a12ff39b5e8f10699c5"
+    },
+    {
+      "name": "Another device than the one committed to",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "commitment",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb4d3ed190d60a7bca48bd0933d09c06cdf80fcccfb53fef7b11f3b81c430399a28aeb746c31381654dd7d265db97a043275c62029a0d13d25e8bb818880c82a05052f90349e71b0f850803fb181d54adf8c72d3203f9abc90bddd551be148873e0f409c9dba738f3cdfe8f81bb2e7a692c80f1342976fb55ae56"
+    },
+    {
+      "name": "Another name than the one committed to",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "commitment",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb43aeeafdc58b327aac7be0a32a1aa892780fcccfb53fef7b11f3b81c430399a28aeb746c31381654dd7d265db97a043275c62029a0d13d25e8bb818880c82a05052f90349e71b0f850803fb181d54adf8c721329650c06bccc9cf51b91579fad47259451d36d6d9ffa8bef83bde"
+    },
+    {
+      "name": "Committed to in the other case",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "commitment",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb43aeeafdc58b327aac7be0a32a1aa892780fcccfb53fef7b11f3b81c430399a28aeb746c31381654dd7d265db97a043275c62029a0d13d25e8bb818880c82a05052f90349e71b0f850803fb181d54adf8c72d3203f9abc90bddd551be148873e0f409c9dba738f3cdfef70fb04f4203704d67f2ba85908a2367",
+      "commitment": "01a1a226a885caf7a46697c1f06bec4e55314ad3f84c43250847620e1ff5053aed"
+    },
+    {
+      "name": "The identifier of the recovery keys",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "content",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb4ea50c9e032b16cc3fc9904ba57f0be0680fcccfb53fef7b11f3b81c430399a28aeb746c31381654dd7d265db97a043275c62029a0d13d25e8bb818880c82a05052f90349e71b0f850803fb181d54adf8c72d3203f9abc90bddd551be148873e0f409c9dba738f3cdfe2103dcf073590b6324305857ec79874e",
+      "commitment": "01abaacdec8355180b7acfbc72d01beb2cd5dd14651273bdd612baea5dad1d4c85"
+    },
+    {
+      "name": "An X25519 key of low order",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "content",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb43aeeafdc58b327aac7be0a32a1aa89274e07b5f4d1374b75d6f88cf6f95262a8314adfced47020169cd19a9f13ba23755c62029a0d13d25e8bb818880c82a05052f90349e71b0f850803fb181d54adf8c72d3203f9abc90bddd551be148873e0f409c9dba738f3cdfea4d1ea0eb7006a537640f6fe32bc7618",
+      "commitment": "01a45358e18470bf5aba903d1cccdcd766dfee02305e2c62ab4c5c8e3eede7c3b5"
+    },
+    {
+      "name": "Without a name",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "content",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb43aeeafdc58b327aac7be0a32a1aa892780fcccfb53fef7b11f3b81c430399a28aeb746c31381654dd7d265db97a043275c62029a0d13d25e8bb818880c82a05052f90349e71b0f850803fb181d54adf8c72366c731a96ed0c2d45a58c8d903a2c972d0febd854d914565cd",
+      "commitment": "01293a1b2405a14b680e9d69decb3868ca6d7de3734a1a4d1d4458d65857337b7d"
+    },
+    {
+      "name": "One byte left",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "content",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb43aeeafdc58b327aac7be0a32a1aa892780fcccfb53fef7b11f3b81c430399a28aeb746c31381654dd7d265db97a043275c62029a0d13d25e8bb818880c82a05052f90349e71b0f850803fb181d54adf8c72d3203f9abc90bddd551be148873e0f409c9dba738f3cdfe832f438b6679d661f789c3488e5bffe6fc",
+      "commitment": "01dd0149452b5ae3a732b789fa0736574fbb8b371db3a6003bf0684bac751bb928"
+    },
+    {
+      "name": "The identifier of a device already there",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "known",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb43aeeafdc58b327aac7be0a32a1aa892780fcccfb53fef7b11f3b81c430399a28aeb746c31381654dd7d265db97a043275c62029a0d13d25e8bb818880c82a05052f90349e71b0f850803fb181d54adf8c72d3203f9abc90bddd551be148873e0f409c9dba738f3cdfee8da72083a7035ddb388c038cd496a14",
+      "commitment": "01b962a09e884788dcf718b2277de56370ea7a36339e4020e623df893ff114c052",
+      "known": [
+        {
+          "id": "d0be663c6a024b693b270e88f65a3721",
+          "name": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+          "platform": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "x25519": "3834798dfcd23b3a1f96ad616b4df6e60939a7d0d270e5f2ef83a0887b4cdd2a",
+          "ed25519": "c8cc5f2a6e0177b5efac2776242fcea62ec5a43b8c71409ae710dcc3bd11735f"
+        }
+      ]
+    },
+    {
+      "name": "The X25519 key of a device already there",
+      "pairing": 0,
+      "step": "reveal",
+      "error": "known",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716757ce3bd682f6aaaddeb596a8766ff543e96b200e6586fb43aeeafdc58b327aac7be0a32a1aa892780fcccfb53fef7b11f3b81c430399a28aeb746c31381654dd7d265db97a043275c62029a0d13d25e8bb818880c82a05052f90349e71b0f850803fb181d54adf8c72d3203f9abc90bddd551be148873e0f409c9dba738f3cdfee8da72083a7035ddb388c038cd496a14",
+      "commitment": "01b962a09e884788dcf718b2277de56370ea7a36339e4020e623df893ff114c052",
+      "known": [
+        {
+          "id": "b09c00de19a37d6b46fd0d012de3e05e",
+          "name": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+          "platform": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "x25519": "cefb790f82c9bcc4c9c30d32c96bf8809ffd990dc7f1455b4b03ff44841a6052",
+          "ed25519": "c8cc5f2a6e0177b5efac2776242fcea62ec5a43b8c71409ae710dcc3bd11735f"
+        }
+      ]
+    },
+    {
+      "name": "Another version",
+      "pairing": 1,
+      "step": "commitment",
+      "error": "version",
+      "message": "02f673e59168f057cc9f92e1c320b7f07521878e6e12f2727a156050ac850f6668"
+    },
+    {
+      "name": "Empty",
+      "pairing": 1,
+      "step": "commitment",
+      "error": "length",
+      "message": ""
+    },
+    {
+      "name": "Cut by one byte",
+      "pairing": 1,
+      "step": "commitment",
+      "error": "length",
+      "message": "01f673e59168f057cc9f92e1c320b7f07521878e6e12f2727a156050ac850f66"
+    },
+    {
+      "name": "One byte too many",
+      "pairing": 1,
+      "step": "commitment",
+      "error": "length",
+      "message": "01f673e59168f057cc9f92e1c320b7f07521878e6e12f2727a156050ac850f666800"
+    },
+    {
+      "name": "Another version",
+      "pairing": 1,
+      "step": "response",
+      "error": "version",
+      "message": "02f1fe081c7cf34b3e960164412cf7fd0d086fa515ee1a8b2c94332c4051b5777247321da161d7f59e946272ed23e42e8a2ce9e756ac1cb2d41d0df026f21fdc305394d9c2e2fabffc3cd90d7079b44d2d6dfda7066adb4381711369e29c66be40bb295001b6cf4b126b310f2e5d4065678a6c047ca1a0bf352d3ec9047744012388a87d4b333bf2840fdd5bd218c83a101fcf0aec78362510f5fb150c94ea6aa3d7724970c67c2f8af1d66e91d1dac13d95a2685884ca6416ef2ce36c3a28d8a7bd979e2711eff927"
+    },
+    {
+      "name": "Empty",
+      "pairing": 1,
+      "step": "response",
+      "error": "length",
+      "message": ""
+    },
+    {
+      "name": "Cut by one byte",
+      "pairing": 1,
+      "step": "response",
+      "error": "length",
+      "message": "01f1fe081c7cf34b3e960164412cf7fd0d086fa515ee1a8b2c94332c4051b5777247321da161d7f59e946272ed23e42e8a2ce9e756ac1cb2d41d0df026f21fdc305394d9c2e2fabffc3cd90d7079b44d2d6dfda7066adb4381711369e29c66be40bb295001b6cf4b126b310f2e5d4065678a6c047ca1a0bf352d3ec9047744012388a87d4b333bf2840fdd5bd218c83a101fcf0aec78362510f5fb150c94ea6aa3d7724970c67c2f8af1d66e91d1dac13d95a2685884ca6416ef2ce36c3a28d8a7bd979e2711eff9"
+    },
+    {
+      "name": "One byte too many",
+      "pairing": 1,
+      "step": "response",
+      "error": "length",
+      "message": "01f1fe081c7cf34b3e960164412cf7fd0d086fa515ee1a8b2c94332c4051b5777247321da161d7f59e946272ed23e42e8a2ce9e756ac1cb2d41d0df026f21fdc305394d9c2e2fabffc3cd90d7079b44d2d6dfda7066adb4381711369e29c66be40bb295001b6cf4b126b310f2e5d4065678a6c047ca1a0bf352d3ec9047744012388a87d4b333bf2840fdd5bd218c83a101fcf0aec78362510f5fb150c94ea6aa3d7724970c67c2f8af1d66e91d1dac13d95a2685884ca6416ef2ce36c3a28d8a7bd979e2711eff92700"
+    },
+    {
+      "name": "In clear, as without a QR code",
+      "pairing": 1,
+      "step": "response",
+      "error": "length",
+      "message": "0103f1545b7349670f468fcdce92aeaec9fed9a39b428567000d8a792686bd81b10a893566a77eb48f9dc603c7ee246951517c3f4acdb6dd8d799cf47e2bebb5a9a66f52b6cc0d465bc4df4b40e13e476f0d30a2f9bafac37e33752e76af0b0bd51a383382f24c78b45a3275577b8dcf7dbc79b15e1ca26ecde145c6fb9ce5d3160ed48055e2a7f0b4ce3ecb23b12f2b816b760c6fd3e815554fcb6a5b7bd6f4ef"
+    },
+    {
+      "name": "Changed",
+      "pairing": 1,
+      "step": "response",
+      "error": "decryption",
+      "message": "01f1fe081c7cf34b3e960164412cf7fd0d086fa515ee1a8b2c94332c4051b5777247321da161d7f59e946272ed23e42e8a2ce9e756ac1cb2d41d0df026f21fdc305394d9c2e2fabffc3cd90d7079b44d2d6dfda7066adb4381711369e29c66be40bb295001b6cf4b126b310f2e5d4065678a6c047ca1a0bf352d3ec9047744012388a87d4b333bf2840fdd5bd218c83a101fcf0aec78362510f5fb150c94ea6aa3d7724970c67c2f8af1d66e91d1dac13d95a2685884ca6416ef2ce36c3a28d8a7bd979e2711eff926"
+    },
+    {
+      "name": "By someone who did not see the code",
+      "pairing": 1,
+      "step": "response",
+      "error": "decryption",
+      "message": "01f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfc4d2a34c5acfd322dfd45c524e64fff6c30554da564949651e9ea80f79676fa9e3bb48785c5fbafed57e5b85548b83497c52014046a8be9d2d0610648295cb654a58f505b9877e1aa03a5c3615d56f2e1d3670370a56b1b3fe8d30b0dd5b67ea5773e8c4f3385741f968e21f89885c0c7a7cc34f44f3117a38d2a015e80f7f81d49076e9223a50a914149754306e3e5cd9e641e6f7d951e65eb249f25dd329571298956ab7b9cde648091767e9bcaff5e"
+    },
+    {
+      "name": "To another commitment",
+      "pairing": 1,
+      "step": "response",
+      "error": "decryption",
+      "message": "01f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfc2d114fe343373fb521aee751eb3f6217234870e18cee592a741013fbf08e7c165c8f095fef060c81e4ab028006febbe8116c1d20649c95f755ceebfdd1b0602ce4e411cd7cec7f481dd5c9cc9de1fae8c0592002501f6b3f8cfb82cb2b0c4e827783e3049568f88f6658193ed2c1796c362eb0a5337f7b62d040a7f6b66a5c52ff2762f23e44cb80380fd828be8867704863e78dd259c78646ebda49fa8a8ed7b14d1f366842c46893322669a1f99bf0"
+    },
+    {
+      "name": "In another mailbox",
+      "pairing": 1,
+      "step": "response",
+      "error": "decryption",
+      "message": "01f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfc9c283d12765efb3b621c0d4a73799fb44f9d960bf075c30a3f80452f80d0edb118122592cb99b9d7496ca4477fd80ff47740726eeabdbe1d5c9339d0630445d262650052ab71a54f7b034bc088eacc0ac35fb58ecdfc9271409769e36a9d14009379afec68286d127cb0d71118ed94ac666d968e70bdc7434c89026a7e5d170d56dfeec4259ee11eda8bf3d61ec27e68029f68186eda1db1acb9ebb041d920f5b7c2195a49186dd66d763f0da7e43ba7"
+    },
+    {
+      "name": "In the other case, in a mailbox of the same identifier",
+      "pairing": 1,
+      "step": "response",
+      "error": "decryption",
+      "message": "01f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfc2d114fe343373fb521aee751eb3f6217234870e18cee592a741013fbf08e7c165c8f095fef060c81e4ab028006febbe8116c1d20649c95f755ceebfdd1b0602ce4e411cd7cec7f481dd5c9cc9de1fae8c0592002501f6b3f8cfb82cb2b0c4e827783e3049568f88f6658193ed2c1796c362eb0a5337f7b62d040a7f6b66a5c52ff2762f23e44cb80380fd828be8867704863e78dd259c78646ebda49fa8a8ed7058cf98d430b6836f407fdf4815bf056"
+    },
+    {
+      "name": "A key that gives zero",
+      "pairing": 1,
+      "step": "response",
+      "error": "publicKey",
+      "message": "01f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfc2d114fe343373fb521aee751eb3f6217dd91d37ace6b3e2a799a6add7633fda756063c394878b80e796d0147e8dad2b9116c1d20649c95f755ceebfdd1b0602ce4e411cd7cec7f481dd5c9cc9de1fae8c0592002501f6b3f8cfb82cb2b0c4e827783e3049568f88f6658193ed2c1796c362eb0a5337f7b62d040a7f6b66a5c52ff2762f23e44cb80380fd828be8867704863e78dd259c78646ebda49fa8a8ed71694900b3f162a000f0355a80f73be5e"
+    },
+    {
+      "name": "The identifier of the recovery keys",
+      "pairing": 1,
+      "step": "response",
+      "error": "content",
+      "message": "01f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfc2d114fe343373fb521aee751eb3f6217234870e18cee592a741013fbf08e7c165c8f095fef060c81e4ab028006febbe8116c1d20649c95f755ceebfdd1b0602ce4e411cd7cec7f481dd5c9cc9de1fae8cd6982fbeae5a841bf8eacbd840745577783e3049568f88f6658193ed2c1796c362eb0a5337f7b62d040a7f6b66a5c52ff2762f23e44cb80380fd828be8867704863e78dd259c78646ebda49fa8a8ed7b74ab72c36fc38c95ba70eca1a05ad9a"
+    },
+    {
+      "name": "The identifier of the reader",
+      "pairing": 1,
+      "step": "response",
+      "error": "content",
+      "message": "01f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfc2d114fe343373fb521aee751eb3f6217234870e18cee592a741013fbf08e7c165c8f095fef060c81e4ab028006febbe8116c1d20649c95f755ceebfdd1b0602ce4e411cd7cec7f481dd5c9cc9de1fae81dd7e4c780e7e32884a9a235725d72767783e3049568f88f6658193ed2c1796c362eb0a5337f7b62d040a7f6b66a5c52ff2762f23e44cb80380fd828be8867704863e78dd259c78646ebda49fa8a8ed7318e3429bcbb84d62d15434dc00c7dff"
+    },
+    {
+      "name": "The X25519 key of the reader",
+      "pairing": 1,
+      "step": "response",
+      "error": "content",
+      "message": "01f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfc2d114fe343373fb521aee751eb3f6217234870e18cee592a741013fbf08e7c165c8f095fef060c81e4ab028006febbe8116c1d20649c95f755ceebfdd1b0602ce4e411cd7cec7f481dd5c9cc9de1fae8c0592002501f6b3f8cfb82cb2b0c4e82a340a989e5ed3cfff5a9615b60274e9115aa98f6e82c50f47a069e49ae95ef16ff2762f23e44cb80380fd828be8867704863e78dd259c78646ebda49fa8a8ed78b9f44351e6c3245fe1f7d04545727eb"
+    },
+    {
+      "name": "An X25519 key of low order",
+      "pairing": 1,
+      "step": "response",
+      "error": "content",
+      "message": "01f55b8f889ba9d1f8245d2d8bda07b7b8af12057bf3c82bfc2d114fe343373fb521aee751eb3f6217234870e18cee592a741013fbf08e7c165c8f095fef060c81e4ab028006febbe8116c1d20649c95f755ceebfdd1b0602ce4e411cd7cec7f481dd5c9cc9de1fae8c0592002501f6b3f8cfb82cb2b0c4e826dbbd0866724803b3c6a6c69a94cb6118a5701fb2fdd15af3105610d2a8f8f44ff2762f23e44cb80380fd828be8867704863e78dd259c78646ebda49fa8a8ed7e4fb10ed5f9269ecfc566e454a7b6e53"
+    },
+    {
+      "name": "Another version",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "version",
+      "message": "02ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168ef8c6ccb755710cbdf7f279b312f5785cf0ad53cca9a7e129257d95dea215472efdd42f6e3e0faf8b85bb916900562ae674396a27f2c76e65d0040825ce5b8cae34c5b885bfe68f2138b34ab6fd4bae120d022ceec77cd5dcaf8569ea7475b720e6f53eae6c706bfea7c6997f40ca32dac69241162f940844ed"
+    },
+    {
+      "name": "Empty",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "length",
+      "message": ""
+    },
+    {
+      "name": "Shorter than any, and of another key",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "length",
+      "message": "01d1806ac0e52e6c279c534b7af263b7a67c3d123d953de83ef88d3f431defdf24c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168e0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "Longer than any",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "length",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168ef8c6ccb755710cbdf7f279b312f5785cf0ad53cca9a7e129257d95dea215472efdd42f6e3e0faf8b85bb916900562ae674396a27f2c76e65d0040825ce5b8cae34c5b885bfe68f2138b34ab6fd4bae120d022ceec77cd5dcaf8569ea7475b720e6f53eae6c706bfea7c6997f40ca32dac69241162f940844ed00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "Another key than that of the code",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "shownKey",
+      "message": "01d1806ac0e52e6c279c534b7af263b7a67c3d123d953de83ef88d3f431defdf24c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168edf58ad84b9e23bb3e8e6707f0f2febadd020cbe9e872022f1ca62be21071538a94b34e42a171381a25f62df548f8eb57a4cb2d173bb05c8c664f42f2c6413a54314020d0fb8875fbaeace0379c3d27b663a078ff4926b8cc6dc9c96ec16b8c33a9b1b65dbb8ee7263f868a188fd34fe6961386f0232b59894a"
+    },
+    {
+      "name": "The same, committed to",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "shownKey",
+      "message": "01d1806ac0e52e6c279c534b7af263b7a67c3d123d953de83ef88d3f431defdf24c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168edf58ad84b9e23bb3e8e6707f0f2febadd020cbe9e872022f1ca62be21071538a94b34e42a171381a25f62df548f8eb57a4cb2d173bb05c8c664f42f2c6413a54314020d0fb8875fbaeace0379c3d27b663a078ff4926b8cc6dc9c96ec16b8c33a9b1b65dbb8ee7263f003f4998f4b23c15833b2500aa977488",
+      "commitment": "01327a325be02ca4ae61f110b418d540318aac085faf9cc397a0347aa2d093ff6d"
+    },
+    {
+      "name": "A key that gives zero",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "shownKey",
+      "message": "010000000000000000000000000000000000000000000000000000000000000000c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168ef8c6ccb755710cbdf7f279b312f5785cf0ad53cca9a7e129257d95dea215472efdd42f6e3e0faf8b85bb916900562ae674396a27f2c76e65d0040825ce5b8cae34c5b885bfe68f2138b34ab6fd4bae120d022ceec77cd5dcaf8569ea7475b720e6f53eae6c706bfea7c6997f40ca32dac69241162f940844ed"
+    },
+    {
+      "name": "Changed",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "decryption",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168ef8c6ccb755710cbdf7f279b312f5785cf0ad53cca9a7e129257d95dea215472efdd42f6e3e0faf8b85bb916900562ae674396a27f2c76e65d0040825ce5b8cae34c5b885bfe68f2138b34ab6fd4bae120d022ceec77cd5dcaf8569ea7475b720e6f53eae6c706bfea7c6997f40ca32dac69241162f940844ec"
+    },
+    {
+      "name": "Cut by one byte",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "decryption",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168ef8c6ccb755710cbdf7f279b312f5785cf0ad53cca9a7e129257d95dea215472efdd42f6e3e0faf8b85bb916900562ae674396a27f2c76e65d0040825ce5b8cae34c5b885bfe68f2138b34ab6fd4bae120d022ceec77cd5dcaf8569ea7475b720e6f53eae6c706bfea7c6997f40ca32dac69241162f940844"
+    },
+    {
+      "name": "After another response",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "decryption",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168ef8c6ccb755710cbdf7f279b312f5785cf0ad53cca9a7e129257d95dea215472efdd42f6e3e0faf8b85bb916900562ae674396a27f2c76e65d0040825ce5b8cae34c5b885bfe68f2138b34ab6fd4bae120d022ceec77cd5dcaf8569ea7475b720e6f53eae6c706bfea777f0ee3922dc9724543e67790a6f65e2"
+    },
+    {
+      "name": "With another secret than that of the code",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "decryption",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168ef5d59a894994be9fc49756acb7dbcfed297f702975a1ae12d5cadc82e1c7cb1255a6c9625a8d56fac054b4b5099a80f6425a493daf3a9ed9991886dae9bb9f82f8a40262ced3995ff0d2d18252c1e6207723a56427458d6b0877a6308cb92cbac4aa34cbebf0c1eac9200a72f4d454a24f3921195f915c6786"
+    },
+    {
+      "name": "In another mailbox",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "decryption",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168ef8c6ccb755710cbdf7f279b312f5785cf0ad53cca9a7e129257d95dea215472efdd42f6e3e0faf8b85bb916900562ae674396a27f2c76e65d0040825ce5b8cae34c5b885bfe68f2138b34ab6fd4bae120d022ceec77cd5dcaf8569ea7475b720e6f53eae6c706bfea79aaa15aa74ae245033880c91f77b9625"
+    },
+    {
+      "name": "In the other case, in a mailbox of the same identifier",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "decryption",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168ef8c6ccb755710cbdf7f279b312f5785cf0ad53cca9a7e129257d95dea215472efdd42f6e3e0faf8b85bb916900562ae674396a27f2c76e65d0040825ce5b8cae34c5b885bfe68f2138b34ab6fd4bae120d022ceec77cd5dcaf8569ea7475b720e6f53eae6c706bfea7154c0798fd48ca3e75441ff3f1ee912d"
+    },
+    {
+      "name": "The storage changed the commitment",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "decryption",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168ef8c6ccb755710cbdf7f279b312f5785cf0ad53cca9a7e129257d95dea215472efdd42f6e3e0faf8b85bb916900562ae674396a27f2c76e65d0040825ce5b8cae34c5b885bfe68f2138b34ab6fd4bae120d022ceec77cd5dcaf8569ea7475b720e6f53eae6c706bfea7c6997f40ca32dac69241162f940844ed",
+      "commitment": "014af1fbded4d690b451a126f1c4a9fbed58fca149f3510a12ff39b5e8f10699c5"
+    },
+    {
+      "name": "Another device than the one committed to",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "commitment",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168e11c57a666d6597b3bb9ce0bcba9f9da4f0ad53cca9a7e129257d95dea215472efdd42f6e3e0faf8b85bb916900562ae674396a27f2c76e65d0040825ce5b8cae34c5b885bfe68f2138b34ab6fd4bae120d022ceec77cd5dcaf8569ea7475b720e6f53eae6c706bfea76adf718057a9c9598530c16a6f7e1259"
+    },
+    {
+      "name": "Another name than the one committed to",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "commitment",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168ef8c6ccb755710cbdf7f279b312f5785cf0ad53cca9a7e129257d95dea215472efdd42f6e3e0faf8b85bb916900562ae674396a27f2c76e65d0040825ce5b8cae34c5b885bfe68f2138b34ab6fd4bae120d0e2c7b6e17771bbb9f69ed75bbcee3a70a65e9e6044aed299b8c16bd"
+    },
+    {
+      "name": "Committed to in the other case",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "commitment",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168ef8c6ccb755710cbdf7f279b312f5785cf0ad53cca9a7e129257d95dea215472efdd42f6e3e0faf8b85bb916900562ae674396a27f2c76e65d0040825ce5b8cae34c5b885bfe68f2138b34ab6fd4bae120d022ceec77cd5dcaf8569ea7475b720e6f53eae6c706bfea7cb21fb9065f5516bfaa84edeb1382a8b",
+      "commitment": "013e2e91838ae78e11f0eacc8723ad2b2a654768ab8813095293041ca4cd198c28"
+    },
+    {
+      "name": "The identifier of the recovery keys",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "content",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168e2878aa8b3f7347d4ccd5773be4af4f7df0ad53cca9a7e129257d95dea215472efdd42f6e3e0faf8b85bb916900562ae674396a27f2c76e65d0040825ce5b8cae34c5b885bfe68f2138b34ab6fd4bae120d022ceec77cd5dcaf8569ea7475b720e6f53eae6c706bfea7ff8ef418c41c7d30b2f0b1fc90f4ebf9",
+      "commitment": "01207204f04b17e51aec85a2b8879a13e1aca01f2d13c1ec84e5f5a108ae5d7acf"
+    },
+    {
+      "name": "An X25519 key of low order",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "content",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168ef8c6ccb755710cbdf7f279b312f5785c3e562ac32b6e5dedecbe98ec6b7ebfae6229b663f9feead0ceb86e2d844c4ab474396a27f2c76e65d0040825ce5b8cae34c5b885bfe68f2138b34ab6fd4bae120d022ceec77cd5dcaf8569ea7475b720e6f53eae6c706bfea799bb6c45d53d10225aad67a57401822d",
+      "commitment": "019929f2aafc4eff2c666ef1b51227bf5f03acebf41fa01a624b3bcf3aed8a1c8f"
+    },
+    {
+      "name": "Without a name",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "content",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168ef8c6ccb755710cbdf7f279b312f5785cf0ad53cca9a7e129257d95dea215472efdd42f6e3e0faf8b85bb916900562ae674396a27f2c76e65d0040825ce5b8cae34c5b885bfe68f2138b34ab6fd4bae120d0c782a0f7e7207b084624eebd160b1dafdb5f7234b8d8e53918f",
+      "commitment": "011c9c97e2d47c07dce9d840f6a5470b2878f47459fe17f2cdb13c8834e6f56daf"
+    },
+    {
+      "name": "One byte left",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "content",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168ef8c6ccb755710cbdf7f279b312f5785cf0ad53cca9a7e129257d95dea215472efdd42f6e3e0faf8b85bb916900562ae674396a27f2c76e65d0040825ce5b8cae34c5b885bfe68f2138b34ab6fd4bae120d022ceec77cd5dcaf8569ea7475b720e6f53eae6c706bfea74ba91aa972bec6591de849006abdd3978c",
+      "commitment": "011d8cf56855aa78544fa61ca63b4fd93424e5a73a1d191e79aa133efdc81aa751"
+    },
+    {
+      "name": "The identifier of a device already there",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "known",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168ef8c6ccb755710cbdf7f279b312f5785cf0ad53cca9a7e129257d95dea215472efdd42f6e3e0faf8b85bb916900562ae674396a27f2c76e65d0040825ce5b8cae34c5b885bfe68f2138b34ab6fd4bae120d022ceec77cd5dcaf8569ea7475b720e6f53eae6c706bfea7c6997f40ca32dac69241162f940844ed",
+      "commitment": "01f673e59168f057cc9f92e1c320b7f07521878e6e12f2727a156050ac850f6668",
+      "known": [
+        {
+          "id": "d0be663c6a024b693b270e88f65a3721",
+          "name": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+          "platform": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "x25519": "3834798dfcd23b3a1f96ad616b4df6e60939a7d0d270e5f2ef83a0887b4cdd2a",
+          "ed25519": "c8cc5f2a6e0177b5efac2776242fcea62ec5a43b8c71409ae710dcc3bd11735f"
+        }
+      ]
+    },
+    {
+      "name": "The X25519 key of a device already there",
+      "pairing": 1,
+      "step": "reveal",
+      "error": "known",
+      "message": "01ae7bc6576ec469a75471aefe377633224a4f0834bd70a5280693dfc122f25716c33880d135ccfff7ce1fecd2e59d46fc49b67b68029e168ef8c6ccb755710cbdf7f279b312f5785cf0ad53cca9a7e129257d95dea215472efdd42f6e3e0faf8b85bb916900562ae674396a27f2c76e65d0040825ce5b8cae34c5b885bfe68f2138b34ab6fd4bae120d022ceec77cd5dcaf8569ea7475b720e6f53eae6c706bfea7c6997f40ca32dac69241162f940844ed",
+      "commitment": "01f673e59168f057cc9f92e1c320b7f07521878e6e12f2727a156050ac850f6668",
+      "known": [
+        {
+          "id": "b09c00de19a37d6b46fd0d012de3e05e",
+          "name": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+          "platform": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "x25519": "cefb790f82c9bcc4c9c30d32c96bf8809ffd990dc7f1455b4b03ff44841a6052",
+          "ed25519": "c8cc5f2a6e0177b5efac2776242fcea62ec5a43b8c71409ae710dcc3bd11735f"
+        }
+      ]
+    }
+  ],
+  "inTheMiddle": [
+    {
+      "name": "Over the local network",
+      "pairing": 0,
+      "link": "QORVEL:AQK6m3-ISvwAb5h2wEIkbDZWcdLrBN2o7AURdbVT-C2SOh_lDuz1I2TUZHfzAGy8h5-hEsCoAUI",
+      "lan": "01bcafaee61eae2932eae410857c4c174e4e3666df34879d9e22f406019f596e59c3b04b4025fb48b06631c1e738338b28bcbf01e0947956a0fb79e72d3b893aacaa0825a3cffc0254e960278ef15f915974b04a973b4e11eed52784c5714d7ee5c47efb2aee9158126abae08890ec2657a8f55b",
+      "toHost": [
+        "0186311b18cfcb50ced31b3451bd6d7f9fcb933928f10d1c9e8f57edd7b72382c6",
+        "01ba9b7f884afc006f9876c042246c365671d2eb04dda8ec051175b553f82d923ac70b6b2332f97e7798e57d80a4d490805c86714b65ed93ef63a7e8a73fcfb675ded2a298feb8d65e105eb4aee56c6997e6b937f222f5cdea7a825ff98e2b6b2f554afb803e14523367607c9afbd961497f1efc52b3f4dc9076b8e6a161872020307fc791b05f1ba4cd8ba3c6e5d3f238fafab4e17a251b3d510a3032bfca326b6fa6b1adc4929bb05d55a2f3b7fd047814"
+      ],
+      "toGuest": "0195e455ebb2de4c3b8cf55a16c98f9de494c9588f7ce3854c8a4ab6c8ba834646ae401fbf6e9a36de1fd31cb4df726612c77d3993694ca5031441b88c826fd2f4c15b26fc08214e8635af0d5d578bace2dc06abc6131c5aaad42b07ec8d534478577b5003db86b180f428c4b57066aeb28bc15ebdbd804c5a8ddf6e11391fe7fd40b0723d4389632252b15744d48e1abf50eaf118385b271cc8e7ba1d17de987e25da76d23d67ac2a2cc4a0e3d09b650f8f42db0041160bd78fd28547e3eb73cd4e27c595e133d91a",
+      "hostCode": "866172",
+      "guestCode": "392697"
+    },
+    {
+      "name": "The address typed",
+      "pairing": 1,
+      "link": "QORVEL:AQK6m3-ISvwAb5h2wEIkbDZWcdLrBN2o7AURdbVT-C2SOh_lDuz1I2TUZHfzAGy8h5-hEsCoAUI",
+      "toHost": [
+        "0102a987ef950f2656633c459635dc53c07d75be6fc7594ca1c56be2fadfb2fb1a",
+        "01ba9b7f884afc006f9876c042246c365671d2eb04dda8ec051175b553f82d923ac70b6b2332f97e7798e57d80a4d490805c86714b65ed93ef941e0aabd17f395d52c1b661792880d9ea84612a5665a6afa1d18e58b0079d072920478b1a2e827a0791e7f01394536665ffdfa6e22ec529685753e8a5f51f1f02798a8077295814839b795464de32da3b6889b48b0a30cdafa60da1757927f423d8336cf313ab4b3534ad814e49fb86347f7996c20f11ae3e"
+      ],
+      "toGuest": "0195e455ebb2de4c3b8cf55a16c98f9de494c9588f7ce3854cbfceac84a97dd09281adbfc00da9a922b556a9421208fd965a6cadeb263694632d9d91816ad6498b701e1aa54bfb07fd3bb7b01b94b1411dc747e61a279807b4a834c121945b5665c7bbdb43efd9dde281b4c9f838dede449ee2a60423a44e02af835dc0c52b6e2f6b9962bc5456fd773c8dc434712ac6459dff1d63a00411bd29f66c27a232e20dcf6fef6b76ec594b1eb7210c6dafbcb9999085eaf51a3ce9695bc496ec0e6a5a8721fb2d1d6859ef",
+      "hostCode": "553359",
+      "guestCode": "148067"
+    }
+  ]
+}
