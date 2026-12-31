@@ -1,0 +1,33 @@
+-- qorvel:profile-scoped
+-- The movies each profile saw to their end. One it watches again stays one it saw.
+CREATE TABLE movie_seen (
+    profile_id TEXT NOT NULL REFERENCES profile(id),
+    source_id TEXT NOT NULL REFERENCES source(id),
+    movie_key TEXT NOT NULL,
+    -- In milliseconds UTC.
+    seen_at INTEGER NOT NULL,
+    PRIMARY KEY (profile_id, source_id, movie_key)
+) WITHOUT ROWID;
+
+-- INSERT OR REPLACE: no UPSERT on Android 7 (SQLite 3.9).
+write:
+INSERT OR REPLACE INTO movie_seen (profile_id, source_id, movie_key, seen_at) VALUES (?, ?, ?, ?);
+
+selectBySource:
+SELECT movie_key, seen_at FROM movie_seen WHERE profile_id = ? AND source_id = ?;
+
+selectOne:
+SELECT seen_at FROM movie_seen WHERE profile_id = ? AND source_id = ? AND movie_key = ?;
+
+selectByProfile:
+SELECT * FROM movie_seen WHERE profile_id = ?;
+
+deleteOne:
+DELETE FROM movie_seen WHERE profile_id = ? AND source_id = ? AND movie_key = ?;
+
+-- Of every profile.
+deleteBySource:
+DELETE FROM movie_seen WHERE source_id = ? AND profile_id IN (SELECT id FROM profile);
+
+deleteByProfile:
+DELETE FROM movie_seen WHERE profile_id = ?;

@@ -1,0 +1,6 @@
+-- Row values need SQLite 3.15; SQLDelight compiles this form.
+CREATE TABLE sample (a INTEGER NOT NULL, b INTEGER NOT NULL);
+
+selectPairs:
+SELECT * FROM sample
+WHERE (a, b) IN (SELECT a, b FROM sample WHERE a > 0);
