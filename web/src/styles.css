@@ -1,0 +1,1964 @@
+/* The app's own font files, compressed as WOFF2; licence in public/licences. */
+@font-face {
+  font-family: Archivo;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/archivo_regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: Archivo;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./fonts/archivo_bold.woff2') format('woff2');
+}
+@font-face {
+  font-family: Archivo;
+  font-weight: 800;
+  font-display: swap;
+  src: url('./fonts/archivo_extrabold.woff2') format('woff2');
+}
+
+:root {
+  color-scheme: dark;
+  --bg: #0b1524;
+  --sf: #0f1d31;
+  --sf2: #16263d;
+  --ln: #24344b;
+  --ln2: #2c3d55;
+  /* The edge of a field: 3 to 1 at least with what is on both sides. */
+  --edge: #5f7390;
+  --ac: #d9a441;
+  --on-ac: #0b1524;
+  --tx: #f3ead7;
+  --tx2: #a3b1c4;
+  --danger: #ff8a7a;
+  /* The sign keeps its brass whatever the accent. */
+  --sign: #d9a441;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f6f1e6;
+  --sf: #ffffff;
+  --sf2: #efe7d6;
+  --ln: #ddd2bd;
+  --ln2: #cbbd9f;
+  --edge: #8c7d5e;
+  --ac: #8a5f12;
+  --on-ac: #ffffff;
+  --tx: #182132;
+  --tx2: #4e5a72;
+  --danger: #b3261e;
+  --sign: #a87a26;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--tx);
+  font: 400 1rem/1.5 Archivo, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+h1,
+h2 {
+  font-weight: 800;
+  line-height: 1.15;
+}
+:focus-visible {
+  outline: 3px solid var(--tx);
+  outline-offset: 2px;
+}
+
+button,
+input,
+select,
+textarea {
+  color: inherit;
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+[hidden] {
+  display: none !important;
+}
+/* For whoever hears the page: the others see it otherwise. */
+.heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* The page is as high as what the keyboard leaves; only the middle scrolls. */
+.app {
+  --side: max(14px, (100% - 640px) / 2);
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
+.top {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  min-height: 61px;
+  padding: 6px var(--side);
+  border-bottom: 1px solid var(--ln);
+}
+.top h1 {
+  flex: 1 1 7rem;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.top h1:focus {
+  outline: none;
+}
+/* The profile that the page is of. */
+.who {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 48px;
+  max-width: 100%;
+  margin: 0;
+  color: var(--tx);
+  font-weight: 700;
+  line-height: 1.2;
+}
+.who span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+button.who {
+  padding: 4px 8px 4px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 24px;
+  background: transparent;
+  text-align: left;
+}
+.who .icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+main {
+  flex: 1;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  padding: 12px var(--side) 20px;
+}
+main h2 {
+  margin: 20px 2px 6px;
+  color: var(--tx2);
+  font-size: 0.875rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.hint {
+  margin: 12px 2px;
+  color: var(--tx2);
+  font-size: 0.875rem;
+}
+
+.icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.round {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  background: transparent;
+  color: var(--tx);
+}
+.top .round {
+  margin-left: -10px;
+}
+.brand {
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+.brand circle {
+  fill: none;
+  stroke: var(--ln2);
+  stroke-width: 7;
+}
+.brand .arc {
+  stroke: var(--sign);
+  stroke-linecap: round;
+}
+.brand .sign {
+  fill: var(--sign);
+}
+
+nav {
+  display: flex;
+  flex: none;
+  padding: 0 calc(var(--side) - 14px) max(4px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--ln);
+  background: var(--sf);
+}
+nav a {
+  display: grid;
+  flex: 1;
+  align-content: center;
+  justify-items: center;
+  min-width: 0;
+  min-height: 64px;
+  padding: 4px 0;
+  color: var(--tx2);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+nav .icon {
+  box-sizing: content-box;
+  padding: 0 12px;
+  border-radius: 12px;
+}
+nav span {
+  max-width: 100%;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+nav a[aria-current] {
+  color: var(--ac);
+}
+nav a[aria-current] .icon {
+  background: var(--sf2);
+}
+
+.search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 8px calc(var(--side) - 4px);
+  border-top: 1px solid var(--ln);
+  background: var(--sf);
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  padding: 0 18px;
+  border: 2px solid var(--ac);
+  border-radius: 26px;
+  background: var(--bg);
+  appearance: none;
+}
+.search input::placeholder {
+  color: var(--tx2);
+  opacity: 1;
+}
+.search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.toast {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  margin: 8px calc(var(--side) - 2px);
+  padding: 4px 6px 4px 14px;
+  border-radius: 14px;
+  background: var(--tx);
+  color: var(--bg);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+.toast span {
+  flex: 1;
+}
+.toast button {
+  min-height: 48px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.toast button:focus-visible {
+  outline-color: var(--bg);
+  outline-offset: -4px;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 10px;
+}
+.tile {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  min-height: 96px;
+  padding: 8px;
+  border: 1px solid var(--ln2);
+  border-radius: 16px;
+  background: var(--sf);
+  color: var(--tx);
+  overflow-wrap: anywhere;
+  text-align: center;
+  text-decoration: none;
+}
+.tile .icon {
+  color: var(--ac);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 4px 4px 4px 8px;
+  border-bottom: 1px solid var(--ln);
+  color: var(--tx);
+  text-decoration: none;
+}
+button.row {
+  width: 100%;
+  border-width: 0 0 1px;
+  background: transparent;
+  text-align: left;
+}
+.row span {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.row small {
+  color: var(--tx2);
+  font-size: 0.875rem;
+}
+.row .icon {
+  flex: none;
+  color: var(--tx2);
+}
+
+/* The channels: a line has one height for one size of text, and so has a heading, for the page to know the place of those it does not draw. */
+.channels {
+  position: relative;
+  container-type: inline-size;
+}
+/* It stays while the list goes by. */
+.list-head {
+  position: sticky;
+  z-index: 1;
+  top: -12px;
+  margin: 0 -14px;
+  padding: 10px 14px 8px;
+  border-bottom: 1px solid var(--ln);
+  background: var(--bg);
+}
+.jumps {
+  display: flex;
+  gap: 6px;
+  margin: 8px -14px 0;
+  overflow-x: auto;
+  padding: 0 14px;
+  scroll-padding: 0 14px;
+  scrollbar-width: none;
+}
+.jumps button {
+  flex: none;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--ln2);
+  border-radius: 24px;
+  background: var(--sf);
+}
+.jumps button:focus-visible {
+  outline-offset: -3px;
+}
+.list-head > .jumps:first-child {
+  margin-top: 0;
+}
+/* A mouse has no other way to the last ones. */
+@media (pointer: fine) {
+  .jumps {
+    padding-bottom: 6px;
+    scrollbar-width: thin;
+  }
+}
+
+.channels:focus-visible {
+  outline-offset: -3px;
+}
+.channels section {
+  position: absolute;
+  right: 0;
+  left: 0;
+}
+.channels .heading {
+  display: flex;
+  align-items: center;
+  height: 3rem;
+  padding-right: 4px;
+}
+/* As high as its line, for whoever goes to it to see all of that. */
+.channels h2 {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding: 0 4px;
+  color: var(--ac);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.channels h2:focus {
+  outline: none;
+}
+.more {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+}
+.more .icon {
+  color: var(--tx2);
+}
+.more:focus-visible {
+  outline-offset: -3px;
+}
+.handle {
+  display: none;
+  flex: none;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.handle .icon {
+  color: var(--tx2);
+}
+.handle + .more {
+  margin-left: -10px;
+}
+/* In a narrower list, or with larger texts, the name needs the room: the menu moves too. */
+@container (min-width: 20rem) {
+  .handle {
+    display: grid;
+  }
+}
+.channels li[aria-current] {
+  position: relative;
+}
+/* What is being moved. */
+.channels [aria-current] {
+  border-radius: 12px;
+  outline: 2px solid var(--ac);
+  outline-offset: -2px;
+  background: var(--sf2);
+}
+.move p {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+  font-weight: 700;
+}
+.move div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.move button {
+  display: grid;
+  flex: 1 1 auto;
+  place-items: center;
+  width: auto;
+  min-width: 56px;
+}
+/* Over the foot of the list, wherever it is scrolled to. */
+.told,
+.list-foot {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+}
+/* Down to the edge, over what `main` leaves there. */
+.list-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  bottom: -20px;
+  margin-bottom: -20px;
+}
+.list-foot .told {
+  position: static;
+}
+.list-foot .told:last-child .toast {
+  margin-bottom: 28px;
+}
+/* What can be done, side by side as long as there is the room. */
+.does {
+  display: flex;
+  flex-wrap: wrap;
+}
+.does button {
+  display: grid;
+  flex: 1 1 auto;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  min-width: min(100%, 4.5rem);
+  min-height: 56px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+.does button:focus-visible {
+  outline-offset: -3px;
+}
+.does span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.thumb,
+.selection {
+  margin: 0 -14px;
+  border-top: 1px solid var(--ln);
+  background: var(--bg);
+}
+.selection {
+  border-top: 2px solid var(--ac);
+  background: var(--sf2);
+}
+.selection p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0;
+  padding-left: 14px;
+  border-bottom: 1px solid var(--ln);
+}
+.selection p b {
+  flex: 1 1 6rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The list asks for something to be touched, or ticked. */
+.pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0 -14px;
+  padding-left: 14px;
+  border-top: 2px solid var(--ac);
+  background: var(--sf2);
+}
+.pick p {
+  flex: 1 1 12rem;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+.pick button,
+.selection p button:not(.round) {
+  min-height: 48px;
+  padding: 0 14px;
+  border: 0;
+  background: transparent;
+  color: var(--ac);
+  font-weight: 700;
+}
+.pick button:focus-visible,
+.selection p button:not(.round):focus-visible {
+  outline-offset: -3px;
+}
+
+/* The list: a page of groups, then one for each of them. What is at the foot stays there, however few they are. */
+main:has(> .list-foot :is(.does, .pick)) {
+  display: flex;
+  flex-direction: column;
+}
+main:has(> .list-foot :is(.does, .pick)) > * {
+  flex: none;
+}
+main > .list-foot:has(.does, .pick) {
+  margin-top: auto;
+}
+/* What is ticked takes the place of the way to the other screens, and so does what is typed where there is no height for both. */
+@media not (min-width: 56.25em) {
+  .app:has(.selection) > nav {
+    display: none;
+  }
+  .selection .does {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+@media (max-height: 30rem) {
+  .app:has(.list-head:not([hidden]) .find) > nav {
+    display: none;
+  }
+}
+.groups,
+.lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lines .row,
+.groups .row {
+  gap: 0;
+  padding: 0;
+}
+.lines .row {
+  height: 3.75rem;
+}
+.open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  gap: 10px;
+  min-width: 0;
+  min-height: 3.5rem;
+  padding: 0 8px 0 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  text-decoration: none;
+}
+.open:focus-visible {
+  outline-offset: -3px;
+}
+.groups b {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.eye,
+.groups .no-eye {
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+}
+.groups .no-eye {
+  margin-right: -6px;
+}
+@media (max-width: 17rem) {
+  .groups .no-eye,
+  .groups .open svg {
+    display: none;
+  }
+}
+.eye {
+  display: grid;
+  place-items: center;
+  margin-right: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--tx2);
+}
+.eye[data-off] {
+  color: var(--ac);
+}
+.eye:focus-visible {
+  outline-offset: -3px;
+}
+.lines [data-off] :is(b, i) {
+  color: var(--tx2);
+}
+:is(.groups, .lines) .no-box {
+  flex: none;
+  width: 3rem;
+}
+.lines .row span {
+  gap: 2px;
+}
+.lines .row small {
+  overflow: hidden;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lines .row b {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.lines [data-ticked] {
+  background: var(--sf2);
+}
+.lines [data-ticked] i {
+  background: var(--bg);
+}
+.star {
+  width: 0.9em;
+  height: 0.9em;
+  margin-left: 0.35em;
+  fill: var(--ac);
+  vertical-align: -0.05em;
+}
+.cap {
+  display: flex;
+  align-items: center;
+  min-height: 3rem;
+  color: var(--tx2);
+}
+.cap label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.cap .more {
+  margin-left: auto;
+}
+.find {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.find input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--edge);
+  border-radius: 24px;
+  background: var(--sf2);
+  appearance: none;
+}
+.find input::placeholder {
+  color: var(--tx2);
+  opacity: 1;
+}
+.find input::-webkit-search-cancel-button {
+  display: none;
+}
+.filters button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0 14px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.filters b {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.filters small,
+.every small {
+  color: var(--tx2);
+}
+.filters [aria-pressed='true'] {
+  background: var(--sf2);
+  color: var(--ac);
+}
+.filters button:focus-visible,
+.every:focus-visible {
+  outline-offset: -3px;
+}
+.every {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--ln);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.every b {
+  flex: 1;
+  min-width: 0;
+}
+.orders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+}
+.orders button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--tx2);
+}
+.orders .icon {
+  width: 20px;
+  height: 20px;
+}
+.sheet h3 {
+  margin: 16px 6px 4px;
+  color: var(--tx2);
+  font-size: 1rem;
+}
+/* With the room for them, the groups stay on the left while the channels go by. As in wide.ts. */
+@media (min-width: 56.25em) {
+  main:has(> .two) {
+    container-type: size;
+    padding: 0;
+  }
+  .app:has(.two) > .top {
+    padding-inline: 14px;
+  }
+  .two {
+    display: grid;
+    grid-template-columns: 20rem minmax(0, 1fr);
+    min-height: 100%;
+  }
+  .side {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100cqh;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    border-right: 1px solid var(--ln);
+  }
+  .side > :is(.find, .orders) {
+    padding: 8px 10px 0;
+  }
+  .side .row {
+    min-height: 3rem;
+  }
+  .side .open {
+    min-height: 3rem;
+  }
+  .side .open .icon {
+    display: none;
+  }
+  .side [aria-current] {
+    background: var(--sf2);
+  }
+  .side [aria-current] b {
+    color: var(--ac);
+  }
+  .right {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0 14px;
+  }
+  .right > [role='status']:not(:empty) {
+    padding-top: 12px;
+  }
+  .right > .list-foot {
+    bottom: 0;
+    margin-top: auto;
+    margin-bottom: 0;
+  }
+  .right .told .toast {
+    margin-bottom: 14px;
+  }
+  .right .selection {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .right .selection p {
+    flex: 1 0 auto;
+    border: 0;
+  }
+  .right .does button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 14px;
+    font-size: 0.9375rem;
+  }
+}
+input[type='checkbox'] {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  margin: 0 6px 0 -6px;
+  appearance: none;
+  border-radius: 12px;
+  cursor: pointer;
+}
+input[type='checkbox']:focus-visible {
+  outline-offset: -3px;
+}
+input[type='checkbox']::before,
+input[type='checkbox']:checked::after {
+  grid-area: 1 / 1;
+  content: '';
+}
+input[type='checkbox']::before {
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid var(--edge);
+  border-radius: 6px;
+}
+input[type='checkbox']:is(:checked, :indeterminate)::before {
+  border-color: var(--ac);
+  background: var(--ac);
+}
+input[type='checkbox']:indeterminate::after {
+  grid-area: 1 / 1;
+  width: 0.75rem;
+  height: 3px;
+  background: var(--on-ac);
+  content: '';
+}
+input[type='checkbox']:checked:not(:indeterminate)::after {
+  width: 0.5rem;
+  height: 0.875rem;
+  margin-top: -0.2rem;
+  border: solid var(--on-ac);
+  border-width: 0 3px 3px 0;
+  transform: rotate(45deg);
+}
+.told .toast {
+  margin: 8px 0;
+}
+.told .toast span {
+  flex: 1 1 8rem;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.channels ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.channels .row {
+  height: 3.75rem;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.channels .row b,
+.channels .row small {
+  overflow: hidden;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Two lines of it, and what is under it, are no higher than the line of the channel. */
+.channels .row span {
+  gap: 2px;
+}
+.channels .row b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.channels .hint {
+  margin: 0;
+  padding: 18px 8px;
+}
+.row i {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 10px;
+  background: var(--sf2);
+  font-size: 0.875rem;
+  font-style: normal;
+  font-weight: 700;
+}
+.card {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 10px;
+  padding: 14px;
+  border: 1px solid var(--ln);
+  border-radius: 16px;
+  background: var(--sf);
+}
+.card small {
+  color: var(--tx2);
+  font-size: 0.875rem;
+}
+.card .lost {
+  color: var(--danger);
+  font-weight: 700;
+}
+.card .primary,
+.card .secondary {
+  margin-top: 8px;
+}
+
+.segments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--ln2);
+  border-radius: 26px;
+  background: var(--sf);
+}
+.segments button {
+  flex: 1;
+  min-width: min-content;
+  min-height: 48px;
+  border: 0;
+  border-radius: 22px;
+  background: transparent;
+  font-weight: 700;
+}
+.segments button[aria-pressed='true'] {
+  background: var(--ac);
+  color: var(--on-ac);
+}
+
+.question {
+  margin: 8px 2px 10px;
+  color: inherit;
+  font-size: 1.125rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.question:focus {
+  outline: none;
+}
+
+/* What the search leads to: its name whole, whatever its length. */
+.found {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.found .row span {
+  overflow-wrap: anywhere;
+}
+main h2:focus {
+  outline: none;
+}
+/* Where the search led: it fades, the page being then as it always is. */
+.at {
+  animation: at 3s ease-in;
+}
+@keyframes at {
+  from {
+    background: var(--sf2);
+    box-shadow: inset 4px 0 var(--ac);
+  }
+}
+
+/* What was hidden: its name whole, whatever its length. */
+.hidden {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hidden .row {
+  flex-wrap: wrap;
+  padding: 6px 4px 6px 8px;
+}
+.hidden .row span {
+  flex: 1 1 8rem;
+  overflow-wrap: anywhere;
+}
+.hidden button {
+  max-width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--ln2);
+  border-radius: 24px;
+  background: var(--sf);
+  font-weight: 700;
+}
+
+/* A choice among a few: one full-width line each, the current one ticked. */
+.menu {
+  display: grid;
+}
+.menu :is(a, button) {
+  min-height: 52px;
+  padding: 0 6px;
+  border: 0;
+  border-bottom: 1px solid var(--ln);
+  background: transparent;
+  text-align: left;
+}
+.menu a {
+  display: grid;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+}
+.menu button[aria-pressed='true'] {
+  color: var(--ac);
+  font-weight: 700;
+}
+.menu button[aria-pressed='true']::after {
+  content: ' ✓';
+  content: ' ✓' / '';
+}
+
+/* What explains a choice is under it, the mark beside them both. */
+.menu button:has(small) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  align-content: center;
+  padding-block: 8px;
+}
+.menu button:has(small)::after {
+  grid-area: 1 / 2 / span 2;
+}
+.menu small {
+  grid-area: 2 / 1;
+  color: var(--tx2);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+/* Told by more than its colour: the knob is at one end or at the other. */
+.switch::after {
+  flex: none;
+  width: 3rem;
+  height: 1.75rem;
+  border: 2px solid var(--edge);
+  border-radius: 1rem;
+  background: radial-gradient(circle at 0.75rem 50%, var(--edge) 0.5rem, transparent 0.55rem);
+  content: '';
+}
+.switch[aria-checked='true']::after {
+  border-color: var(--ac);
+  background: radial-gradient(circle at calc(100% - 0.75rem) 50%, var(--on-ac) 0.5rem, transparent 0.55rem) var(--ac);
+}
+
+/* The colours of the TV, whatever those of the page. */
+.colours {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px 8px;
+}
+.colours :is(b, label) {
+  overflow-wrap: anywhere;
+  font-weight: 700;
+}
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.backgrounds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 6px;
+}
+.swatches button {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 24px;
+  background: var(--swatch) content-box;
+}
+.swatches button[aria-pressed='true'] {
+  padding: 4px;
+  border-color: var(--tx);
+}
+.colours input {
+  width: 100%;
+  height: 48px;
+  margin: 0;
+  border-radius: 12px;
+  accent-color: var(--swatch);
+}
+.colours input.chosen {
+  background: var(--sf2);
+}
+.backgrounds button {
+  min-height: 52px;
+  padding: 0 16px;
+  border: 2px solid var(--edge);
+  border-radius: 12px;
+  background: var(--swatch);
+  color: #f3ead7;
+  font-weight: 700;
+}
+.backgrounds button[aria-pressed='true'] {
+  border-color: var(--ac);
+}
+.backgrounds button[aria-pressed='true']::after {
+  content: ' ✓';
+  content: ' ✓' / '';
+}
+
+/* Over the page, at its bottom, where a thumb is. */
+.sheet {
+  width: min(100%, 480px);
+  max-width: none;
+  max-height: 85dvh;
+  margin: auto auto 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--ln2);
+  border-width: 1px 1px 0;
+  border-radius: 20px 20px 0 0;
+  background: var(--sf);
+  color: var(--tx);
+}
+.sheet::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+.sheet > div {
+  padding: 12px 18px max(18px, env(safe-area-inset-bottom));
+}
+.sheet .question,
+.sheet button {
+  overflow-wrap: anywhere;
+}
+.sheet .about {
+  margin: 0;
+  color: var(--tx2);
+  overflow-wrap: anywhere;
+}
+.sheet .secondary {
+  margin-top: 14px;
+}
+/* Its longest choice is whole, however narrow the phone. */
+.sheet .segments.engines button {
+  flex: 1 1 auto;
+  padding-inline: 6px;
+  overflow-wrap: break-word;
+}
+.sheet div + .about {
+  margin-top: 14px;
+}
+
+.hero {
+  padding-top: 28px;
+  text-align: center;
+}
+.hero h2 {
+  margin: 18px 0 8px;
+  color: inherit;
+  font-size: 1.5rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.hero p {
+  margin: 6px 0;
+  color: var(--tx2);
+}
+.finder {
+  position: relative;
+  width: min(220px, 100%);
+  aspect-ratio: 1;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #000;
+}
+.finder video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.finder i {
+  position: absolute;
+  inset: 14px;
+  border: 3px solid var(--sign);
+  border-radius: 14px;
+}
+.message {
+  /* What is told apart is on lines of its own. */
+  white-space: pre-line;
+  margin: 16px 2px;
+  text-align: center;
+}
+.message:focus {
+  outline: none;
+}
+.digits {
+  margin: 16px 0;
+  font-size: 3rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+.message ~ .secondary + .secondary {
+  margin-top: 10px;
+}
+.trust {
+  margin: 16px 2px;
+  color: var(--tx2);
+  font-size: 0.875rem;
+  text-align: center;
+}
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin: 12px 0;
+}
+.field label,
+.field small {
+  color: var(--tx2);
+  font-size: 0.875rem;
+}
+.field label {
+  font-weight: 700;
+}
+.field :is(input, select),
+.field textarea {
+  min-height: 52px;
+  padding: 0 14px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--sf);
+}
+.field textarea {
+  min-height: 9rem;
+  padding: 12px 14px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.field input::placeholder {
+  color: var(--tx2);
+  opacity: 1;
+}
+.field .primary {
+  margin-top: 8px;
+}
+/* The 24 words, one after the other. */
+.field > .secondary + .words {
+  margin-block-start: 16px;
+}
+.words:focus {
+  outline: none;
+}
+.words:focus-visible {
+  outline: 3px solid var(--tx);
+  outline-offset: 6px;
+  border-radius: 8px;
+}
+.words p {
+  margin: 6px 0;
+}
+.words .wrong:empty {
+  margin: 0;
+}
+.words .label {
+  margin: 0;
+  color: var(--tx2);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+.words .marks {
+  display: flex;
+  gap: 3px;
+  margin: 6px 0 10px;
+}
+.words .marks i {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--ln2);
+}
+.words .marks [data-is='given'] {
+  background: var(--ac);
+}
+.words .marks [data-is='next'] {
+  background: var(--tx);
+}
+/* What is looked at while a word is typed stays in sight together, over the keyboard of a phone. */
+.words .now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+  scroll-margin-block: 8px;
+}
+.words .now label {
+  color: var(--tx);
+  font-size: 1.125rem;
+}
+.words .now input {
+  width: 100%;
+  margin-top: 4px;
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-align: start;
+}
+/* Two lines of them, whatever the letters. */
+.words .found {
+  width: 100%;
+  min-height: 120px;
+  padding-block: 8px;
+}
+.words .found ul,
+.words .given {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.words .found li,
+.words .given button {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--sf2);
+  font-weight: 700;
+}
+.words .found li {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.words .found [aria-selected='true'] {
+  border-color: var(--ac);
+  background: var(--ac);
+  color: var(--on-ac);
+}
+.words .given {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr));
+  margin: 10px 0 14px;
+}
+.words .given button {
+  width: 100%;
+  text-align: start;
+}
+.words .given.refuted button {
+  border-color: var(--danger);
+}
+.words .ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0;
+}
+.words .ways .secondary {
+  flex: 1 1 11rem;
+  width: auto;
+  margin: 0;
+}
+/* Seen by nobody beside; and the browser has no password to keep. */
+.pin {
+  -webkit-text-security: disc;
+}
+/* What is told about what was just above. */
+.secondary + .card {
+  margin-top: 14px;
+}
+.held {
+  margin-bottom: 12px;
+}
+:is(.primary, .secondary).next {
+  margin-top: 10px;
+}
+.paper {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr));
+  gap: 8px 16px;
+  margin: 16px 0;
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--sf);
+  counter-reset: word;
+  font-weight: 700;
+  list-style: none;
+  /* On paper, and not in the clipboard. */
+  -webkit-user-select: none;
+  user-select: none;
+}
+.paper li {
+  counter-increment: word;
+}
+.paper li::before {
+  display: inline-block;
+  min-width: 2.2em;
+  color: var(--tx2);
+  content: counter(word) '.';
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+.ticks {
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.ticks label {
+  display: flex;
+  align-items: center;
+  min-height: 3.5rem;
+  cursor: pointer;
+}
+.ticks span {
+  min-width: 0;
+}
+.ticks label:has(:disabled) {
+  cursor: default;
+}
+.ticks input:disabled {
+  opacity: 0.45;
+}
+.ticks small {
+  display: block;
+  color: var(--tx2);
+  font-size: 0.875rem;
+}
+.ticks fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  min-width: 0;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+.ticks legend {
+  max-width: 100%;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+input[type='radio'] {
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  margin: 0 6px 0 -6px;
+  appearance: none;
+  border-radius: 50%;
+  background: radial-gradient(circle, transparent 0 0.625rem, var(--edge) 0.6875rem 0.75rem, transparent 0.8125rem);
+  cursor: pointer;
+}
+input[type='radio']:checked {
+  background: radial-gradient(circle, var(--ac) 0 0.375rem, transparent 0.4375rem 0.625rem, var(--ac) 0.6875rem 0.75rem, transparent 0.8125rem);
+}
+.ticks .lost {
+  color: var(--danger);
+  font-weight: 700;
+}
+.primary,
+.secondary {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 20px;
+  border: 2px solid var(--ac);
+  border-radius: 26px;
+  background: transparent;
+  font-weight: 700;
+}
+.primary {
+  background: var(--ac);
+  color: var(--on-ac);
+}
+
+.refused {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 48px 24px;
+  text-align: center;
+}
+.refused .brand {
+  width: 96px;
+  height: 96px;
+}
+.refused h1 {
+  margin: 18px 0 8px;
+  font-size: 1.5rem;
+}
+
+.vault {
+  width: 120px;
+  height: 120px;
+}
+.vault .shackle {
+  fill: none;
+  stroke: var(--sign);
+  stroke-width: 7;
+}
+/* How the vault is, in one line of the page. */
+.vault-line {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 4px 2px 8px;
+}
+.vault-line .vault {
+  width: 56px;
+  height: 56px;
+}
+.vault-line p {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.vault-line small {
+  color: var(--tx2);
+  font-size: 0.875rem;
+}
+.row strong {
+  color: var(--ac);
+  font-size: 0.9375rem;
+}
+/* Two answers, side by side as long as they have the room. */
+.pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pair button {
+  flex: 1 1 9rem;
+  width: auto;
+}
+.name {
+  overflow-wrap: anywhere;
+}
+a.primary,
+a.secondary {
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+}
+a.secondary {
+  color: var(--tx);
+}
+.wrong {
+  margin: 12px 2px;
+  color: var(--danger);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.wrong:empty {
+  margin: 0;
+}
+.field [aria-invalid] {
+  border-color: var(--danger);
+}
+.primary:disabled,
+.primary[aria-disabled],
+.secondary[aria-disabled] {
+  opacity: 0.6;
+}
+
+/* The settings of a device: each with what is said of it under it. */
+.setting {
+  border-bottom: 1px solid var(--ln);
+}
+.setting .row {
+  border-bottom: 0;
+}
+.row.device,
+.row:is(.source, .about) {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.row:is(.device, .source, .about) span {
+  overflow-wrap: anywhere;
+}
+main fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+main fieldset:disabled button {
+  cursor: default;
+}
+main h2[tabindex]:focus {
+  outline: none;
+}
+.reach {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  margin: 0;
+  padding: 0 4px 8px 8px;
+  color: var(--tx2);
+  font-size: 0.875rem;
+}
+p.reach {
+  display: block;
+  overflow-wrap: anywhere;
+}
+section.reach {
+  margin-top: 12px;
+  padding: 12px 4px;
+  border-top: 1px solid var(--ln);
+}
+.reach :is(b, span) {
+  display: block;
+}
+.reach b {
+  color: var(--tx);
+}
+/* What opens the sheet of a setting that is chosen on the page itself. */
+.beside {
+  position: relative;
+}
+.beside > .more {
+  position: absolute;
+  top: 6px;
+  right: 0;
+}
+.beside .switch {
+  padding-right: 3.25rem;
+}
+.beside > .switch ~ .more {
+  top: 50%;
+  transform: translateY(-50%);
+}
+.beside .colours > b {
+  padding-right: 3rem;
+}
+.reach p {
+  flex: 1 1 8rem;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.reach button {
+  max-width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--ln2);
+  border-radius: 24px;
+  background: var(--sf);
+  color: var(--tx);
+  font-weight: 700;
+}
+.secondary.lost {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.goes {
+  margin: 0;
+  padding-left: 1.4em;
+  overflow-wrap: anywhere;
+}
+.guests {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.guests li {
+  display: grid;
+  gap: 4px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--ln);
+}
+.standing,
+.row .standing {
+  color: var(--ac);
+}
+.segments .name {
+  padding: 0 12px;
+}
+
+/* Brought to the eye with the field above it, it is not against the edge. */
+.field .primary {
+  scroll-margin-bottom: 20px;
+}
+
+/* What each key of a remote does: the key, then its three presses, side by side as long as they have the room. */
+main fieldset:has(.remote) {
+  container-type: inline-size;
+}
+.jumps.screens [aria-pressed='true'] {
+  border-color: var(--ac);
+  background: var(--ac);
+  color: var(--on-ac);
+  font-weight: 700;
+}
+.remote {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--ln);
+}
+.remote.heads {
+  padding-top: 12px;
+  color: var(--tx2);
+  font-size: 0.875rem;
+}
+.remote button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 3rem;
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  line-height: 1.2;
+  text-align: left;
+}
+.remote button:focus-visible {
+  outline-offset: -2px;
+}
+.remote span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+.remote .key {
+  padding: 2px 0;
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+.remote .key i {
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+}
+.remote .press,
+.legend .press {
+  border: 1px solid var(--ln2);
+  font-size: 0.8125rem;
+}
+.press.set {
+  border: 2px solid var(--ac);
+  color: var(--ac);
+  font-weight: 700;
+}
+.press .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--tx2);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.legend .press {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 10px;
+}
+/* The key on a line of its own, over what it does. */
+@container (max-width: 19rem) {
+  .remote {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .remote .key {
+    grid-column: 1 / -1;
+  }
+  .remote.heads > :first-child {
+    display: none;
+  }
+}
+@container (max-width: 13rem) {
+  .remote {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .remote.heads {
+    display: none;
+  }
+}
+
+/* What is there, then what comes instead. */
+.changes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.changes li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--ln);
+  overflow-wrap: anywhere;
+}
+.changes s {
+  color: var(--tx2);
+}
+.changes strong {
+  color: var(--ac);
+}
+
+/* What each device would have of another. */
+.copied + .copied {
+  margin-top: 20px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ln);
+}
+.sheet .copied h3 {
+  color: inherit;
+}
+.copied h4 {
+  margin: 14px 0 0;
+  color: var(--tx2);
+  font-size: 0.8125rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}

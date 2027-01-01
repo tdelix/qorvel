@@ -1,0 +1,6 @@
+-- Carries profile_id but forgot the marker.
+CREATE TABLE reminder (
+    id TEXT NOT NULL PRIMARY KEY,
+    profile_id TEXT NOT NULL,
+    alarm_at INTEGER NOT NULL
+);
