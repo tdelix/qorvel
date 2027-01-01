@@ -1,0 +1,84 @@
+import kotlin.Boolean;
+
+-- A viewer profile. Group ordering is an
+-- overlay record (layout), not a column.
+-- pin_failures: the wrong PINs since the last right one; pin_wait_until: the end of the wait they cost, in milliseconds that the
+-- device was on, not a date. Both are of this device alone, on the line where ALTER TABLE ADD COLUMN leaves them.
+-- accent, as #rrggbb, and background, by its name: the colours of the screens; null for the original ones.
+CREATE TABLE profile (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    is_child INTEGER AS Boolean NOT NULL DEFAULT 0,
+    -- PBKDF2-HMAC-SHA256 of the PIN and its per-profile salt; both null when the profile has no PIN.
+    pin_hash BLOB,
+    pin_salt BLOB,
+    -- Highest rating allowed, on the common scale; null means no cap.
+    rating_cap INTEGER,
+    -- BCP 47 tags; null follows the system. Audio and subtitles may list several, comma-separated.
+    ui_language TEXT,
+    audio_languages TEXT,
+    subtitle_languages TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+, pin_failures INTEGER NOT NULL DEFAULT 0, pin_wait_until INTEGER, accent TEXT, background TEXT);
+
+-- One statement, so that two first launches racing cannot both insert (no count-then-insert).
+insertIfEmpty:
+INSERT INTO profile (id, name, created_at, updated_at)
+SELECT ?, ?, ?, ?
+WHERE NOT EXISTS (SELECT 1 FROM profile);
+
+insert:
+INSERT INTO profile (id, name, created_at, updated_at) VALUES (?, ?, ?, ?);
+
+-- A child's profile never goes without its PIN, not even for the time of another statement.
+insertChild:
+INSERT INTO profile (id, name, is_child, pin_hash, pin_salt, created_at, updated_at) VALUES (?, ?, 1, ?, ?, ?, ?);
+
+selectIsChild:
+SELECT is_child FROM profile WHERE id = ?;
+
+rename:
+UPDATE profile SET name = ?, updated_at = ? WHERE id = ?;
+
+-- Whether there is a PIN, never the PIN: so few digits are soon found back from their hash.
+selectAll:
+SELECT id, name, is_child, rating_cap, ui_language, audio_languages, subtitle_languages, accent, background, created_at, updated_at, pin_hash IS NOT NULL AS has_pin
+FROM profile ORDER BY created_at, id;
+
+-- For ProfilePins, and SharedTables which tells it to the other devices, and into a class of its own: the generated one would print the hash.
+selectPin:
+SELECT pin_hash, pin_salt, pin_failures, pin_wait_until FROM profile WHERE id = ?;
+
+-- A PIN, or none, with nothing tried yet.
+setPin:
+UPDATE profile SET pin_hash = ?, pin_salt = ?, pin_failures = 0, pin_wait_until = NULL, updated_at = ? WHERE id = ?;
+
+setPinTries:
+UPDATE profile SET pin_failures = ?, pin_wait_until = ? WHERE id = ?;
+
+setRatingCap:
+UPDATE profile SET rating_cap = ?, updated_at = ? WHERE id = ?;
+
+setUiLanguage:
+UPDATE profile SET ui_language = ?, updated_at = ? WHERE id = ?;
+
+-- An empty list asks for no language, null for those of the system.
+setTrackLanguages:
+UPDATE profile SET audio_languages = ?, subtitle_languages = ?, updated_at = ? WHERE id = ?;
+
+-- Null for the original one.
+setColors:
+UPDATE profile SET accent = ?, background = ?, updated_at = ? WHERE id = ?;
+
+-- What another device said of the profile, but for its PIN (setPin).
+receive:
+UPDATE profile SET name = ?, is_child = ?, rating_cap = ?, ui_language = ?, audio_languages = ?, subtitle_languages = ?, accent = ?, background = ?, created_at = ?, updated_at = ?
+WHERE id = ?;
+
+deleteById:
+DELETE FROM profile WHERE id = ?;
+
+-- Without the PIN, as selectAll.
+selectById:
+SELECT name, is_child, rating_cap, ui_language, audio_languages, subtitle_languages, accent, background, created_at FROM profile WHERE id = ?;
