@@ -1,0 +1,85 @@
+{
+  "about": "What is written for a television from elsewhere, and what it makes of it. In `card`, the settings it says it has. Each round is written at once and answered before the next one: `told` is what its record says then, `answer` is null while it waits for a profile or a source that it does not know.",
+  "card": {
+    "double_press_millis": {"from": 200, "to": 600},
+    "engine": {"among": ["media3", "libvlc"]},
+    "idle_stop_hours": {"from": 0, "to": 4},
+    "remote_mapping": {"format": 1},
+    "render_setting": {"among": ["auto", "light", "standard", "rich"]},
+    "screen_margin": {"from": 0, "to": 5},
+    "start_screen": {"among": ["list", "guide", "last_channel", "where_i_was"]},
+    "update_channel": {"among": ["stable", "test"]}
+  },
+  "rounds": [
+    [
+      {"field": "set/render_setting", "value": "light", "answer": "applied", "told": "light"},
+      {"field": "set/screen_margin", "value": 0, "answer": "applied", "told": 0},
+      {"field": "set/double_press_millis", "value": 200, "answer": "applied", "told": 200},
+      {"field": "set/idle_stop_hours", "value": 4, "answer": "applied", "told": 4},
+      {"field": "set/start_screen", "value": "where_i_was", "answer": "applied", "told": "where_i_was"},
+      {"field": "set/update_channel", "value": "test", "answer": "applied", "told": "test"},
+      {"field": "set/engine.channel/{source}/one", "value": "libvlc", "answer": "applied", "told": "libvlc"},
+      {"field": "own/profile/{profile}/ui_language", "value": "de", "answer": "applied", "told": "de"},
+      {"field": "own/profile/{profile}/audio_languages", "value": "nl-BE,fr", "answer": "applied", "told": "nl-BE,fr"},
+      {"field": "own/profile/{profile}/subtitle_languages", "value": "none", "answer": "applied", "told": "none"},
+      {"field": "own/profile/{profile}/accent", "value": "#5b7cfa", "answer": "applied", "told": "#5b7cfa"},
+      {"field": "own/profile/{profile}/background", "value": "slate", "answer": "applied", "told": "slate"},
+      {"field": "own/layout/{profile}/ranking", "value": "country_theme", "answer": "applied", "told": "country_theme"},
+      {"field": "own/layout/{profile}/group_mode", "value": "global", "answer": "applied", "told": "global"},
+      {"field": "own/layout/{profile}/group_variants", "value": 0, "answer": "applied", "told": 0},
+      {"field": "own/layout/{profile}/simple_names", "value": 1, "answer": "applied", "told": 1},
+      {"field": "own/layout/{profile}/show_numbers", "value": 1, "answer": "applied", "told": 1}
+    ],
+    [
+      {"field": "set/render_setting", "value": "richest", "answer": "refused", "told": "light"},
+      {"field": "set/screen_margin", "value": "3", "answer": "refused", "told": 0},
+      {"field": "set/double_press_millis", "value": null, "answer": "applied", "told": null},
+      {"field": "set/idle_stop_hours", "value": 5, "answer": "refused", "told": 4},
+      {"field": "set/start_screen", "value": "cinema", "answer": "refused", "told": "where_i_was"},
+      {"field": "set/update_channel", "value": 1, "answer": "refused", "told": "test"},
+      {"field": "set/engine.channel/{source}/one", "value": "vlc", "answer": "refused", "told": "libvlc"},
+      {"field": "own/profile/{profile}/ui_language", "value": "it", "answer": "refused", "told": "de"},
+      {"field": "own/profile/{profile}/audio_languages", "value": "none", "answer": "refused", "told": "nl-BE,fr"},
+      {"field": "own/profile/{profile}/subtitle_languages", "value": "", "answer": "applied", "told": ""},
+      {"field": "own/profile/{profile}/accent", "value": "red", "answer": "refused", "told": "#5b7cfa"},
+      {"field": "own/profile/{profile}/background", "value": "sepia", "answer": "refused", "told": "slate"},
+      {"field": "own/layout/{profile}/ranking", "value": "alphabet", "answer": "refused", "told": "country_theme"},
+      {"field": "own/layout/{profile}/group_mode", "value": 1, "answer": "refused", "told": "global"},
+      {"field": "own/layout/{profile}/group_variants", "value": "1", "answer": "refused", "told": 0},
+      {"field": "own/layout/{profile}/simple_names", "value": 2, "answer": "refused", "told": 1},
+      {"field": "own/layout/{profile}/show_numbers", "value": -1, "answer": "refused", "told": 1}
+    ],
+    [
+      {"field": "set/small_window", "value": 1, "answer": "refused", "told": null},
+      {"field": "set/of_later", "value": "x", "answer": "refused", "told": null},
+      {"field": "set/engine", "value": "media3", "answer": "refused", "told": null},
+      {"field": "set/screen_margin", "value": 6, "answer": "applied", "told": 5},
+      {"field": "set/double_press_millis", "value": 900, "answer": "applied", "told": 600},
+      {"field": "set/idle_stop_hours", "value": 0, "answer": "applied", "told": 0},
+      {"field": "set/start_screen", "value": null, "answer": "applied", "told": null},
+      {"field": "set/engine.channel/{source}/one", "value": null, "answer": "applied", "told": null},
+      {"field": "own/profile/{profile}/ui_language", "value": "fr-BE", "answer": "applied", "told": "fr-BE"},
+      {"field": "own/profile/{profile}/audio_languages", "value": "", "answer": "applied", "told": ""},
+      {"field": "own/profile/{profile}/subtitle_languages", "value": "de,none", "answer": "refused", "told": ""},
+      {"field": "own/profile/{profile}/accent", "value": "#5B7CFA", "answer": "refused", "told": "#5b7cfa"},
+      {"field": "own/profile/{profile}/background", "value": "", "answer": "applied", "told": ""},
+      {"field": "own/layout/{profile}/ranking", "value": "", "answer": "applied", "told": ""},
+      {"field": "own/layout/{profile}/show_numbers", "value": "", "answer": "applied", "told": ""},
+      {"field": "own/layout/{profile}/simple_names", "value": null, "answer": "applied", "told": null}
+    ],
+    [
+      {"field": "set/screen_margin", "value": -1, "answer": "applied", "told": 0},
+      {"field": "set/idle_stop_hours", "value": -1, "answer": "refused", "told": 0},
+      {"field": "own/profile/{profile}/ui_language", "value": null, "answer": "applied", "told": null},
+      {"field": "own/profile/{profile}/audio_languages", "value": "fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr-abcd", "answer": "applied", "told": "fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr-abcd"},
+      {"field": "own/profile/{profile}/subtitle_languages", "value": "fr,", "answer": "refused", "told": ""},
+      {"field": "own/profile/{profile}/accent", "value": 3, "answer": "refused", "told": "#5b7cfa"}
+    ],
+    [
+      {"field": "own/profile/{profile}/audio_languages", "value": "fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr-abcda", "answer": "refused", "told": "fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr,fr-abcd"},
+      {"field": "own/profile/{profile}/subtitle_languages", "value": null, "answer": "applied", "told": null},
+      {"field": "own/profile/gone/accent", "value": "#102030", "answer": null, "told": "#102030"},
+      {"field": "set/engine.channel/gone/one", "value": "media3", "answer": null, "told": "media3"}
+    ]
+  ]
+}
