@@ -1,0 +1,32 @@
+-- Version 25 to 26: what the groups and the channels a source lost became in its list. Empty until the next refresh.
+
+-- The groups a refresh brought to a source, or took from it, since a list of the same account: the renamed ones are among them. As
+-- channel_appeared, for the groups: none for a first list, nor for that of another address or other secrets.
+CREATE TABLE group_turnover (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    key TEXT NOT NULL,
+    -- What it was last called, for one that is gone; null for one that came.
+    gone_name TEXT,
+    -- Of one that is gone: what its name or the provider told.
+    adult_found INTEGER NOT NULL DEFAULT 0,
+    -- The key of the group most of its channels went to as it left, null when there is none.
+    moved_to TEXT,
+    noted_at INTEGER NOT NULL,
+    PRIMARY KEY (source_id, key)
+) WITHOUT ROWID;
+
+-- What the channels and the groups a source lost probably became in its list, to be proposed. Cache: found again after each refresh that
+-- changes the list, which empties it; a proposal that is here holds.
+CREATE TABLE rename_proposal (
+    source_id TEXT NOT NULL REFERENCES source(id),
+    -- The two items, as the overlay names them.
+    gone TEXT NOT NULL,
+    became TEXT NOT NULL,
+    gone_name TEXT NOT NULL,
+    new_name TEXT NOT NULL,
+    -- The names of the reasons, separated by commas.
+    reasons TEXT NOT NULL,
+    score INTEGER NOT NULL,
+    found_at INTEGER NOT NULL,
+    PRIMARY KEY (source_id, gone)
+) WITHOUT ROWID;
