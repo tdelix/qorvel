@@ -1,0 +1,59 @@
+-- Version 11 to 12: the channel list of each profile, ready to be read. Empty until it is first made.
+
+-- qorvel:profile-scoped
+-- The channel list of each profile, as its overlay makes it: which one is in place, and whether it still holds. A cache,
+-- made again by EffectiveListStore.
+CREATE TABLE effective_list (
+    profile_id TEXT NOT NULL PRIMARY KEY REFERENCES profile(id),
+    -- Another one each time something the list is made from changes, in the transaction that changes it.
+    request TEXT NOT NULL,
+    -- The list in place, null until the first one. The rows of any other, in the tables below, are being written, or are
+    -- left by a run that stopped.
+    list_id INTEGER,
+    -- The request the list in place answers: it holds as long as the two are equal.
+    made_for TEXT
+);
+
+-- The groups of a list: the favourites, the personal ones, then those of each grouping.
+CREATE TABLE effective_group (
+    list_id INTEGER NOT NULL,
+    -- Stands for the group in the rows of the channels, which a move of the group leaves as they are.
+    id INTEGER NOT NULL,
+    -- ListGrouping, null for the favourites and the personal groups, which every grouping begins with.
+    grouping TEXT,
+    -- Rank in the list, counted over every grouping.
+    position INTEGER NOT NULL,
+    -- OrderContainer.encode.
+    key TEXT NOT NULL,
+    -- A key of FractionalIndex: where the group is as long as the user puts it nowhere else. Null for the favourites and the
+    -- personal groups, which have none.
+    default_place TEXT,
+    PRIMARY KEY (list_id, id)
+) WITHOUT ROWID;
+
+-- The channels that show, each in one group per grouping and at a rank in it, from 0. Neither the name nor the address of the
+-- logo: they are read where they are, the latter possibly holding credentials.
+CREATE TABLE effective_channel (
+    list_id INTEGER NOT NULL,
+    source_id TEXT NOT NULL,
+    channel_key TEXT NOT NULL,
+    provider_group INTEGER NOT NULL,
+    provider_position INTEGER NOT NULL,
+    country_group INTEGER NOT NULL,
+    country_position INTEGER NOT NULL,
+    theme_group INTEGER NOT NULL,
+    theme_position INTEGER NOT NULL,
+    country_theme_group INTEGER NOT NULL,
+    country_theme_position INTEGER NOT NULL,
+    PRIMARY KEY (list_id, source_id, channel_key)
+) WITHOUT ROWID;
+
+-- The channels of the favourites and of the personal groups, which are in effective_channel as well.
+CREATE TABLE effective_member (
+    list_id INTEGER NOT NULL,
+    group_id INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    source_id TEXT NOT NULL,
+    channel_key TEXT NOT NULL,
+    PRIMARY KEY (list_id, group_id, position)
+) WITHOUT ROWID;

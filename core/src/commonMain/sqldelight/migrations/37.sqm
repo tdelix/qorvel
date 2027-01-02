@@ -1,0 +1,23 @@
+-- Version 37 to 38: a list of channels for each source of a profile. The lists in place stay, as those of all the sources together: none is made again for
+-- it. source_id is no foreign key: whoever deletes a source deletes its lists.
+ALTER TABLE effective_list RENAME TO effective_list_of_all;
+
+-- qorvel:profile-scoped
+CREATE TABLE effective_list (
+    profile_id TEXT NOT NULL REFERENCES profile(id),
+    -- The source it is the list of, empty for the list of all of them together.
+    source_id TEXT NOT NULL DEFAULT '',
+    -- Another one each time something the list is made from changes, in the transaction that changes it.
+    request TEXT NOT NULL,
+    -- The list in place, null until the first one. The rows of any other, in the tables below, are being written, or are
+    -- left by a run that stopped.
+    list_id INTEGER,
+    -- The request the list in place answers: it holds as long as the two are equal.
+    made_for TEXT,
+    PRIMARY KEY (profile_id, source_id)
+) WITHOUT ROWID;
+
+INSERT INTO effective_list (profile_id, source_id, request, list_id, made_for)
+SELECT profile_id, '', request, list_id, made_for FROM effective_list_of_all;
+
+DROP TABLE effective_list_of_all;
