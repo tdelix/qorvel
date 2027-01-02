@@ -1,0 +1,16 @@
+-- What the profiles :profiles watched of a source, each with when it was last: all that calls for a name (WatchedNames). The latest first.
+selectMovies:
+SELECT movie_key, CAST(max(at) AS INTEGER) AS last_at FROM (
+    SELECT movie_key, updated_at AS at FROM movie_resume WHERE source_id = :source_id AND profile_id IN :profiles
+    UNION ALL
+    SELECT movie_key, seen_at AS at FROM movie_seen WHERE source_id = :source_id AND profile_id IN :profiles
+) GROUP BY movie_key ORDER BY last_at DESC, movie_key;
+
+selectEpisodes:
+SELECT series_key, episode_key, CAST(max(at) AS INTEGER) AS last_at FROM (
+    SELECT series_key, episode_key, updated_at AS at FROM episode_resume WHERE source_id = :source_id AND profile_id IN :profiles
+    UNION ALL
+    SELECT series_key, episode_key, seen_at AS at FROM episode_seen WHERE source_id = :source_id AND profile_id IN :profiles
+    UNION ALL
+    SELECT series_key, episode_key, updated_at AS at FROM series_watched WHERE source_id = :source_id AND profile_id IN :profiles
+) GROUP BY series_key, episode_key ORDER BY last_at DESC, series_key, episode_key;

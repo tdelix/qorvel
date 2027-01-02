@@ -1,0 +1,85 @@
+-- A published snapshot: its sealed header, the attachment that holds the state, and the journal position it covers.
+-- What it covers and the snapshots before it are deleted once `purge_after` has passed, on the word of a device that has its place still.
+CREATE TABLE snapshot (
+    seq INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    vault TEXT NOT NULL REFERENCES vaults (id) ON DELETE CASCADE,
+    attachment TEXT NOT NULL,
+    header BLOB NOT NULL,
+    covers INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    purge_after INTEGER,
+    -- The device that sent it, null for those of before it was noted.
+    device TEXT,
+    FOREIGN KEY (vault, attachment) REFERENCES attachment (vault, id)
+);
+
+-- The attachments of the snapshots that are gone, until the vault key changes: the header of one of them would be taken for a new one, and stand for whatever it is
+-- sent with.
+CREATE TABLE snapshot_former (
+    vault TEXT NOT NULL REFERENCES vaults (id) ON DELETE CASCADE,
+    attachment TEXT NOT NULL,
+    PRIMARY KEY (vault, attachment)
+);
+
+CREATE INDEX snapshot_vault_covers ON snapshot (vault, covers);
+
+insertSnapshot:
+INSERT INTO snapshot (vault, attachment, header, covers, created_at, purge_after, device) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- The newest snapshot whose delay has passed and whose purge is not done: it is what the entries and snapshots before it wait on. One of a device that lost its place
+-- has nothing deleted: nobody may be able to read it.
+dueSnapshot:
+SELECT MAX(snapshot.seq) AS seq, MAX(snapshot.covers) AS covers
+FROM snapshot JOIN device ON device.vault = snapshot.vault AND device.id = snapshot.device AND device.revoked_at IS NULL AND device.expires_at IS NULL
+WHERE snapshot.vault = ? AND snapshot.purge_after IS NOT NULL AND snapshot.purge_after <= ?;
+
+-- No snapshot, of any vault, has anything deleted before then.
+postponePurges:
+UPDATE snapshot SET purge_after = MAX(purge_after, ?) WHERE purge_after IS NOT NULL;
+
+markPurged:
+UPDATE snapshot SET purge_after = NULL WHERE vault = ? AND seq = ?;
+
+snapshotAttachmentsBefore:
+SELECT attachment FROM snapshot WHERE vault = ? AND seq < ?;
+
+deleteSnapshotsBefore:
+DELETE FROM snapshot WHERE vault = ? AND seq < ?;
+
+deleteSnapshot:
+DELETE FROM snapshot WHERE vault = ? AND seq = ?;
+
+-- The newest first. `is_cut_off` when the device that sent it has no place any more, or is not known.
+everySnapshot:
+SELECT snapshot.seq, snapshot.attachment, snapshot.device, attachment.size + LENGTH(snapshot.header) AS bytes, device.id IS NULL AS is_cut_off
+FROM snapshot JOIN attachment ON attachment.vault = snapshot.vault AND attachment.id = snapshot.attachment
+LEFT JOIN device ON device.vault = snapshot.vault AND device.id = snapshot.device AND device.revoked_at IS NULL AND device.expires_at IS NULL
+WHERE snapshot.vault = ? ORDER BY snapshot.seq DESC;
+
+snapshotHeaders:
+SELECT seq, attachment, header AS snapshotHeader FROM snapshot WHERE vault = ?;
+
+servedSnapshots:
+SELECT attachment, header AS snapshotHeader, covers FROM snapshot WHERE vault = ? ORDER BY seq DESC;
+
+snapshotOf:
+SELECT header AS snapshotHeader, covers FROM snapshot WHERE vault = ? AND attachment = ?;
+
+keepFormer:
+INSERT OR IGNORE INTO snapshot_former (vault, attachment) VALUES (?, ?);
+
+isFormer:
+SELECT COUNT(*) FROM snapshot_former WHERE vault = ? AND attachment = ?;
+
+-- What they take, with their index: 150 bytes each, a little over what was measured.
+formerBytes:
+SELECT COUNT(*) * 150 FROM snapshot_former WHERE vault = ?;
+
+forgetFormer:
+DELETE FROM snapshot_former WHERE vault = ?;
+
+latestSnapshot:
+SELECT attachment, header AS snapshotHeader, covers FROM snapshot WHERE vault = ? ORDER BY seq DESC LIMIT 1;
+
+snapshotBytes:
+SELECT COALESCE(SUM(LENGTH(header)), 0) FROM snapshot WHERE vault = ?;

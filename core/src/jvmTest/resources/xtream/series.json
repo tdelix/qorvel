@@ -1,0 +1,11 @@
+[
+{"num":1,"name":"Fictive Series One","series_id":3001,"cover":"http://posters.fictive.example/s1.jpg","plot":"Fictive plot.","category_id":"31","last_modified":"1700000000","backdrop_path":["http://posters.fictive.example/b1.jpg"]},
+{"num":"2","name":"Fictive Series Two","series_id":"3002","cover":"https://posters.fictive.example/s2.jpg","category_id":32},
+{"num":3,"name":"Fictive Series Three é","series_id":3003,"cover":"","category_id":[]},
+{"num":4,"name":"Fictive Series Four","series_id":3004,"cover":"file:///data/fictive.jpg","category_id":"31"},
+{"num":5,"name":null,"series_id":3005,"cover":[],"category_id":""},
+{"num":6,"name":"Fictive No Id","category_id":"31"},
+{"num":7,"name":"Fictive Address Id","series_id":"a/b:c?d@e=f","category_id":"31"},
+"not an object",
+[]
+]
