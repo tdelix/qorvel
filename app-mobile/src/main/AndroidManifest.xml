@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- For the QR code of another device, asked for as the user goes to read one. Most TVs have no camera, and lose nothing. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+
+    <!-- What the app itself is, its name, its icon, its network and its backups, is told by the module that builds it. -->
+    <application>
+
+        <!-- Kept through the turn of the phone, the size of the window, the keyboard and the mode of the display: made anew, it
+             would close the channel and open it again. Not through the language or the size of the text, which are a choice.
+             The small window of the system is such a change of size. One activity only: a second one would open the channel beside the first.
+             Opened by the app alone: the launcher has the activity of the TV. -->
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|colorMode|uiMode|touchscreen|keyboardHidden|keyboard|navigation"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:supportsPictureInPicture="true"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Qorvel.Touch.Starting" />
+
+        <!-- Hands one file over to the app the viewer chooses, the list of the channels as it was just written: that app alone reads it. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.shared"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_files" />
+        </provider>
+    </application>
+</manifest>
