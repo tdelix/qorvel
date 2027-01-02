@@ -1,0 +1,133 @@
+What the packages of QorveL for the PC hold beside QorveL itself
+================================================================
+
+QorveL is under the GNU General Public License, version 3: qorvel.txt.
+
+libraries.tsv names each library of the packages with its version, its license and the files of this folder that hold its texts. The
+sections below give the notices that these licenses ask to be passed on, and what the libraries hold of others.
+
+
+Kotlin and its libraries, by JetBrains
+--------------------------------------
+
+Kotlin standard library
+Copyright 2010-2024 JetBrains s.r.o and respective authors and developers
+
+kotlinx.coroutines library.
+Copyright 2016-2025 JetBrains s.r.o and contributors
+
+kotlinx.serialization library.
+Copyright 2017-2019 JetBrains s.r.o and respective authors and developers
+
+kotlinx-io library.
+Copyright 2017-2023 JetBrains s.r.o and respective authors and developers
+
+kotlinx.atomicfu library.
+Copyright 2017 JetBrains s.r.o and respective authors and developers
+
+java-annotations
+Copyright 2000-2016 JetBrains s.r.o.
+
+Ktor
+Copyright 2000-2023 JetBrains s.r.o.
+
+The Kotlin standard library holds code derived from:
+- GWT, (C) 2007-08 Google Inc., Apache License 2.0
+- Guava's UnsignedLongs, (C) 2011 The Guava Authors, Apache License 2.0
+- the special math functions of boost, Copyright Eric Ford & Hubert Holin 2001, Boost Software License 1.0: kotlin-boost.txt
+- ThreeTen, Copyright (c) 2007-present, Stephen Colebourne & Michael Nascimento Santos, BSD license: kotlin-threetenbp.txt
+
+
+Compose, AndroidX, Skiko
+------------------------
+
+Compose Multiplatform
+Copyright 2020-2021 JetBrains s.r.o. and and respective authors and developers.
+
+Compose and AndroidX (androidx.*, and what Compose Multiplatform and org.jetbrains.androidx take of them)
+Copyright The Android Open Source Project
+
+Skiko, by JetBrains
+This project contains code adapted from "The Android Open Source Project" licensed under the Apache License, Version 2.0 (the "License"):
+
+https://android.googlesource.com/platform/frameworks/base
+
+The Skiko library for Linux holds Skia, m150-a3f509bf52 of https://github.com/JetBrains/skia, and what Skia is built with:
+- Skia, skcms included, Copyright (c) 2011 Google Inc.: skia.txt
+- Adobe DNG SDK 1.4, with security patches from Google Inc.: skia-dng-sdk.txt
+  This product includes DNG technology under license by Adobe Systems Incorporated.
+- Expat: skia-expat.txt
+- FreeType, under the FreeType License: skia-freetype.txt, skia-freetype-ftl.txt
+  Portions of this software are copyright (c) The FreeType Project (www.freetype.org). All rights reserved.
+- HarfBuzz: skia-harfbuzz.txt
+- ICU, its data included: skia-icu.txt
+- libjpeg-turbo: skia-libjpeg-turbo.txt, skia-libjpeg-turbo-ijg.txt
+  This software is based in part on the work of the Independent JPEG Group.
+- libpng: skia-libpng.txt
+- libwebp: skia-libwebp.txt, skia-libwebp-patents.txt
+- piex, Copyright Google Inc., Apache License 2.0: apache-2.0.txt
+- Wuffs, Copyright The Wuffs Authors, Apache License 2.0: apache-2.0.txt
+- zlib, as Chromium has it: skia-zlib.txt
+
+
+Other libraries
+---------------
+
+Coil
+Copyright 2026 Coil Contributors
+
+OkHttp and Okio
+Copyright Square, Inc.
+The list of public suffixes in OkHttp (okhttp3/internal/publicsuffix/PublicSuffixDatabase.list) is compiled from The Public Suffix List,
+https://publicsuffix.org/list/public_suffix_list.dat, which is subject to the terms of the Mozilla Public License, v. 2.0: mpl-2.0.txt
+
+JNA
+Used under the Apache License, Version 2.0, one of the two it is offered under.
+Its native part holds libffi, Copyright (c) 1996-2022 Anthony Green, Red Hat, Inc and others: jna-libffi.txt
+
+Libsodium bindings for Kotlin Multiplatform
+Copyright 2019 Ugljesa Jovanovic, Apache License 2.0
+Their archive holds libsodium 1.0.22, Copyright (c) 2013-2026 Frank Denis, ISC license: libsodium.txt
+libsodium holds the scrypt of Colin Percival and Alexander Peslyak, and the SHA-256 and SHA-512 of Colin Percival, BSD license:
+libsodium-scrypt.txt
+
+Resource Loader
+Copyright (c) Libly - Terl Tech Ltd, MIT license: resource-loader.txt
+Its source files say they are subject to the terms of the Mozilla Public License, v. 2.0: mpl-2.0.txt
+They are unchanged, in the archive of the library (OSGI-OPT/src) and at https://github.com/terl/resource-loader, tag 2.0.2.
+
+SQLite JDBC
+This product includes the following softwares developed by David Crawshaw: sqlite-jdbc-zentus.txt
+Its native part holds SQLite, which is in the public domain: https://www.sqlite.org/copyright.html
+
+SLF4J
+Copyright (c) 2004-2023 QOS.ch, MIT license: slf4j.txt
+
+SQLDelight
+Copyright Square, Inc.
+
+JSpecify
+Copyright 2018-2020 The JSpecify Authors.
+
+JetBrains Runtime API
+Copyright 2000-2024 JetBrains s.r.o.
+
+XmlUtil, by Paul de Vrieze
+Apache License 2.0
+
+ZXing core
+Copyright 2007-2020 ZXing authors, Apache License 2.0
+Its encoder of Data Matrix codes comes from Barcode4J, Copyright 2002-2010 Jeremias Märki, Copyright 2005-2006 Dietmar Bürkle. Portions of
+that software were contributed under section 5 of the Apache License. Its contributors are listed at
+http://barcode4j.sourceforge.net/contributors.html
+
+
+What is not a library
+---------------------
+
+Archivo, the font: SIL Open Font License 1.1, archivo-ofl.txt
+
+The channel data, from https://github.com/iptv-org/database: in the public domain, unlicense.txt
+
+Java, in lib/runtime, and the launcher: OpenJDK, under the GNU General Public License, version 2, with the Classpath Exception. Their
+texts and those of what Java holds are in lib/runtime/legal.

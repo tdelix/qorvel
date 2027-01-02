@@ -1,0 +1,28 @@
+import type { Screen } from './navigation.ts'
+
+export const titles = {
+  home: 'nav_home',
+  pair: 'site_pair_title',
+  words: 'site_words_title',
+  news: 'site_news',
+  list: 'nav_list',
+  search: 'nav_search',
+  manage: 'nav_manage',
+  sources: 'site_sources',
+  addSource: 'source_title',
+  source: 'site_source',
+  editSource: 'site_source_edit',
+  profiles: 'profiles_title',
+  profile: 'site_profile',
+  settings: 'settings_title',
+  playlists: 'site_playlists',
+  devices: 'site_devices',
+  device: 'site_device',
+  remote: 'settings_remote_title',
+  copyDevice: 'site_copy_title',
+  vault: 'vault_title',
+  importBackup: 'vault_backup_import',
+  newCode: 'site_code_title',
+  hidden: 'hidden_items_title',
+  profileSettings: 'site_profile_settings',
+} as const satisfies Record<Screen, string>
